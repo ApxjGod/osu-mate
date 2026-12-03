@@ -1,0 +1,65 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "osu!mate",
+  "version": "1.5.10",
+  "identifier": "dev.osumate.desktop",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:1430",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "osu!mate",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 1000,
+        "minHeight": 640,
+        "center": true,
+        "resizable": true,
+        "decorations": false,
+        "backgroundColor": "#0d0d0d",
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": {
+        "default-src": "'self' ipc: http://ipc.localhost",
+        "img-src": "'self' data: blob: fumen: http://fumen.localhost https://assets.ppy.sh https://a.ppy.sh",
+        "media-src": "'self' blob: fumen: http://fumen.localhost http://127.0.0.1:* https://catboy.best https://osu.direct",
+        "style-src": "'self' 'unsafe-inline'",
+        "font-src": "'self' data:",
+        "connect-src": "'self' ipc: http://ipc.localhost fumen: http://fumen.localhost ws://127.0.0.1:24050 ws://localhost:24050 ws://127.0.0.1:* ws://localhost:*",
+        "object-src": "'none'",
+        "frame-src": "'self'",
+        "base-uri": "'none'",
+        "form-action": "'none'"
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "externalBin": ["binaries/fumen-realm"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEVBMTlERDdBODFENDRCQzEKUldUQlM5U0JldDBaNmxOK3BkeTJPOHd0SC9pY2pxMkpHQ081ejU1K0lBUVAxRHQ2Q2xvTjdTQkUK",
+      "endpoints": ["https://github.com/ApxjGod/osu-mate/releases/latest/download/latest.json"],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

@@ -1,0 +1,30 @@
+# dependencies / builds
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+
+# sidecar build output (rebuilt by `npm run sidecar`)
+sidecar/out/
+sidecar/FumenRealm/bin/
+sidecar/FumenRealm/obj/
+sidecar/FumenImport/bin/
+sidecar/FumenImport/obj/
+src-tauri/binaries/
+
+
+# local preview data (contains the developer's library)
+tools/browser-preview/.cache/
+
+# editors / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+*.log
+
+# kept on this PC only, not part of the app's repository: the website (fumen.dertesti.dev, with
+# its deploy script) and Claude Code's local settings
+site/
+.claude/
