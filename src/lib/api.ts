@@ -222,8 +222,6 @@ export const api = {
   findPlayedSets: () => invoke<PlayedFound>("find_played_sets"),
   /** the osu! account as last seen (no network) */
   osuAccount: () => invoke<OsuAccount | null>("osu_account"),
-  osuOAuthClientInfo: () => invoke<{ configured: boolean; clientId: number | null }>("osu_oauth_client_info"),
-  setOsuOAuthClient: (clientId: number, clientSecret: string) => invoke<{ configured: boolean; clientId: number | null }>("set_osu_oauth_client", { clientId, clientSecret }),
   /** logs in through the browser; resolves once it's back */
   osuLogin: () => invoke<OsuAccount>("osu_login"),
   osuLoginCancel: () => invoke<void>("osu_login_cancel"),

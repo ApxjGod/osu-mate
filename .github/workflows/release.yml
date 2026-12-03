@@ -28,10 +28,19 @@ jobs:
       - run: npm ci
       - run: npm run sidecar
 
+      - name: Require the osu!mate OAuth Worker URL
+        env:
+          OSU_MATE_OAUTH_API_URL: ${{ vars.OSU_MATE_OAUTH_API_URL }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:OSU_MATE_OAUTH_API_URL)) {
+            throw "Set the repository Actions variable OSU_MATE_OAUTH_API_URL before publishing a release."
+          }
+
       - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          OSU_MATE_OAUTH_API_URL: ${{ vars.OSU_MATE_OAUTH_API_URL }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: osu!mate ${{ github.ref_name }}

@@ -36,14 +36,14 @@ fumen/
 │  ├─ src/db.rs, library.rs   SQLite cache (rusqlite) and the library snapshot
 │  ├─ src/lazer.rs      lazer import (via fumen-realm)
 │  ├─ src/lazer_import.rs, downloads.rs   sets into lazer (via fumen-import), mirror downloads
-│  ├─ src/osu_auth.rs, osu_scores.rs   osu! login (through site/), osu!'s scores merged with lazer's
+│  ├─ src/osu_auth.rs, osu_scores.rs   osu! login (through oauth-worker/), osu!'s scores merged with lazer's
 │  ├─ src/chart.rs, charts.rs, analysis.rs, stars.rs, mma/   .osu parser and chart analysis
 │  ├─ src/protocol.rs   fumen:// scheme: serves osu! files by hash, with Range support
 │  └─ binaries/         built helpers (fumen-realm sidecar, fumen-import)
 ├─ sidecar/FumenRealm/  .NET 8 + Realm 20.1 — exports lazer's client.realm to JSON
 ├─ sidecar/FumenImport/ .NET — runs lazer's BeatmapImporter on lazer's own runtime
 ├─ lazer-compat.json    lazer versions the import is tested with
-├─ site/                fumen.dertesti.dev — homepage, the osu! login's server half, /updates/ (Node, no deps)
+├─ oauth-worker/        osu!mate's osu! OAuth callback and secret-protected token exchange (Cloudflare Worker)
 └─ docs/
 ```
 
@@ -62,12 +62,13 @@ copied and nothing is pinned to a version. Guards: lazer closed (process check),
 `RealmAccess` would migrate an older file without a backup and replace a newer one), backup of
 `client.realm`. `npm run verify-lazer` tests a new lazer version end to end and lists it.
 
-**osu! login.** osu!'s OAuth needs the client secret to issue tokens and has no flow for apps that
-can't keep one, so the secret lives only on the site (`.env` on the VPS). Fumen listens on
-127.0.0.1, opens osu!'s login with the site's `/oauth/callback` as the way back and
-`<port>-<nonce>` as the state; the site forwards the browser to Fumen with the code (storing
-nothing), and Fumen trades the code (later the refresh token) for tokens at the site's
-`/oauth/token` / `/oauth/refresh`.
+**osu! login.** osu!'s OAuth needs the client secret to issue tokens, so osu!mate's shared secret
+lives only in the OAuth Worker's encrypted deployment secrets. The app obtains the public client
+ID and callback URL from the Worker, listens on an ephemeral 127.0.0.1 port, and opens osu!'s login
+page with `<port>-<nonce>` as state. The Worker forwards the authorization code to the local app;
+the app sends it (and later refresh tokens) through the Worker's `/oauth/token` and `/oauth/refresh`
+endpoints. The Worker does not store tokens; osu!mate stores them locally, sealed for the Windows
+user. osu! API calls use the access token directly with osu!.
 
 **Files.** lazer stores files content-addressed (`files/a/ab/<sha256>`). The realm gives
 `Filename → Hash` per set, so backgrounds and audio are resolved to paths and served through
@@ -231,8 +232,8 @@ sections below is the order of the work.
       fresh-library import twice, import into a copy of the real library: +1 set, all else identical,
       every file's hash checked)
 - [x] 1× star rating from Fumen's calculator for difficulties lazer hasn't rated yet
-- [x] osu! API v2 login: Fumen's OAuth app (client 71003), the secret only on fumen.dertesti.dev
-      (`site/`); login in Settings with profile, rank and pp; tokens renewed through the site
+- [x] osu! API v2 login: osu!mate OAuth app credentials kept on its OAuth Worker; login in Settings
+      with profile, rank and pp; tokens renewed through the Worker
 - [x] fumen.dertesti.dev: "upcoming project" placeholder, systemd service on the VPS, deploy script
 - [x] The site live (domain on Cloudflare, tunnel route, secret set); login checked end to end
 - [x] Scores and play history: osu!'s top plays (200 per ruleset), recent plays (24 h, fails too),

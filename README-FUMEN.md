@@ -112,7 +112,7 @@ npm run app          # builds the lazer helpers if needed, then starts `tauri de
 | `npm run dev:browser` | the UI in a normal browser, with Tauri shimmed |
 | `npm run tauri build` | the installer only |
 
-A build you make yourself works fully, but it can't use fumen.dertesti.dev (osu! login and the cloud): the site only answers Fumen's own builds. Map downloads go straight to the mirrors and work either way.
+A build you make yourself needs an osu!mate OAuth Worker URL configured at build time for osu! login. The Worker holds the shared osu! client secret; it is not shipped in the app. Map downloads go straight to the mirrors and work either way. Cloud sync is not part of this build.
 
 ```
 src/              UI (TypeScript, no framework)
@@ -130,7 +130,7 @@ docs/PLAN.md      the roadmap in detail
 
 - **A start ping** to fumen.dertesti.dev: a random id made on your PC and the version, to count how many people use Fumen. The first start asks first, and Settings › About turns it off.
 - **Online features** (osu! login, map downloads from community mirrors, cloud) only after you accept their terms. Without them everything else works the same.
-- **Your osu! login** goes through fumen.dertesti.dev, because osu! only hands out tokens for an app's secret. The tokens stay on your PC (on Windows sealed so only your Windows user can read them).
+- **Your osu! login** opens osu!'s own sign-in page. osu!mate's OAuth Worker exchanges the authorization code and refreshes tokens using its protected app secret. osu!mate does not see your osu! password; your tokens stay on your PC (on Windows sealed so only your Windows user can read them).
 
 Details in the [privacy policy](https://fumen.dertesti.dev/privacy).
 

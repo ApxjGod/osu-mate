@@ -87,6 +87,7 @@ jobs:
       - run: node scripts/build-sidecar.mjs --target ${{ matrix.target }}
       - run: npx tauri build --target ${{ matrix.target }}
         env:
+          OSU_MATE_OAUTH_API_URL: ${{ vars.OSU_MATE_OAUTH_API_URL }}
           # Fumen's build key (src-tauri/build.rs): only the maker's builds can use fumen.dertesti.dev
           FUMEN_BUILD_KEY: ${{ secrets.FUMEN_BUILD_KEY }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

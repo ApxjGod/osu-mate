@@ -1082,16 +1082,6 @@ fn osu_account(state: State<'_, AppState>) -> Option<osu_auth::Account> {
     osu_auth::account(&state.data_dir)
 }
 
-#[tauri::command]
-fn osu_oauth_client_info(state: State<'_, AppState>) -> osu_auth::OAuthClientInfo {
-    osu_auth::client_info(&state.data_dir)
-}
-
-#[tauri::command]
-fn set_osu_oauth_client(state: State<'_, AppState>, client_id: u32, client_secret: String) -> Result<osu_auth::OAuthClientInfo> {
-    osu_auth::save_client(&state.data_dir, client_id, client_secret)
-}
-
 /// Logs in through the browser (see `osu_auth.rs`); resolves once the browser is back.
 #[tauri::command]
 async fn osu_login(app: AppHandle) -> Result<osu_auth::Account> {
@@ -2724,8 +2714,6 @@ pub fn run() {
             cloud_delete_all,
             cloud_pull_collections,
             osu_account,
-            osu_oauth_client_info,
-            set_osu_oauth_client,
             osu_login,
             osu_login_cancel,
             get_collections,

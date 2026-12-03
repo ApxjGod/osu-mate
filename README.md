@@ -4,15 +4,11 @@ osu!mate is a Windows desktop beatmap library and practice app based on [Fumen](
 
 ## osu! sign-in
 
-Create an OAuth application in your osu! account settings. Set its application callback URL exactly to:
+osu!mate has a shared OAuth application. Its client secret stays in osu!mate's Cloudflare Worker and is never shipped in the desktop app. The Worker handles osu!'s authorization-code exchange and token refresh; osu!mate stores tokens locally, encrypted for the current Windows user, and sends osu! API requests directly to `osu.ppy.sh`.
 
-```text
-http://127.0.0.1:42831/callback
-```
+For deployment, follow [oauth-worker/README.md](oauth-worker/README.md). Set the osu! OAuth callback to the deployed Worker URL plus `/oauth/callback`, then add the Worker base URL as the GitHub Actions variable `OSU_MATE_OAUTH_API_URL`. Once configured, users choose **Log in with osu!** and approve osu!mate in osu!'s browser page. They do not enter OAuth credentials in app Settings.
 
-Open osu!mate → Settings → osu!. Enter the OAuth application's Client ID and Client Secret and save. The secret is encrypted for the current Windows user and is not included in the app or its releases. Then choose **Log in with osu!**. Login, token refresh, profile, and score requests go directly to `osu.ppy.sh`.
-
-If a Client Secret was pasted or published anywhere, reset it in osu! account settings before using it.
+If the OAuth secret has been pasted or published, reset it in osu! account settings before deploying the Worker.
 
 Cloud score and collection sync are disabled because they require a server. Local collections, scores, map search, and downloads continue to work. Beatmap downloads use community mirror services directly.
 
@@ -23,6 +19,7 @@ Requirements: Windows 10/11 x64, Node.js 22+, Rust stable with the MSVC target, 
 ```powershell
 npm ci
 npm run sidecar
+$env:OSU_MATE_OAUTH_API_URL = "https://your-osu-mate-oauth-worker.workers.dev"
 npm run tauri -- build
 ```
 
@@ -38,4 +35,4 @@ To publish a version, update the version in `package.json`, `package-lock.json`,
 
 ## License and attribution
 
-The source is licensed under GPL-3.0-or-later. See `LICENSE`, `LICENSES/`, and `THIRD_PARTY.md`. The upstream Fumen README is preserved in `README-FUMEN.md`.
+The source is licensed under GPL-3.0-or-later. See `LICENSE`, `LICENSES/`, and `THIRD_PARTY.md`. `README-FUMEN.md` retains the upstream product overview for reference.

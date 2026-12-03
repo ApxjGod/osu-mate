@@ -707,7 +707,7 @@ export interface PoolRow {
   best: number | null;
 }
 
-/** The osu! account Fumen is logged in to (src-tauri/src/osu_auth.rs). */
+/** The osu! account osu!mate is logged in to (src-tauri/src/osu_auth.rs). */
 export interface OsuAccount {
   id: number;
   username: string;

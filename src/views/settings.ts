@@ -32,8 +32,6 @@ import { overlayEvents, overlayPort, startOverlay, stopOverlay, syncKeys } from 
 // the osu! login outlives the view: it waits for the browser while you look elsewhere
 let account: OsuAccount | null = null;
 let accountKnown = false;
-let oauthConfigured = false;
-let oauthClientId: number | null = null;
 let waiting = false;
 let shown: SettingsView | null = null;
 
@@ -194,7 +192,6 @@ export class SettingsView {
         <section class="settings-section" data-section="osu" role="tabpanel">
           ${head("osu")}
           <div class="setting-row" data-row="account"></div>
-          <div class="setting-row" data-row="osu-oauth"></div>
           <div class="setting-row" data-row="cloud-scores"></div>
         </section>
 
@@ -737,9 +734,6 @@ export class SettingsView {
 
   private async loadAccount(): Promise<void> {
     try {
-      const client = await api.osuOAuthClientInfo();
-      oauthConfigured = client.configured;
-      oauthClientId = client.clientId;
       // what's stored first, then osu!'s current numbers
       account = await api.osuAccount();
       accountKnown = true;
@@ -819,27 +813,11 @@ export class SettingsView {
       row.innerHTML = `
         <div class="setting-text">
           <div class="setting-title">${t("osu! account")}</div>
-        <div class="setting-desc">${t(oauthConfigured ? "Log in on osu!'s own page to load your profile and scores. osu!mate never sees your osu! password." : "Set up your osu! OAuth app below, then log in on osu!'s own page. osu!mate never sees your osu! password.")}</div>
+        <div class="setting-desc">${t("Press Log in and approve osu!mate on osu!'s own sign-in page. Your password is entered only on osu!.")}</div>
         </div>
-        <button class="btn btn-primary btn-sm s-login" type="button"${accountKnown && oauthConfigured ? "" : " disabled"}>${t("Log in with osu!")}</button>`;
+        <button class="btn btn-primary btn-sm s-login" type="button"${accountKnown ? "" : " disabled"}>${t("Log in with osu!")}</button>`;
     }
-    this.renderOsuOAuth();
     this.renderCloudScores();
-  }
-
-  private renderOsuOAuth(): void {
-    const row = this.el.querySelector<HTMLElement>('[data-row="osu-oauth"]');
-    if (!row) return;
-    row.innerHTML = `
-      <div class="setting-text">
-        <div class="setting-title">${t("osu! OAuth application")}</div>
-        <div class="setting-desc">${t("Create an OAuth application in your osu! account settings with this callback URL:")}<br><code>http://127.0.0.1:42831/callback</code><br>${t("The client secret is encrypted for this Windows account and never included in the app build.")}</div>
-        <div class="s-cloud-acts">
-          <input class="input s-oauth-id" inputmode="numeric" placeholder="${t("Client ID")}" aria-label="${t("Client ID")}" value="${oauthClientId ?? ""}" />
-          <input class="input s-oauth-secret" type="password" autocomplete="new-password" placeholder="${oauthConfigured ? t("Enter new secret to replace saved secret") : t("Client Secret")}" aria-label="${t("Client Secret")}" />
-          <button class="btn btn-sm s-oauth-save" type="button">${t("Save osu! app")}</button>
-        </div>
-      </div>`;
   }
 
   /** Scores in the cloud: the switch, what's there, and the ways to get maps back or delete it all. */
@@ -1163,21 +1141,6 @@ export class SettingsView {
     if (target.closest(".s-inspector")) return void api.openInspector().catch((e) => toast(asApiError(e).message, { kind: "danger" }));
     if (target.closest(".s-update-install")) return installUpdate();
     if (target.closest(".s-login")) return loginWithOsu();
-    if (target.closest(".s-oauth-save")) {
-      const id = Number(this.el.querySelector<HTMLInputElement>(".s-oauth-id")?.value);
-      const secret = this.el.querySelector<HTMLInputElement>(".s-oauth-secret")?.value ?? "";
-      if (!Number.isSafeInteger(id) || id < 1 || !secret) return void toast(t("Enter both the osu! Client ID and Client Secret."), { kind: "danger" });
-      try {
-        const info = await api.setOsuOAuthClient(id, secret);
-        oauthConfigured = info.configured;
-        oauthClientId = info.clientId;
-        this.renderAccount();
-        toast(t("osu! OAuth app saved on this PC."), { kind: "success" });
-      } catch (err) {
-        toast(asApiError(err).message, { kind: "danger", timeout: 6000 });
-      }
-      return;
-    }
     if (target.closest(".s-terms, .s-privacy")) return void openUrl("https://github.com/ApxjGod/osu-mate").catch((err) => toast(asApiError(err).message, { kind: "danger" }));
     if (target.closest(".s-login-cancel")) return api.osuLoginCancel();
     if (target.closest(".s-logout")) {

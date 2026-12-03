@@ -1,5 +1,6 @@
 # dependencies / builds
 node_modules/
+oauth-worker/.wrangler/
 dist/
 src-tauri/target/
 src-tauri/gen/

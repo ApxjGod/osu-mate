@@ -1,4 +1,8 @@
 fn main() {
+    println!("cargo:rerun-if-env-changed=OSU_MATE_OAUTH_API_URL");
+    let oauth_api_url = std::env::var("OSU_MATE_OAUTH_API_URL").unwrap_or_default();
+    println!("cargo:rustc-env=OSU_MATE_OAUTH_API_URL={oauth_api_url}");
+
     // Etterna's MinaCalc (MSD, see minacalc/README.md), compiled in
     cc::Build::new()
         .cpp(true)
