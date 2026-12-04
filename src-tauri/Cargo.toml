@@ -1,6 +1,6 @@
 [package]
 name = "osu-mate"
-version = "1.5.17"
+version = "1.5.18"
 description = "osu!mate — a beatmap library for osu!"
 edition = "2021"
 rust-version = "1.80"
