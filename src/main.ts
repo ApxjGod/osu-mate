@@ -159,6 +159,11 @@ app.innerHTML = `
     <footer class="player-bar"></footer>
   </div>`;
 
+// Render the shell before awaiting osu! or local-library startup. Keeping the entire app hidden
+// until every service initializes leaves Tauri's black background as the only visible content if
+// one of those calls hangs or rejects.
+document.body.classList.add("ready");
+
 const $ = <T extends Element>(sel: string) => app.querySelector<T>(sel)!;
 
 // ── Update button (sidebar) ──────────────────────────────────────────────
@@ -962,7 +967,6 @@ async function boot(): Promise<void> {
   initSongSelect();
   heart.init();
   presence.init();
-  document.body.classList.add("ready");
   void startConsent()
     .catch((e) => console.warn("[consent]", asApiError(e).message))
     .finally(() => void showWhatsNew(!!st?.scannedAt));
@@ -1103,4 +1107,11 @@ let visit: { md5: string; tries: Attempt[] } | null = null;
 /** ms the tries page waits after leaving a map for its last try to be kept */
 const LAST_TRY_WAIT = 900;
 
-void boot();
+void boot().catch((e) => {
+  console.error("[startup] osu!mate failed to finish starting", e);
+  try {
+    toast(asApiError(e).message, { kind: "danger", timeout: 12_000 });
+  } catch (toastError) {
+    console.error("[startup] couldn't show startup error", toastError);
+  }
+});

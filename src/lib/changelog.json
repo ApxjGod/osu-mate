@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.5.15",
+    "date": "2026-12-04",
+    "en": [
+      "Fix: The app window now shows its interface immediately during startup instead of staying black if an initialization step stalls or fails. Startup errors are also shown in the app."
+    ],
+    "de": [
+      "Behoben: Das App-Fenster zeigt die Oberfläche sofort beim Start an und bleibt nicht schwarz, wenn ein Initialisierungsschritt hängt oder fehlschlägt. Startfehler werden jetzt in der App angezeigt."
+    ]
+  },
+  {
     "version": "1.5.14",
     "date": "2026-12-04",
     "en": [
