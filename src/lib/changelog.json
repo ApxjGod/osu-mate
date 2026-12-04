@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.5.12",
+    "date": "2026-12-04",
+    "en": [
+      "New: Sign in with osu! from the app. osu!mate handles OAuth through its own service, keeping the client secret off your PC and out of the app build."
+    ],
+    "de": [
+      "Neu: Melde dich direkt in der App bei osu! an. osu!mate wickelt OAuth über seinen eigenen Dienst ab. Das Client-Secret bleibt aus der App und dem Build heraus."
+    ]
+  },
+  {
     "version": "1.5.8",
     "date": "2026-11-28",
     "en": [
