@@ -1,4 +1,4 @@
-/* obs-rules.ts — when Fumen switches OBS's scene and when it keeps a clip (docs/OBS.md, wired up
+/* obs-rules.ts — when osu!mate switches OBS's scene and when it keeps a clip (docs/OBS.md, wired up
  * in views/obs-control.ts). Pure, so the rules can be tried without OBS or osu!. */
 import { STATE, type TosuNow } from "./tosu";
 

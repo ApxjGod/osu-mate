@@ -31,7 +31,7 @@ const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", 
 
 /** ms out of a map after which the same one brings the card again */
 const AGAIN = 10_000;
-/** ms the card waits for what Fumen's window knows of the map before it goes with osu!'s words */
+/** ms the card waits for what osu!mate's window knows of the map before it goes with osu!'s words */
 const WAIT_MAP = 4000;
 
 const RANK: Record<string, string> = { XH: "SS", SSH: "SS", X: "SS", SS: "SS", SH: "S", S: "S", A: "A", B: "B", C: "C", D: "D" };
@@ -96,7 +96,7 @@ export function start(): void {
     requestAnimationFrame(step);
   };
 
-  /** what osu! itself says of the map, when Fumen's window doesn't (yet) */
+  /** what osu! itself says of the map, when osu!mate's window doesn't (yet) */
   const fromOsu = (md5: string): ObsMap | null => {
     const now = live.now;
     if (!now || now.md5 !== md5 || !now.title) return null;
@@ -140,7 +140,7 @@ export function start(): void {
     clear();
     card.dataset.state = "out";
   });
-  // a button in Fumen's settings: now, for the map osu! is on
+  // a button in osu!mate's settings: now, for the map osu! is on
   link.on("cue", (c) => {
     if (c?.kind !== "card") return;
     const md5 = live.now?.md5 ?? parts.map?.md5;

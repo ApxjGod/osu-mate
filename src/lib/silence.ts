@@ -1,5 +1,5 @@
 /* silence.ts — where a song's sound starts, so the player can start there instead of in the
- * silence many songs open with. Only the start of the file is read (a range request on fumen://)
+ * silence many songs open with. Only the start of the file is read (a range request on osumate://)
  * and decoded; a file that can't be decoded that way just starts at 0. */
 
 /** quieter than this (about −50 dBFS) counts as silence */

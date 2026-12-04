@@ -1,6 +1,6 @@
 /* obs-ws.ts — talking to OBS through obs-websocket 5 (built into OBS 28 and later): the handshake
- * with its password, requests and their answers, the events Fumen listens to (scenes, the replay
- * buffer, the recording). What Fumen does with it is in views/obs-control.ts. */
+ * with its password, requests and their answers, the events osu!mate listens to (scenes, the replay
+ * buffer, the recording). What osu!mate does with it is in views/obs-control.ts. */
 import { Emitter } from "./emitter";
 
 export type ObsLinkState =
@@ -19,7 +19,7 @@ export interface ObsEvent {
 }
 
 const OP = { hello: 0, identify: 1, identified: 2, event: 5, request: 6, response: 7 } as const;
-/** what Fumen hears of: scenes (1 << 2) and outputs, the replay buffer and recording (1 << 6) */
+/** what osu!mate hears of: scenes (1 << 2) and outputs, the replay buffer and recording (1 << 6) */
 export const EVENTS = (1 << 2) | (1 << 6);
 /** obs-websocket closes with this when the password is wrong */
 const AUTH_FAILED = 4009;
@@ -40,7 +40,7 @@ export async function authAnswer(password: string, salt: string, challenge: stri
   return sha256((await sha256(password + salt)) + challenge);
 }
 
-/** The message that says who Fumen is and what it wants to hear. */
+/** The message that says who osu!mate is and what it wants to hear. */
 export function identify(auth: string | null): { op: number; d: Record<string, unknown> } {
   return { op: OP.identify, d: { rpcVersion: 1, eventSubscriptions: EVENTS, ...(auth ? { authentication: auth } : {}) } };
 }

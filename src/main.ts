@@ -70,7 +70,6 @@ import {
 import { initGoals } from "./lib/goals-store";
 import { collectionMenu, newCollection } from "./views/actions";
 import { initHistory, mapIndexOf, syncIfStale } from "./lib/history";
-import { initCloudScores } from "./lib/cloud-scores";
 import { downloadText, initUpdater, installUpdate, updateEvents, type UpdateState } from "./lib/updater";
 import { HistoryView } from "./views/history";
 import { HomeView } from "./views/home";
@@ -304,7 +303,7 @@ function collectionView(id: string): LibraryView | null {
   return v;
 }
 
-/** One of Fumen's collections: like lazer's, plus taking maps out, renaming and deleting. */
+/** One of osu!mate's collections: like lazer's, plus taking maps out, renaming and deleting. */
 function fumenCollectionView(id: string): LibraryView {
   let v = collectionViews.get(id);
   if (!v) {
@@ -467,7 +466,7 @@ function renderCollections(): void {
   applySidebar();
 }
 
-// right-clicks Fumen has no menu for get none either (not the webview's Back / Refresh / Print);
+// right-clicks osu!mate has no menu for get none either (not the webview's Back / Refresh / Print);
 // text fields keep theirs for copy and paste, and the dev build keeps it for Inspect
 if (!import.meta.env.DEV) {
   window.addEventListener("contextmenu", (e) => {
@@ -490,7 +489,7 @@ sideList.addEventListener("contextmenu", (e) => {
   });
 });
 
-// drops from the library: onto one of Fumen's collections, or the box's + for a new one
+// drops from the library: onto one of osu!mate's collections, or the box's + for a new one
 const dragIds = (e: DragEvent): string[] | null => {
   try {
     return JSON.parse(e.dataTransfer?.getData(DRAG_TYPE) || "null");
@@ -820,7 +819,7 @@ async function initWindow(): Promise<void> {
     await win.onResized(() => void sync());
     void sync();
   }
-  // lazer may change while Fumen is open: check when the window regains focus
+  // lazer may change while osu!mate is open: check when the window regains focus
   let lastCheck = 0;
   await win.onFocusChanged(({ payload: focused }) => {
     if (!focused || Date.now() - lastCheck < 30_000) return;
@@ -920,7 +919,7 @@ async function boot(): Promise<void> {
   } catch (e) {
     console.warn("[settings]", asApiError(e).message);
   }
-  // the language in Fumen's settings wins over the copy the window started with
+  // the language in osu!mate's settings wins over the copy the window started with
   if (adoptLang(store.prefs.lang)) return;
   applyAppearance();
   applySidebar();
@@ -949,7 +948,6 @@ async function boot(): Promise<void> {
   // the plays: kept current, and read from osu! when the last sync is old
   initHistory();
   void syncIfStale();
-  initCloudScores();
   initUpdater();
   initGoals();
   initCollections();
@@ -970,14 +968,14 @@ async function boot(): Promise<void> {
     .finally(() => void showWhatsNew(!!st?.scannedAt));
 }
 
-/** After an update: what changed since the version Fumen last ran (after the start ping's notice). */
+/** After an update: what changed since the version osu!mate last ran (after the start ping's notice). */
 async function showWhatsNew(known: boolean): Promise<void> {
   if (!isTauri) return;
   const version = await getVersion().catch(() => null);
   if (version) openChangelog(newSinceLastRun(version, known), true);
 }
 
-/** Plays as they happen: with Fumen behind the game, its score page is waiting when you come back;
+/** Plays as they happen: with osu!mate behind the game, its score page is waiting when you come back;
  * in front, a toast offers it. The companion window comes up when it was on last time. */
 function initLivePlays(): void {
   if (!isTauri) return;
@@ -998,7 +996,7 @@ function initLivePlays(): void {
     const what = [p.title ?? t("A play"), p.version ? `[${p.version}]` : "", playMods(p)].filter(Boolean).join(" ");
     toast(t("{what}: {acc}", { what, acc: pct(p.accuracy) }), { timeout: 9000, action: { label: t("Show"), run: show } });
   });
-  // lazer imported or saved a beatmap (through Fumen or not): the library catches up once it's
+  // lazer imported or saved a beatmap (through osu!mate or not): the library catches up once it's
   // quiet; while an import or a scan runs, later (an import updates the library when it's done)
   let mapsTimer = 0;
   const lazerMaps = (): void => {
@@ -1052,7 +1050,7 @@ function initFollow(): void {
 }
 
 /** Song select on the second screen (prefs followSelect): the map picked in osu!'s song select
- * opens on its page in Fumen, its chart open, at osu!'s mods (the rate follows on its own, lib/tosu-follow).
+ * opens on its page in osu!mate, its chart open, at osu!'s mods (the rate follows on its own, lib/tosu-follow).
  * Only from the library, home or a map's page, so it never pulls you out of anything else; going
  * from one map to the next replaces the page instead of piling up history. */
 function initSongSelect(): void {
@@ -1090,7 +1088,7 @@ function initSongSelect(): void {
 }
 /** the pages song select may replace (initSongSelect) */
 const SELECT_FROM = new Set<Route["name"]>(["home", "library", "set", "collection"]);
-/** ms osu!'s song select has to rest on a map before Fumen shows it */
+/** ms osu!'s song select has to rest on a map before osu!mate shows it */
 const SELECT_SETTLE = 350;
 
 /** the score or tries page a play in osu! opened, and that play's map: song select may leave it

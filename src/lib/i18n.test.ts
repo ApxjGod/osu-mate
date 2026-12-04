@@ -1,5 +1,5 @@
 // Every text the UI shows through t() / tn() has its German, and German has nothing left over;
-// the same for what Fumen's Rust side says (src/locales/de/rust.ts, read by fromRust()).
+// the same for what osu!mate's Rust side says (src/locales/de/rust.ts, read by fromRust()).
 import { describe, expect, it } from "vitest";
 import { de, rust } from "../locales/de";
 

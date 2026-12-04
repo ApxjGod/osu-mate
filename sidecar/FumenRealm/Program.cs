@@ -168,7 +168,7 @@ internal sealed class RealmSession : IDisposable
                 TryDelete(dir);
                 if (IsFormatError(e))
                     throw new FumenException("unsupported-format",
-                        "This osu!lazer version uses a newer database format than Fumen understands. Update Fumen.");
+                        "This osu!lazer version uses a newer database format than osu!mate understands. Update osu!mate.");
                 Thread.Sleep(400);
             }
         }

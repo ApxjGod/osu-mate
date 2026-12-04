@@ -3,8 +3,8 @@
 //! Their plays come from osu!'s API with the logged-in player's token: top plays, first places,
 //! recent passes, and their best score on their most played difficulties. The charts behind the
 //! plays come from the library when it has them, else as single `.osu` files from the mirrors
-//! (never from osu!'s servers; kept in Fumen's cache), and are analysed like the library's:
-//! pattern shares and Fumen's star ratings at 0.75×, 1.5× and any rate played. The Skills page
+//! (never from osu!'s servers; kept in osu!mate's cache), and are analysed like the library's:
+//! pattern shares and osu!mate's star ratings at 0.75×, 1.5× and any rate played. The Skills page
 //! works the skills out of that the same way as the player's own (lib/skills.ts).
 //!
 //! osu!'s API is asked politely: one request at a time with a pause between, and only so many
@@ -215,7 +215,7 @@ struct ChartOut {
     mode: i64,
     /// keys
     cs: f64,
-    /// lazer's star rating (osu!'s), Fumen's where osu! gave none
+    /// lazer's star rating (osu!'s), osu!mate's where osu! gave none
     sr: f64,
     sr_ht: f64,
     sr_dt: f64,

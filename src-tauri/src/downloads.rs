@@ -7,9 +7,9 @@
 //! `Retry-After` asks) instead of failing sets. Every request to a mirror, from here, the search
 //! and the chart files, goes through one budget per mirror (see [`UNITS_PER_MINUTE`]), plus the
 //! limits a mirror publishes for itself ([`caps`]: osu.direct's downloads an hour and requests a
-//! minute), so Fumen stays under the mirrors' rate limits instead of running into them. What a
-//! mirror's answers say is left of its limits counts too ([`note_limits`]). fumen.dertesti.dev can
-//! slow a mirror down or turn it off for every Fumen without a release ([`follow_rules`]).
+//! minute), so osu!mate stays under the mirrors' rate limits instead of running into them. What a
+//! mirror's answers say is left of its limits counts too ([`note_limits`]). Each installation uses
+//! the same built-in mirror limits; it does not fetch mirror rules from an osu!mate server.
 //! Beatmap links (`/b/<id>`, `/beatmaps/<id>`) are
 //! turned into their set by the mirrors' beatmap lookups too.
 
@@ -51,7 +51,7 @@ const LOOKUPS: [(&str, fn(u32) -> String); 3] = [
     ("catboy.best", |id| format!("https://catboy.best/api/v2/b/{id}")),
 ];
 
-/// What Fumen asks of one mirror a minute at most, in the units of catboy.best's limit (1200 a
+/// What osu!mate asks of one mirror a minute at most, in the units of catboy.best's limit (1200 a
 /// minute, a download costs 20 and any other request 1; an IP that keeps going past it gets
 /// banned). Two thirds of that, for every mirror: 40 downloads a minute.
 const UNITS_PER_MINUTE: u32 = 800;
@@ -157,58 +157,14 @@ impl Budget {
     }
 }
 
-/// Where Fumen asks what to do with the mirrors.
-/// How often a running Fumen asks again.
-const RULES_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+/// Mirror availability is determined by the selected public mirror itself.
+pub fn off(_mirror: &str) -> bool { false }
 
-/// What fumen.dertesti.dev says about one mirror. It can only hold Fumen back: a mirror turned
-/// off, fewer downloads a minute than built in, or a mirror only as a last resort. It can't add a
-/// mirror or point one elsewhere.
-#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Rule {
-    #[serde(default)]
-    off: bool,
-    /// downloads a minute
-    per_minute: Option<u32>,
-    last_resort: Option<bool>,
-}
-
-#[derive(serde::Deserialize)]
-struct Rules {
-    #[serde(default)]
-    mirrors: std::collections::HashMap<String, Rule>,
-}
-
-static RULES: Mutex<Vec<(String, Rule)>> = Mutex::new(Vec::new());
-
-fn parse_rules(text: &str) -> Option<Vec<(String, Rule)>> {
-    let rules: Rules = serde_json::from_str(text).ok()?;
-    Some(rules.mirrors.into_iter().collect())
-}
-
-fn rule(mirror: &str) -> Rule {
-    RULES.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(n, _)| n == mirror).map(|(_, r)| *r).unwrap_or_default()
-}
-
-/// Whether fumen.dertesti.dev turned `mirror` off.
-pub fn off(mirror: &str) -> bool {
-    rule(mirror).off
-}
-
-/// Units a minute for `mirror`: what's built in, or less when the site says so.
-fn limit(mirror: &str) -> u32 {
-    rule(mirror).per_minute.map_or(UNITS_PER_MINUTE, |n| (n.max(1) * DOWNLOAD).min(UNITS_PER_MINUTE))
-}
+/// The built-in per-mirror download cap.
+fn limit(_mirror: &str) -> u32 { UNITS_PER_MINUTE }
 
 fn last_resort(i: usize) -> bool {
-    rule(MIRRORS[i].name).last_resort.unwrap_or(MIRRORS[i].last_resort)
-}
-
-/// Follows fumen.dertesti.dev's rules for the mirrors: the last ones it said (kept in `file`)
-/// right away, then what it says now and every few hours. Without an answer the last ones hold.
-pub fn follow_rules(file: PathBuf) {
-    let _ = file;
+    MIRRORS[i].last_resort
 }
 
 type Budgets = Mutex<Vec<(&'static str, Budget)>>;
@@ -294,7 +250,7 @@ pub fn book(mirror: &'static str, ask: Ask, max: Duration) -> bool {
     }
 }
 
-/// `mirror` said "too many requests": nothing in Fumen asks it again for `d`.
+/// `mirror` said "too many requests": nothing in osu!mate asks it again for `d`.
 pub fn rest(mirror: &'static str, d: Duration) {
     with_budget(mirror, |b, now| {
         let until = now + d.min(MAX_REST);
@@ -599,7 +555,7 @@ pub fn download_set(set: u32, dir: &Path, mirrors: &Mirrors, mut progress: impl 
     let agent = download_agent(Duration::from_secs(300));
     let mut tried = [Tried::No; MIRRORS.len()];
     let mut why: Vec<String> = vec![String::new(); MIRRORS.len()];
-    // turned off on fumen.dertesti.dev: as if they didn't have it
+    // not available in the built-in mirror list
     for (i, m) in MIRRORS.iter().enumerate() {
         if off(m.name) {
             tried[i] = Tried::Missing;
@@ -933,16 +889,10 @@ mod tests {
     }
 
     #[test]
-    fn rules_from_the_site() {
-        let r = parse_rules(r#"{"version":1,"mirrors":{"catboy.best":{"off":true},"nekoha.moe":{"perMinute":10,"lastResort":true},"x":{}}}"#).unwrap();
-        let get = |n: &str| r.iter().find(|(m, _)| m == n).map(|(_, r)| *r).unwrap();
-        assert_eq!(get("catboy.best"), Rule { off: true, per_minute: None, last_resort: None });
-        assert_eq!(get("nekoha.moe"), Rule { off: false, per_minute: Some(10), last_resort: Some(true) });
-        assert_eq!(parse_rules("{}").unwrap(), vec![]);
-        assert!(parse_rules("not json").is_none());
-        // nothing said: what's built in
+    fn mirror_policy_is_local() {
         assert_eq!(limit("osu.direct"), UNITS_PER_MINUTE);
         assert!(!off("osu.direct"));
+        assert!(MIRRORS.iter().enumerate().all(|(i, m)| last_resort(i) == m.last_resort));
     }
 
     #[test]
@@ -989,7 +939,7 @@ mod tests {
 
     #[test]
     fn user_agent_names_the_app_without_a_url() {
-        assert!(USER_AGENT.starts_with("Fumen/"));
+        assert!(USER_AGENT.starts_with("osu!mate/"));
         assert!(!USER_AGENT.contains("http") && !USER_AGENT.contains(".com"));
     }
 

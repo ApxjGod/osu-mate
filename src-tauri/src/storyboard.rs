@@ -1,5 +1,5 @@
 //! A difficulty's storyboard for the visualizer: its .osu (the [Events] sprites), the set's .osb,
-//! and the set's images by name, as addresses under `fumen://localhost/`. The webview reads and
+//! and the set's images by name, as addresses under `osumate://localhost/`. The webview reads and
 //! plays it (src/lib/vis/storyboard.ts).
 //!
 //! lazer keeps every file of a set by hash (`file/<hash>`). stable's scan only keys what the
@@ -22,7 +22,7 @@ pub struct Storyboard {
     pub osu: String,
     /// the set's .osb, if it has one
     pub osb: Option<String>,
-    /// the set's images: [name as in the set, address under fumen://localhost/]
+    /// the set's images: [name as in the set, address under osumate://localhost/]
     pub files: Vec<(String, String)>,
 }
 

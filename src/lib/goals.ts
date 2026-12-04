@@ -2,7 +2,7 @@
  *   skill    an osu!mania skillset (or overall) in a key mode (lib/skills.ts), e.g. Jumpstream 4K to 25.00
  *   chart    an accuracy on one difficulty, at a rate or faster, e.g. 96% at 1.10×
  *   profile  osu!'s pp or global rank in a ruleset (after the last sync)
- * Everything here is worked out from the play history; Fumen stores the goals as they are
+ * Everything here is worked out from the play history; osu!mate stores the goals as they are
  * (src-tauri/src/goals.rs) and lib/goals-store.ts keeps them and marks the ones reached.
  */
 import { fixed, num, pct } from "./format";

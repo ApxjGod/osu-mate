@@ -1,4 +1,4 @@
-//! A small HTTP server for tests that talk to osu! or Fumen's site.
+//! A small HTTP server for tests that talk to osu! or osu!mate's site.
 
 use std::io::{Read, Write};
 use std::net::TcpListener;

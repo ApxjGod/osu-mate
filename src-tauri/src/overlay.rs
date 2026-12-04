@@ -1,12 +1,12 @@
-//! The stream overlay: pages for OBS's browser source, served by Fumen while it's switched on at
+//! The stream overlay: pages for OBS's browser source, served by osu!mate while it's switched on at
 //! http://127.0.0.1:<port>/ (the first free port from [`PORTS`]).
 //!
 //! - `/` is the tournament overlay: the match the window put on stream — names, points, the map
 //!   being played, bans and picks — from the state the window sends ([`set_state`]); the page asks
 //!   for it every second.
 //! - `/obs/<page>` are the OBS pages (docs/OBS.md): the visualizer, the live overlay, the song card
-//!   and the session card. They're Fumen's own frontend (`obs.html`, from the app's files; a debug
-//!   build sends them to Vite's dev server instead). What only Fumen knows comes to them as
+//!   and the session card. They're osu!mate's own frontend (`obs.html`, from the app's files; a debug
+//!   build sends them to Vite's dev server instead). What only osu!mate knows comes to them as
 //!   server-sent events from `/obs/events`, one event per part the window sends ([`set_obs`]).
 //!   They may load the backgrounds and the songs those parts name, nothing else.
 //!
@@ -296,7 +296,7 @@ fn answer(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
                 if let Some(dev) = &shared.src.dev {
                     // a debug build: the page as Vite serves it, told where to find this server
                     let more = if query.is_empty() { String::new() } else { format!("&{query}") };
-                    let to = format!("{}/obs.html?view={page}&fumen={}{more}", dev.trim_end_matches('/'), shared.port);
+                    let to = format!("{}/obs.html?view={page}&osumate={}{more}", dev.trim_end_matches('/'), shared.port);
                     return reply.send_with("302 Found", "text/plain", b"", &format!("Location: {to}\r\n"));
                 }
                 return match (shared.src.asset)("obs.html") {
@@ -509,7 +509,7 @@ mod tests {
         let host = format!("127.0.0.1:{port}");
         let (status, head, _) = ask_with(port, "GET", "/obs/stage?bg=none", &host, "");
         assert_eq!(status, "HTTP/1.1 302 Found");
-        assert!(head.contains(&format!("Location: http://localhost:1430/obs.html?view=stage&fumen={port}&bg=none")));
+          assert!(head.contains(&format!("Location: http://localhost:1430/obs.html?view=stage&osumate={port}&bg=none")));
         let (_, head, _) = ask_with(port, "GET", "/state", &host, "Origin: http://localhost:1430\r\n");
         assert!(head.contains("Access-Control-Allow-Origin: http://localhost:1430"));
         let (_, head, _) = ask_with(port, "GET", "/state", &host, "Origin: https://evil.example\r\n");

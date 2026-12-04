@@ -53,7 +53,7 @@ export function maniaWindows(od: number, mods: string[], rate: number): number[]
   return RANGES.map((r) => w(range(od, r)));
 }
 
-/** Mods that change the chart in ways Fumen doesn't replay (column shuffles, other key counts, …). */
+/** Mods that change the chart in ways osu!mate doesn't replay (column shuffles, other key counts, …). */
 const UNREPLAYED = new Set(["RD", "IN", "NR", "CS", "DS", "1K", "2K", "3K", "4K", "5K", "6K", "7K", "8K", "9K", "10K"]);
 
 /** The mods of a score that keep it from being replayed here (empty: it can be). */

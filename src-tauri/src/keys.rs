@@ -1,8 +1,8 @@
 //! The stream's key overlay (docs/OBS.md): which of osu!'s keys are held, for the live overlay's
-//! key part. tosu can't say for osu!mania (it knows osu!'s K1/K2/M1/M2 only), so Fumen reads the
+//! key part. tosu can't say for osu!mania (it knows osu!'s K1/K2/M1/M2 only), so osu!mate reads the
 //! keyboard itself, the way key overlays for streams do — and only as far as that needs:
 //!
-//! - switched on in Fumen's OBS settings (off by default), and only while the overlay server runs;
+//! - switched on in osu!mate's OBS settings (off by default), and only while the overlay server runs;
 //! - only the keys lazer binds to play (osu!mania's columns, osu!taiko's drums, osu!catch's moves,
 //!   osu!'s two keys; [`keymap`]); every other key is never looked at;
 //! - only while osu! is the window in front (a key let go elsewhere still counts as let go);
@@ -97,7 +97,7 @@ pub fn codes_of(input_key: i64) -> Vec<Code> {
     }
 }
 
-/// lazer's bindings as Fumen keeps them (`lazer.keyBindings`: "ruleset/variant" → per action the
+/// lazer's bindings as osu!mate keeps them (`lazer.keyBindings`: "ruleset/variant" → per action the
 /// InputKeys) → the same with scan codes; actions without a key on the keyboard stay empty.
 pub fn keymap(bindings: &serde_json::Value) -> BTreeMap<String, Vec<Vec<Code>>> {
     let mut out = BTreeMap::new();

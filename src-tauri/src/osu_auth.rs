@@ -630,7 +630,7 @@ mod tests {
         assert!(tab.unwrap().join().unwrap()[0].1.contains("authorization grant is invalid"));
         assert_eq!(super::account(&dir), None);
 
-        // cancelled in Fumen while the browser is still out
+        // cancelled in osu!mate while the browser is still out
         let cancel = Arc::new(AtomicBool::new(false));
         let c = cancel.clone();
         std::thread::spawn(move || {

@@ -48,8 +48,7 @@ export const history: Record<string, string> = {
   "unchanged in 90 days": "unverändert in 90 Tagen",
   "Rank, 90 days": "Rang, 90 Tage",
   "{n} in your library": "{n} in deiner Bibliothek",
-  "Days played": "Tage gespielt",
-  "longest streak {n} day|longest streak {n} days": "längste Serie {n} Tag|längste Serie {n} Tage",
+    "longest streak {n} day|longest streak {n} days": "längste Serie {n} Tag|längste Serie {n} Tage",
   "average of the last {n} pass|average of the last {n} passes": "Schnitt aus {n} letzten Pass|Schnitt der letzten {n} Passes",
   "no passes yet": "noch keine Passes",
 
@@ -98,7 +97,7 @@ export const history: Record<string, string> = {
   Sittings: "Sitzungen",
   "{n} left early": "{n} abgebrochen",
   "most: {title}": "am meisten: {title}",
-  "Fails and restarts count too while Fumen follows osu! through tosu (Settings, While you play).": "Fails und Neustarts zählen mit, solange Fumen osu! über tosu folgt (Einstellungen, Beim Spielen).",
+  "Fails and restarts count too while osu!mate follows osu! through tosu (Settings, While you play).": "Fails und Neustarts zählen mit, solange osu!mate osu! über tosu folgt (Einstellungen, Beim Spielen).",
   "When you played": "Wann du gespielt hast",
   "Skills that went up": "Skills, die gestiegen sind",
   Reached: "Erreicht",

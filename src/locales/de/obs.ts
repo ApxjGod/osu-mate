@@ -3,10 +3,10 @@ export const obs: Record<string, string> = {
   // Settings
   "Stream & OBS": "Stream & OBS",
   "Sources for OBS": "Quellen für OBS",
-  "Pages for OBS's browser sources, from this PC only and while Fumen runs. In OBS: Sources, +, Browser, the address below, 1920 × 1080.":
-    "Seiten für Browser-Quellen in OBS, nur von diesem PC aus und solange Fumen läuft. In OBS: Quellen, +, Browser, die Adresse unten, 1920 × 1080.",
-  "The visualizer as in Fumen, answering the play, while a map runs. With ?bg=none at the end of the address the game shows through it, with ?idle=1 it stays on in song select and for Fumen's player.":
-    "Der Visualizer wie in Fumen, er reagiert aufs Spiel, solange eine Map läuft. Mit ?bg=none am Ende der Adresse scheint das Spiel durch, mit ?idle=1 bleibt er auch in der Songauswahl und für Fumens Player an.",
+  "Pages for OBS's browser sources, from this PC only and while osu!mate runs. In OBS: Sources, +, Browser, the address below, 1920 × 1080.":
+    "Seiten für Browser-Quellen in OBS, nur von diesem PC aus und solange osu!mate läuft. In OBS: Quellen, +, Browser, die Adresse unten, 1920 × 1080.",
+  "The visualizer as in osu!mate, answering the play, while a map runs. With ?bg=none at the end of the address the game shows through it, with ?idle=1 it stays on in song select and for osu!mate's player.":
+    "Der Visualizer von osu!mate reagiert aufs Spiel, solange eine Map läuft. Mit ?bg=none am Ende der Adresse scheint das Spiel durch, mit ?idle=1 bleibt er auch in der Songauswahl und für den osu!mate-Player an.",
   "Live overlay": "Live-Overlay",
   "Over the game: progress, combo, accuracy, pp, health, and what your tries before mean. Each part goes where your skin leaves room.":
     "Über dem Spiel: Fortschritt, Combo, Accuracy, pp, Leben und was deine Versuche davor bedeuten. Jedes Teil kommt dahin, wo dein Skin Platz lässt.",
@@ -29,7 +29,7 @@ export const obs: Record<string, string> = {
   Parts: "Teile",
   Progress: "Fortschritt",
   Health: "Leben",
-  "Fumen's lines": "Fumens Zeilen",
+  "osu!mate's lines": "osu!mate-Zeilen",
   "How far into the map, with a notch where each earlier try ended and the part where most of them did.":
     "Wie weit die Map ist, mit einer Kerbe, wo jeder frühere Versuch geendet hat, und der Stelle, an der die meisten geendet haben.",
   "The map's title, its difficulty and which try this is.": "Der Titel der Map, ihr Schwierigkeitsgrad und der wievielte Versuch das ist.",
@@ -66,13 +66,13 @@ export const obs: Record<string, string> = {
   "OBS wants a password, or this one isn't right.": "OBS will ein Passwort, oder dieses stimmt nicht.",
   "Nothing answers on port {port}. Is OBS open, with its websocket server on (Tools, WebSocket Server Settings)?":
     "Auf Port {port} antwortet nichts. Ist OBS offen und sein WebSocket-Server an (Werkzeuge, WebSocket-Server-Einstellungen)?",
-  "Fumen switches scenes and keeps clips through OBS's websocket server (OBS 28 or newer).": "Fumen wechselt Szenen und hält Clips über den WebSocket-Server von OBS fest (OBS 28 oder neuer).",
+  "osu!mate switches scenes and keeps clips through OBS's websocket server (OBS 28 or newer).": "osu!mate wechselt Szenen und hält Clips über den WebSocket-Server von OBS fest (OBS 28 oder neuer).",
   "Port and password": "Port und Passwort",
   "As OBS shows them under Tools, WebSocket Server Settings. The password stays sealed on this PC.": "So wie OBS sie unter Werkzeuge, WebSocket-Server-Einstellungen zeigt. Das Passwort bleibt verschlüsselt auf diesem PC.",
   Port: "Port",
   Password: "Passwort",
-  "Saved. Fumen asks OBS again.": "Gespeichert. Fumen fragt OBS neu.",
-  "No password kept. Fumen asks OBS again.": "Kein Passwort mehr gespeichert. Fumen fragt OBS neu.",
+  "Saved. osu!mate asks OBS again.": "Gespeichert. osu!mate fragt OBS neu.",
+  "No password kept. osu!mate asks OBS again.": "Kein Passwort mehr gespeichert. osu!mate fragt OBS neu.",
   "Scenes follow osu!": "Szenen folgen osu!",
   "With Follow osu! on, OBS shows the scene set for what osu! shows. A scene you picked yourself that isn't one of these stays on.":
     "Mit „osu! folgen“ zeigt OBS die Szene, die zu dem passt, was osu! gerade zeigt. Eine Szene, die du selbst gewählt hast und die keine von diesen ist, bleibt an.",
@@ -94,7 +94,7 @@ export const obs: Record<string, string> = {
   "The clip wasn't saved.": "Der Clip wurde nicht gespeichert.",
   "Clip saved": "Clip gespeichert",
   "Show in folder": "Im Ordner zeigen",
-  "Fumen isn't connected to OBS.": "Fumen ist nicht mit OBS verbunden.",
+  "osu!mate isn't connected to OBS.": "osu!mate ist nicht mit OBS verbunden.",
 
   // the session card
   "{h} h {m} min": "{h} Std. {m} Min.",
@@ -112,8 +112,8 @@ export const obs: Record<string, string> = {
   "Not passed yet": "Noch nicht geschafft",
 
   "Keys for the live overlay": "Tasten fürs Live-Overlay",
-  "The live overlay's key part shows the keys you play with. For that Fumen reads the keyboard, but only the keys osu!lazer has you play with and only while osu! is the window in front. Nothing of it is kept.":
-    "Der Tasten-Teil im Live-Overlay zeigt die Tasten, mit denen du spielst. Dafür liest Fumen die Tastatur mit, aber nur die Tasten, mit denen du in osu!lazer spielst, und nur solange osu! das Fenster im Vordergrund ist. Davon wird nichts gespeichert.",
+  "The live overlay's key part shows the keys you play with. For that osu!mate reads the keyboard, but only the keys osu!lazer has you play with and only while osu! is the window in front. Nothing of it is kept.":
+    "Der Tasten-Teil im Live-Overlay zeigt die Tasten, mit denen du spielst. Dafür liest osu!mate die Tastatur mit, aber nur die Tasten, mit denen du in osu!lazer spielst, und nur solange osu! das Fenster im Vordergrund ist. Davon wird nichts gespeichert.",
   // the live overlay's judgements and keys
   Judgements: "Judgements",
   Keys: "Tasten",

@@ -1,11 +1,11 @@
 name: Linux
 
 # The Linux app (AppImage and .deb), built on GitHub's Ubuntu 22.04 (its older glibc runs on most
-# distributions). Started by hand (scripts/linux-build.mjs).
+# distributions). Run it from Actions when you need Linux build artifacts.
 #
 # The import is also tested for real, in a job of its own: osu!lazer's AppImage (from GitHub,
-# ppy/osu) goes into ~/Applications, Fumen unpacks it as it would on a player's PC, and the importer
-# runs lazer's own import into a fresh library, read back by Fumen's reader
+# ppy/osu) goes into ~/Applications, osu!mate unpacks it as it would on a player's PC, and the importer
+# runs lazer's own import into a fresh library, read back by osu!mate's reader
 # (lazer_import::tests::importer_on_fresh_library).
 on:
   workflow_dispatch:
@@ -100,11 +100,9 @@ jobs:
       - run: npx tauri build
         env:
           OSU_MATE_OAUTH_API_URL: ${{ vars.OSU_MATE_OAUTH_API_URL }}
-          # Fumen's build key (src-tauri/build.rs): only the maker's builds can use fumen.dertesti.dev
-          FUMEN_BUILD_KEY: ${{ secrets.FUMEN_BUILD_KEY }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: fumen-linux
+          name: osu-mate-linux
           path: |
             src-tauri/target/release/bundle/appimage/*.AppImage
             src-tauri/target/release/bundle/deb/*.deb

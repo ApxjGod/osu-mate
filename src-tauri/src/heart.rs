@@ -1,9 +1,9 @@
 //! Heart rate straps over Bluetooth LE: the standard Heart Rate Service that Moofit's straps, most
-//! chest straps and watches sharing their pulse speak. Fumen finds them, connects to the one picked
+//! chest straps and watches sharing their pulse speak. osu!mate finds them, connects to the one picked
 //! (again after a drop, for as long as it's wanted) and hands every reading on: the window keeps it
 //! with each try at a map, the OBS pages show it (`heart` part). Nothing goes anywhere else.
 //!
-//! A strap talks to one app at a time (some to two): with a phone app connected, Fumen may not
+//! A strap talks to one app at a time (some to two): with a phone app connected, osu!mate may not
 //! find it.
 
 use std::sync::atomic::{AtomicBool, Ordering};

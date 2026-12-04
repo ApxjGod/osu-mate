@@ -21,21 +21,18 @@ pub struct Settings {
     pub stable_path: Option<String>,
     /// stable's beatmaps in the library too (when it's found).
     pub use_stable: bool,
-    /// Imports may go into osu!stable: the one place Fumen writes into stable's files (it puts the
+    /// Imports may go into osu!stable: the one place osu!mate writes into stable's files (it puts the
     /// downloaded .osz into stable's Songs folder, stable imports it on its next start). Off unless
     /// turned on behind the warnings in Settings › osu!stable.
     pub stable_import: bool,
     /// The first start's terms for the online features and downloads were answered (accepted, or
     /// "only local"); `online` says which.
     pub terms_asked: bool,
-    /// Fumen's online features and downloads, their terms accepted (online.rs): only through
+    /// osu!mate's online features and downloads, their terms accepted (online.rs): only through
     /// `set_online`, never a plain patch.
     pub online: bool,
     /// Where tosu is (tosu.rs): picked, or remembered from seeing it run.
     pub tosu_path: Option<String>,
-    /// The player's scores, replays and map list kept in the cloud (cloud_scores.rs): turned on in
-    /// Settings › osu! account, off unless they do.
-    pub cloud_scores: bool,
     pub ui: Map<String, Value>,
 }
 
@@ -51,7 +48,6 @@ impl Default for Settings {
             terms_asked: false,
             online: false,
             tosu_path: None,
-            cloud_scores: false,
             ui: Map::new(),
         }
     }

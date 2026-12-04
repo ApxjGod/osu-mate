@@ -1,5 +1,5 @@
 //! A pool's matches: who plays (red and blue: two players, or two teams), when, best of how many,
-//! the bans and picks, and the multiplayer room (`mp_id`) whose games osu! keeps. Fumen asks
+//! the bans and picks, and the multiplayer room (`mp_id`) whose games osu! keeps. osu!mate asks
 //! osu!'s API for the room's games ([`fetch`]) and keeps them as [`OsuMatch`]; the scores per map,
 //! who won what and the picks it can tell are worked out on the window's side
 //! (src/lib/matches.ts), which knows the pool's slots.
@@ -74,7 +74,7 @@ pub struct MatchPatch {
 
 // ── osu!'s side ─────────────────────────────────────────────────────────
 
-/// A multiplayer room as osu! keeps it, cut down to what Fumen shows.
+/// A multiplayer room as osu! keeps it, cut down to what osu!mate shows.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct OsuMatch {
@@ -256,7 +256,7 @@ pub fn mp_of(line: &str) -> Option<i64> {
     (id > 0).then_some(id)
 }
 
-// ── Fumen's side ────────────────────────────────────────────────────────
+// ── osu!mate's side ────────────────────────────────────────────────────────
 
 fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)

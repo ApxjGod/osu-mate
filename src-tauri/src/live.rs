@@ -1,5 +1,5 @@
 //! Plays as they happen. When a play is passed, lazer saves the score with its replay, and the
-//! replay lands in lazer's files/ as an `.osr` (named by its SHA-256). Fumen watches that folder
+//! replay lands in lazer's files/ as an `.osr` (named by its SHA-256). osu!mate watches that folder
 //! and reads new replays: the difficulty (by MD5), the judgements, the mods with their rate and
 //! lazer's rank are all in it. Nothing of the game is touched while it runs: no database, no
 //! memory, only a file lazer has written and finished.
@@ -27,7 +27,7 @@ const SETTLE: Duration = Duration::from_millis(700);
 /// bigger than any replay (hours of play are a few MB)
 const MAX_REPLAY: u64 = 64 * 1024 * 1024;
 
-/// A play as Fumen shows it: the score and the difficulty it was on.
+/// A play as osu!mate shows it: the score and the difficulty it was on.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LivePlay {
@@ -51,7 +51,7 @@ pub struct LivePlay {
     /// lazer's judgement counts by name ("perfect": 120 …)
     pub statistics: Value,
     pub maximum_statistics: Value,
-    /// the library difficulty, when Fumen has it
+    /// the library difficulty, when osu!mate has it
     pub map: Option<String>,
     pub title: Option<String>,
     pub artist: Option<String>,
@@ -351,14 +351,14 @@ pub fn get(conn: &Connection, id: &str) -> Result<Option<LivePlay>> {
 
 // ── a pool to work through (the companion window) ───────────────────────────
 
-/// A collection that can be a pool: Fumen's own (not smart ones) and lazer's / stable's.
+/// A collection that can be a pool: osu!mate's own (not smart ones) and lazer's / stable's.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PoolChoice {
-    /// "f:<id>" for Fumen's, "l:<id>" for lazer's and stable's
+    /// "f:<id>" for osu!mate's, "l:<id>" for lazer's and stable's
     pub id: String,
     pub name: String,
-    /// "fumen", "lazer" or "stable"
+    /// "osumate", "lazer" or "stable"
     pub source: String,
     pub count: i64,
 }
@@ -376,7 +376,7 @@ pub struct PoolRow {
     pub plays: i64,
     /// the best accuracy since the session began
     pub best_now: Option<f64>,
-    /// the best accuracy ever (lazer's scores and Fumen's plays)
+    /// the best accuracy ever (lazer's scores and osu!mate's plays)
     pub best: Option<f64>,
 }
 
@@ -388,7 +388,7 @@ pub fn pool_choices(conn: &Connection) -> Result<Vec<PoolChoice>> {
     )?;
     for r in st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))? {
         let (id, name, count) = r?;
-        out.push(PoolChoice { id: format!("f:{id}"), name, source: "fumen".into(), count });
+        out.push(PoolChoice { id: format!("f:{id}"), name, source: "osumate".into(), count });
     }
     let mut st = conn.prepare(
         "SELECT c.id, c.name, c.source, (SELECT COUNT(*) FROM lazer_collection_items i WHERE i.collection_id = c.id)
@@ -434,7 +434,7 @@ pub fn pool(conn: &Connection, id: &str, since: i64) -> Result<Vec<PoolRow>> {
             (Some(a), Some(b)) => Some(a.max(b)),
             (a, b) => a.or(b),
         };
-        // a play Fumen saw is in lazer's scores too after the next import: the bigger count of the two
+        // a play osu!mate saw is in lazer's scores too after the next import: the bigger count of the two
         let plays = ln.unwrap_or(0).max(vn.unwrap_or(0));
         let (map, title, version, stars) = match found {
             Some((m, t, v, s)) => (Some(m), t, v, s),
@@ -502,7 +502,7 @@ pub fn read_new(path: &Path, now: i64) -> Option<LivePlay> {
 }
 
 /// Watches lazer's files/ until the returned watcher is dropped; `found` gets every fresh play,
-/// `maps` hears of new difficulties (a beatmap imported or saved in lazer, by Fumen or not).
+/// `maps` hears of new difficulties (a beatmap imported or saved in lazer, by osu!mate or not).
 pub fn watch(storage: &Path, found: impl Fn(LivePlay) + Send + 'static, maps: impl Fn() + Send + 'static) -> Option<notify::RecommendedWatcher> {
     use notify::{RecursiveMode, Watcher};
     let files = storage.join("files");
@@ -729,7 +729,7 @@ mod real {
     use super::*;
 
     /// lazer's own accuracy and rank of the newest scores (a sidecar export: FUMEN_LIVE_EXPORT)
-    /// against Fumen's, from their replays in lazer's files (read only). Run by hand:
+    /// against osu!mate's, from their replays in lazer's files (read only). Run by hand:
     ///   cargo test --lib live::real -- --ignored --nocapture
     #[test]
     #[ignore]

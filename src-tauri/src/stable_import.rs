@@ -1,7 +1,7 @@
-//! Imports into osu!stable: the one exception to "Fumen never writes stable's files". A set
+//! Imports into osu!stable: the one exception to "osu!mate never writes stable's files". A set
 //! downloaded from the mirrors (checked by `archive::check_set` like every download) goes into
 //! stable's Songs folder as `<set id>.osz`; stable imports it the next time it starts, with its own
-//! code, and Fumen's library picks it up from osu!.db after that.
+//! code, and osu!mate's library picks it up from osu!.db after that.
 //!
 //! Only while `Settings::stable_import` is on (turned on behind two warnings in Settings ›
 //! osu!stable). Nothing in the Songs folder is ever replaced or removed: a set whose file is

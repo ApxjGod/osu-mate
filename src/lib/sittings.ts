@@ -1,6 +1,6 @@
 /* sittings.ts — your plays put into sittings and weeks, for History's "Your week".
  *
- * Two sources: the tries Fumen saw through tosu (src/lib/attempts.ts: when each really began and
+ * Two sources: the tries osu!mate saw through tosu (src/lib/attempts.ts: when each really began and
  * ended, fails, quits and retries included) and the plays lazer, stable and osu! keep (only when
  * they ended, and only the ones that got a score). A play that matches a try is that try; the rest
  * last as long as their map at their rate. A break of half an hour starts a new sitting. */
@@ -26,7 +26,7 @@ export interface SitTry {
   map: string | null;
 }
 
-/** One go at a map: a try Fumen saw, or a play from lazer, stable or osu!. */
+/** One go at a map: a try osu!mate saw, or a play from lazer, stable or osu!. */
 export interface SitEvent {
   start: number;
   end: number;

@@ -804,7 +804,7 @@ class Fullscreen {
   }
 
   /** Ctrl+Shift+F12: runs every meter test for a few seconds and copies a report with the
-   * numbers and the system, for Linux players to send in (fumen.dertesti.dev/linux). */
+   * numbers and the system, for Linux players to attach to a GitHub issue. */
   private async runTests(): Promise<void> {
     const box = this.el!.querySelector<HTMLElement>(".fs-fps")!;
     const meterWasOn = !!this.meter;
@@ -829,7 +829,7 @@ class Fullscreen {
     }
     if (!this.isOpen) return; // closed halfway
     const shown = this.mode === "visual" ? `visualizer, ${visPrefs().style}` : `playfield, ${MODE_LABEL[this.data?.mode as 0 | 1 | 2 | 3] ?? "?"}`;
-    const text = ["Fumen frame meter report", ...(await systemLines()), `Showing: ${shown}`, "", ...rows].join("\n");
+    const text = ["osu!mate frame meter report", ...(await systemLines()), `Showing: ${shown}`, "", ...rows].join("\n");
     try {
       await navigator.clipboard.writeText(text);
       toast(t("Report copied, paste it where you send it"), { kind: "success" });

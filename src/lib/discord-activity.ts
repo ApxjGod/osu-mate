@@ -1,5 +1,5 @@
-/* discord-activity.ts — what Fumen's Discord status says (lib/discord sends it): plain functions of
- * what osu! (tosu) and Fumen's player say, so they can be tested. Its words stay English: friends read them. */
+/* discord-activity.ts — what osu!mate's Discord status says (lib/discord sends it): plain functions of
+ * what osu! (tosu) and osu!mate's player say, so they can be tested. Its words stay English: friends read them. */
 import { shortDan } from "./dan";
 import { displayArtist, displayTitle, fixed, holdRatio, mapPatternText } from "./format";
 import { STATE, type TosuNow } from "./tosu";
@@ -49,7 +49,7 @@ export function osuActivity(now: TosuNow, m: MapRow | null, set: SetRow | null, 
   const cover = coverOf(setId);
   const buttons = [
     ...(beatmapId > 0 ? [{ label: "Map", url: `https://osu.ppy.sh/b/${beatmapId}` }] : []),
-    { label: "Fumen", url: SITE },
+    { label: "osu!mate", url: SITE },
   ];
   let state: string;
   if (picking) state = ["Picking a map", chart].filter(Boolean).join(" · ");
@@ -72,7 +72,7 @@ export function osuActivity(now: TosuNow, m: MapRow | null, set: SetRow | null, 
   return activity;
 }
 
-/** The song Fumen plays, as music. */
+/** The song osu!mate plays, as music. */
 export function musicActivity(m: MapRow, set: SetRow, at: number, length: number, rate: number, unicode: boolean, wall = Date.now()): Activity {
   const start = wall - Math.round((at * 1000) / rate);
   const cover = coverOf(set.onlineId ?? 0);
@@ -85,7 +85,7 @@ export function musicActivity(m: MapRow, set: SetRow, at: number, length: number
     timestamps: length > 0 ? { start, end: start + Math.round((length * 1000) / rate) } : { start },
     buttons: [
       ...((set.onlineId ?? 0) > 0 ? [{ label: "Map", url: `https://osu.ppy.sh/beatmapsets/${set.onlineId}` }] : []),
-      { label: "Fumen", url: SITE },
+      { label: "osu!mate", url: SITE },
     ],
   };
 }

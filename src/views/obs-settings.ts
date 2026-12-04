@@ -28,7 +28,7 @@ function said(s: ObsLinkState, port: number): { text: string; tone: "" | "ok" | 
     case "away":
       return { text: t("Nothing answers on port {port}. Is OBS open, with its websocket server on (Tools, WebSocket Server Settings)?", { port }), tone: "bad" };
     default:
-      return { text: t("Fumen switches scenes and keeps clips through OBS's websocket server (OBS 28 or newer)."), tone: "" };
+      return { text: t("osu!mate switches scenes and keeps clips through OBS's websocket server (OBS 28 or newer)."), tone: "" };
   }
 }
 
@@ -127,7 +127,7 @@ export function mountObsSettings(el: HTMLElement): () => void {
     const pw = form.querySelector<HTMLInputElement>(".obs-pw")!.value;
     if (port >= 1 && port <= 65535) patch({ port });
     void setObsPassword(pw).then(
-      () => toast(pw ? t("Saved. Fumen asks OBS again.") : t("No password kept. Fumen asks OBS again."), { kind: "success", timeout: 2200 }),
+      () => toast(pw ? t("Saved. osu!mate asks OBS again.") : t("No password kept. osu!mate asks OBS again."), { kind: "success", timeout: 2200 }),
       (err) => toast(String(err), { kind: "danger" }),
     );
   });

@@ -44,7 +44,7 @@ describe("Discord status", () => {
   });
 
   it("says the play as it goes, the pulse last", () => {
-    expect(playWords(msg(), 142.4)).toBe("98.42% · 412x · 187 pp · ♥ 142");
+    expect(playWords(msg(), 142.4)).toBe("187 pp · 98.42% · 412x · ♥ 142");
     expect(playWords(msg({ play: { pp: null } }), null)).toBe("98.42% · 412x");
     // before the first note: only the pulse
     expect(playWords(msg({ play: { hits: 0 } }), 120)).toBe("♥ 120");
@@ -54,31 +54,31 @@ describe("Discord status", () => {
     const a = osuActivity(msg({ rate: 1.5, play: { modList: ["HD", "DT"] } }), MAP, SET, 150, 1_000_000)!;
     expect(a.type).toBe(0);
     expect(a.details).toBe("Camellia - Dystopia [Extreme] +HDDT");
-    expect(a.state).toBe("98.42% · 412x · 187 pp · ♥ 150");
+    expect(a.state).toBe("187 pp · 98.42% · 412x · ♥ 150");
     expect(a.assets).toEqual({ large_image: "https://assets.ppy.sh/beatmaps/1984/covers/list@2x.jpg", large_text: expect.stringMatching(/^7\.02★ · Jumpstream/) });
     expect(a.timestamps).toEqual({ start: 1_000_000, end: 1_100_000 });
     expect(a.buttons).toEqual([
       { label: "Map", url: "https://osu.ppy.sh/b/4210" },
-      { label: "Fumen", url: "https://fumen.dertesti.dev" },
+      { label: "osu!mate", url: "https://github.com/ApxjGod/osu-mate" },
     ]);
   });
 
   it("song select shows the map being picked, results the result, menus nothing", () => {
     expect(osuActivity(msg({ state: 5 }), MAP, SET, null, null)!.state).toMatch(/^Picking a map · 5\.41★/);
     const r = osuActivity(msg({ state: 7, results: { scoreId: 1, rank: "SS", accuracy: 100, score: 1, maxCombo: 1, pp: 301.2 } }), MAP, SET, null, null)!;
-    expect(r.state).toBe("SS · 100.00% · 301 pp");
+    expect(r.state).toBe("301 pp · SS · 100.00%");
     expect(r.timestamps).toBeUndefined();
     expect(osuActivity(msg({ state: 0 }), MAP, SET, null, null)).toBeNull();
   });
 
   it("a map osu! doesn't know online gets no map button and no cover", () => {
     const a = osuActivity(msg({ beatmapId: 0, setId: 0 }), null, null, null, 5)!;
-    expect(a.buttons).toEqual([{ label: "Fumen", url: "https://fumen.dertesti.dev" }]);
+    expect(a.buttons).toEqual([{ label: "osu!mate", url: "https://github.com/ApxjGod/osu-mate" }]);
     expect(a.assets).toBeUndefined();
     expect((a.details as string).length).toBeLessThanOrEqual(128);
   });
 
-  it("Fumen's own music is listening, with the song's time", () => {
+  it("osu!mate's own music is listening, with the song's time", () => {
     const a = musicActivity(MAP, SET, 30, 150, 1, false, 2_000_000);
     expect(a.type).toBe(2);
     expect(a.details).toBe("Dystopia");
@@ -86,7 +86,7 @@ describe("Discord status", () => {
     expect(a.timestamps).toEqual({ start: 1_970_000, end: 2_120_000 });
     expect(a.buttons).toEqual([
       { label: "Map", url: "https://osu.ppy.sh/beatmapsets/1984" },
-      { label: "Fumen", url: "https://fumen.dertesti.dev" },
+      { label: "osu!mate", url: "https://github.com/ApxjGod/osu-mate" },
     ]);
   });
 });

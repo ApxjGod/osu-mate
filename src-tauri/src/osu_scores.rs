@@ -292,9 +292,9 @@ impl Fetched {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncSummary {
-    /// scores Fumen hadn't seen
+    /// scores osu!mate hadn't seen
     pub added: usize,
-    /// osu! scores Fumen knows now
+    /// osu! scores osu!mate knows now
     pub total: i64,
     /// unix ms
     pub at: i64,
@@ -348,7 +348,7 @@ pub fn fetch(ep: &Endpoints, token: &str, account: &Account) -> Result<Fetched> 
 }
 
 /// A beatmap set the player has played: from osu!'s play counts, top plays (every ruleset) and
-/// the scores Fumen has synced (what the Performance view shows).
+/// the scores osu!mate has synced (what the Performance view shows).
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayedSet {
@@ -466,7 +466,7 @@ pub fn played_sets(ep: &Endpoints, token: &str, user_id: u64, out: &mut PlayedSe
     Ok(())
 }
 
-/// The sets of the scores Fumen has synced from osu! for `user_id` (recent plays from earlier
+/// The sets of the scores osu!mate has synced from osu! for `user_id` (recent plays from earlier
 /// syncs included), as the Performance view shows them.
 pub fn synced_sets(conn: &Connection, user_id: i64, out: &mut PlayedSets) -> Result<()> {
     let mut st = conn.prepare(
@@ -523,7 +523,7 @@ pub fn fetch_map(ep: &Endpoints, token: &str, user_id: u64, beatmap_id: i64, mod
     Ok(out)
 }
 
-/// A score Fumen knows keeps its top position unless a new one comes with it, and its pp if osu!
+/// A score osu!mate knows keeps its top position unless a new one comes with it, and its pp if osu!
 /// sends none this time.
 const UPSERT_SCORE: &str = "INSERT INTO osu_scores (id, user_id, beatmap_id, mode, total_score, accuracy, max_combo,
         rank, pp, passed, date, mods, statistics, legacy_id, best_pos)
@@ -571,7 +571,7 @@ fn upsert_beatmaps<'a>(conn: &Connection, beatmaps: impl Iterator<Item = &'a Api
     Ok(())
 }
 
-/// The account Fumen is logged in with; what Fumen had from another account goes.
+/// The account osu!mate is logged in with; what osu!mate had from another account goes.
 pub fn set_user(conn: &Connection, user_id: i64) -> Result<()> {
     let before = db::get_meta(conn, "osu.user")?.and_then(|v| v.parse::<i64>().ok());
     if before.is_some_and(|b| b != user_id) {
@@ -629,7 +629,7 @@ pub fn last_sync(conn: &Connection) -> Result<Option<i64>> {
 
 // ── merging ─────────────────────────────────────────────────────────────
 
-/// Whose local scores are "yours": the osu! account Fumen is (or was last) logged in with, else
+/// Whose local scores are "yours": the osu! account osu!mate is (or was last) logged in with, else
 /// lazer's most frequent player. lazer also keeps other players' scores (replays from the
 /// leaderboard).
 #[derive(Debug, Clone, PartialEq)]
@@ -1000,7 +1000,7 @@ fn merge(conn: &Connection) -> Result<Merged> {
          FROM cloud_scores c WHERE {}
          ORDER BY date DESC",
         player.sql(),
-        crate::cloud_scores::NOT_LOCAL
+        crate::synced_scores::NOT_LOCAL
     ))?;
     let mut rows = st.query([player.param()])?;
     while let Some(r) = rows.next()? {
@@ -1045,7 +1045,7 @@ fn merge(conn: &Connection) -> Result<Merged> {
         });
     }
 
-    // plays Fumen saw happen (live.rs) that lazer's scores don't have yet: they're in the library
+    // plays osu!mate saw happen (live.rs) that lazer's scores don't have yet: they're in the library
     // database after the next scan, until then they come from here
     live_plays(conn, &player, &lib, &mut plays, &mut by_map)?;
 
@@ -1140,7 +1140,7 @@ fn rate_key(lib: &Library, p: &Play) -> Option<(String, u32)> {
     Some((lib.mania.get(p.map.as_ref()?)?.clone(), rate))
 }
 
-/// Works out the star ratings at played rates that aren't known yet (Fumen's calculator, from
+/// Works out the star ratings at played rates that aren't known yet (osu!mate's calculator, from
 /// the library's chart files) and keeps them.
 fn rate_missing(conn: &Connection, files: &crate::paths::Files, lib: &Library, plays: &mut [Play]) -> Result<()> {
     let mut done: HashMap<(String, u32), Option<f64>> = HashMap::new();
@@ -1676,7 +1676,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Syncs Fumen's real library (a copy) with osu! and prints what came back. Uses the stored
+    /// Syncs osu!mate's real library (a copy) with osu! and prints what came back. Uses the stored
     /// login only while its token is fresh: renewing it would rotate the refresh token and log the
     /// real app out. `FUMEN_HISTORY_OUT` / `FUMEN_SNAPSHOT_OUT`: also write the history / library
     /// snapshot JSON there (the browser preview's tools/browser-preview/.cache/history.json and
@@ -1845,7 +1845,7 @@ mod tests {
         // play counts, then the top plays of each ruleset (mania's: 2)
         assert_eq!(seen, vec![100, 102, 102, 102, 102, 104]);
 
-        // a synced score on set 99 (known) and on set 400 (only Fumen has it)
+        // a synced score on set 99 (known) and on set 400 (only osu!mate has it)
         let dir = std::env::temp_dir().join(format!("fumen-played-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let conn = db::open(&dir.join("t.db")).unwrap();

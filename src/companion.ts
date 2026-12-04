@@ -104,7 +104,7 @@ function lastPlay(p: LivePlay): string {
   const mods = playMods(p);
   const best = isBest(p);
   return `
-    <button class="cmp-last" type="button" data-id="${esc(p.id)}" data-tip="${t("Open the score in Fumen")}">
+    <button class="cmp-last" type="button" data-id="${esc(p.id)}" data-tip="${t("Open the score in osu!mate")}">
       <span class="cmp-grade" style="--c:${g.color}">${g.label}</span>
       <span class="cmp-last-text">
         <b>${esc(p.title ?? p.md5)}</b>
@@ -159,7 +159,7 @@ function click(target: Element): void {
   if (pick) {
     const entries: MenuEntry[] = [];
     const groups: [PoolChoice["source"], string][] = [
-      ["fumen", t("Your collections")],
+      ["osumate", t("Your collections")],
       ["lazer", t("In osu!lazer")],
       ["stable", t("In osu!stable")],
     ];

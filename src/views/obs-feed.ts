@@ -1,6 +1,6 @@
 /* obs-feed.ts — the window's side of the OBS pages (docs/OBS.md, lib/obs-parts): while the overlay
- * server runs, it's told the map osu! is on with what Fumen knows of it (the cover, the song, the
- * beats, stars, dan, patterns, your best), your tries at that map, Fumen's own player, the session,
+ * server runs, it's told the map osu! is on with what osu!mate knows of it (the cover, the song, the
+ * beats, stars, dan, patterns, your best), your tries at that map, osu!mate's own player, the session,
  * and the settings the pages follow. Each part goes again only when it changed. */
 import { invoke } from "@tauri-apps/api/core";
 import { api } from "../lib/api";
@@ -27,7 +27,7 @@ const SESSION_EVERY = 60_000;
 
 const sent = new Map<PartName, string>();
 const ids = new Map<string, string | null>();
-/** what osu! called the maps it was on while Fumen ran, for tries at maps the library doesn't
+/** what osu! called the maps it was on while osu!mate ran, for tries at maps the library doesn't
  * have (played in stable, downloaded since the last look at lazer) */
 const named = new Map<string, { title: string; version: string }>();
 let started = false;
@@ -186,7 +186,7 @@ async function sendMap(): Promise<void> {
   send("map", { ...map, beats: chart.beats ?? [], kiai: chart.kiai ?? [] }, [map.bg], [map.audio]);
 }
 
-/** Fumen's own player. */
+/** osu!mate's own player. */
 async function sendPlayer(): Promise<void> {
   const job = ++playerJob;
   const np = player.now;

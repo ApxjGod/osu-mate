@@ -1,4 +1,4 @@
-/* mods.ts — lazer's mods as Fumen's playfield plays them (MIT, ppy Pty Ltd): which ones each ruleset
+/* mods.ts — lazer's mods as osu!mate's playfield plays them (MIT, ppy Pty Ltd): which ones each ruleset
  * has, which don't go together, what they do to a difficulty's numbers, and which of them change
  * the chart itself (Easy, Hard Rock, Mirror: built in Rust, src-tauri/src/mods.rs; the playfield
  * draws Hidden, Fade In and Flashlight). Rate mods are the player's rate. */
@@ -101,7 +101,7 @@ export function chartMods(mods: readonly Mod[], mode: number): ChartMods {
 
 export const chartModsKey = (c: ChartMods): string => (c.easy ? "EZ" : "") + (c.hardRock ? "HR" : "") + (c.mirror ? "MR" : "");
 
-/** Whether a star rating holds with these mods: osu!mania's doesn't change with them (Fumen works
+/** Whether a star rating holds with these mods: osu!mania's doesn't change with them (osu!mate works
  * out its rates); for the others only lazer's own number is known, without difficulty mods. */
 export const starsKnown = (mods: readonly Mod[], mode: number): boolean => mode === 3 || activeMods(mods, mode).every((m) => m === "MR");
 

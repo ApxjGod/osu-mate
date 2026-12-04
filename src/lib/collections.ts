@@ -1,4 +1,4 @@
-/* collections.ts — Fumen's own collections (lazer's come with the library snapshot and can't be
+/* collections.ts — osu!mate's own collections (lazer's come with the library snapshot and can't be
  * changed here). They hold difficulties; the backend keeps them by MD5 (src-tauri/src/collections.rs)
  * and hands back library ids, which this turns into snapshot indices. A smart collection holds a
  * saved search instead (the library's filters) and is whatever in the library matches it now. */
@@ -133,17 +133,17 @@ export async function deleteCollection(id: string): Promise<void> {
   await change(t("Couldn't delete the collection"), () => api.deleteCollection(id));
 }
 
-// ── out of Fumen ────────────────────────────────────────────────────────
+// ── out of osu!mate ────────────────────────────────────────────────────────
 
 /** What goes out: a smart collection with what it matches now. */
 function pick(c: FumenCollection): CollectionPick {
   return isSmart(c) ? { id: c.id, maps: idsOf(collectionMaps(c)) } : { id: c.id };
 }
 
-/** How many difficulties a collection takes out of Fumen (a hand-made one's missing ones too). */
+/** How many difficulties a collection takes out of osu!mate (a hand-made one's missing ones too). */
 export const outgoingCount = (c: FumenCollection): number => (isSmart(c) ? collectionMaps(c).size : c.maps.length + c.missing);
 
-/** The lazer collection one of Fumen's goes into: the one it went into before, else lazer's of
+/** The lazer collection one of osu!mate's goes into: the one it went into before, else lazer's of
  * the same name (as the importer decides it), else none (a new one). */
 export function lazerTarget(c: FumenCollection): CollectionRow | undefined {
   const lazer = (store.snap?.collections ?? []).filter((l) => !l.from);
@@ -163,7 +163,7 @@ export async function putIntoLazer(cols: FumenCollection[]): Promise<void> {
     return;
   }
   if (!st.ready) {
-    const msg = st.reason === "running" ? t("Close osu!lazer first: Fumen only writes to it while it's closed.") : (st.message ?? t("osu!lazer can't be written to right now."));
+    const msg = st.reason === "running" ? t("Close osu!lazer first: osu!mate only writes to it while it's closed.") : (st.message ?? t("osu!lazer can't be written to right now."));
     toast(msg, { kind: "danger", timeout: 6000 });
     return;
   }

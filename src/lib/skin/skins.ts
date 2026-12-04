@@ -28,7 +28,7 @@ export function loadSkinList(refresh = false): Promise<SkinList> {
   return list;
 }
 
-/** The skin the playfield uses: Fumen's own pick, else lazer's, else argon (lazer's default). */
+/** The skin the playfield uses: osu!mate's own pick, else lazer's, else argon (lazer's default). */
 export function currentSkin(l: SkinList | null, mode?: number): SkinEntry {
   const skins = l?.skins ?? [];
   // the ruleset's own, the one picked for every ruleset, lazer's

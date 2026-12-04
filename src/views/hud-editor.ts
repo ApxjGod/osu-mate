@@ -30,7 +30,7 @@ const NAMES: Record<HudPartId, () => string> = {
   hp: () => t("Health"),
   acc: () => t("Accuracy"),
   pp: () => "pp",
-  lines: () => t("Fumen's lines"),
+  lines: () => t("osu!mate's lines"),
   judges: () => t("Judgements"),
   keys: () => t("Keys"),
   heart: () => t("Heart rate"),
@@ -175,7 +175,7 @@ export function openHudEditor(): void {
 
   const win = (): ObsWindow | null => frame.contentWindow as ObsWindow | null;
 
-  // ── the layout: to the frame at once, to Fumen's settings (and so to OBS) a little behind ──
+  // ── the layout: to the frame at once, to osu!mate's settings (and so to OBS) a little behind ──
   const tell = (): void => win()?.fumenObs?.take("config", { ...obsConfig(), hud: look });
   let savedAt = 0;
   let saveTimer = 0;

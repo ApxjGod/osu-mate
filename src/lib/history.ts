@@ -177,7 +177,7 @@ export function playWhen(ms: number): string {
   return (new Date(ms).getFullYear() === new Date(now).getFullYear() ? dayMonthFmt : fullDayFmt).format(new Date(ms));
 }
 
-/** Tooltip for when a play was: the time, and where Fumen knows it from. */
+/** Tooltip for when a play was: the time, and where osu!mate knows it from. */
 export function playWhenTip(p: Play): string {
   const where = p.source === "osu" ? ` · ${t("from osu!")}` : p.source === "lazer" ? ` · ${t("this computer only")}` : "";
   const client = p.stable ? " · osu!stable" : "";

@@ -105,7 +105,7 @@ export function stage(): Style {
   let emit = 0;
   let ending: Ending | null = null;
   /** the lamps' levels of the last moments, and at the end of a pass the ones they hold: osu!
-   * shows its results and Fumen's song stands, so they ring out like a last chord instead of
+   * shows its results and osu!mate's song stands, so they ring out like a last chord instead of
    * dropping right then */
   let heard = new Float32Array(0);
   let chord: Float32Array | null = null;

@@ -63,7 +63,7 @@ export function osuWindows(od: number): number[] {
   return [range(od, 80, 50, 20), range(od, 140, 100, 60), range(od, 200, 150, 100)].map((v) => Math.floor(v) - 0.5);
 }
 
-/** Mods that move things, take over input or change the rules in ways Fumen doesn't replay. */
+/** Mods that move things, take over input or change the rules in ways osu!mate doesn't replay. */
 const UNREPLAYED = new Set(["RD", "RX", "AP", "SO", "CL", "DA", "TP", "MG", "RP", "DP", "TR", "WG", "BR", "SG", "AL", "ST", "AS", "WU", "WD"]);
 
 /** The mods of an osu! score that keep it from being replayed here (empty: it can be). */

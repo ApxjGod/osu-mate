@@ -1,9 +1,9 @@
 //! tosu (tosu.app): a separate app that reads osu! while it runs and tells what it sees on
-//! ws://127.0.0.1:24050 (the frontend listens there, src/lib/tosu-follow.ts). Fumen only finds it,
+//! ws://127.0.0.1:24050 (the frontend listens there, src/lib/tosu-follow.ts). osu!mate only finds it,
 //! remembers where it is and starts it when asked; it never reads the game itself.
 //!
-//! On Windows tosu turns Fumen's window away until it's on tosu's ALLOWED_IPS (see `WINDOW_HOST`),
-//! so Fumen puts it there in tosu.env, and starts tosu again once if a running one doesn't take it.
+//! On Windows tosu turns osu!mate's window away until it's on tosu's ALLOWED_IPS (see `WINDOW_HOST`),
+//! so osu!mate puts it there in tosu.env, and starts tosu again once if a running one doesn't take it.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -132,15 +132,15 @@ pub fn start(path: &Path) -> Result<()> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        // DETACHED_PROCESS | CREATE_NO_WINDOW: no console, and it lives on without Fumen
+        // DETACHED_PROCESS | CREATE_NO_WINDOW: no console, and it lives on without osu!mate
         cmd.creation_flags(0x0000_0008 | 0x0800_0000);
     }
     cmd.spawn().map(drop).map_err(|e| Error::known("launch-failed", format!("tosu couldn't be started: {e}")))
 }
 
-// ── letting Fumen's window in ───────────────────────────────────────────
+// ── letting osu!mate's window in ───────────────────────────────────────────
 
-/// What Fumen's window is to tosu on Windows: its pages come from http://tauri.localhost, and tosu
+/// What osu!mate's window is to tosu on Windows: its pages come from http://tauri.localhost, and tosu
 /// only lets in the names on its ALLOWED_IPS (127.0.0.1, localhost and "absolute" unless changed),
 /// turning the rest away with a 403. Elsewhere the window is tauri://localhost, which passes.
 pub const WINDOW_HOST: &str = "tauri.localhost";
@@ -156,7 +156,7 @@ pub fn env_path(exe: &Path) -> Option<PathBuf> {
     Some(exe.parent()?.join("tosu.env"))
 }
 
-/// tosu.env with Fumen's window on ALLOWED_IPS, the rest of it as it was; None when it's on there
+/// tosu.env with osu!mate's window on ALLOWED_IPS, the rest of it as it was; None when it's on there
 /// already.
 pub fn add_window(text: &str) -> Option<String> {
     let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
@@ -190,7 +190,7 @@ pub fn add_window(text: &str) -> Option<String> {
     Some(lines.join(nl))
 }
 
-/// Puts Fumen's window on the ALLOWED_IPS in tosu's settings (the tosu at `exe`), written in place
+/// Puts osu!mate's window on the ALLOWED_IPS in tosu's settings (the tosu at `exe`), written in place
 /// so a running tosu reads it again. Ok(true) when it changed the file; Ok(false) when it was on
 /// there already, or tosu hasn't made its settings yet (it does at its first start).
 pub fn allow_window(exe: &Path) -> Result<bool> {
@@ -205,7 +205,7 @@ pub fn allow_window(exe: &Path) -> Result<bool> {
     }
 }
 
-/// Whether tosu lets Fumen's window in now, asked over HTTP with the window's origin (tosu answers
+/// Whether tosu lets osu!mate's window in now, asked over HTTP with the window's origin (tosu answers
 /// a name it doesn't allow with 403). None when tosu doesn't answer.
 pub fn lets_window_in() -> Option<bool> {
     let agent: ureq::Agent = ureq::Agent::config_builder()

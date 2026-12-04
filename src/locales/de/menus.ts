@@ -32,10 +32,10 @@ export const menus: Record<string, string> = {
   "Delete collection": "Sammlung löschen",
   '"{name}" goes, the beatmaps stay.': "„{name}“ wird gelöscht, die Beatmaps bleiben.",
   "Delete this collection?": "Diese Sammlung löschen?",
-  "Copy into Fumen": "In Fumen kopieren",
+  "Copy into osu!mate": "In osu!mate kopieren",
   "to change it": "um sie zu ändern",
-  "A Fumen collection you can add to and take from. stable's stays as it is.":
-    "Eine Fumen-Sammlung, die du ändern kannst. Die aus stable bleibt, wie sie ist.",
-  "A Fumen collection you can add to and take from. lazer's stays as it is.":
-    "Eine Fumen-Sammlung, die du ändern kannst. Die aus lazer bleibt, wie sie ist.",
+  "A osu!mate collection you can add to and take from. stable's stays as it is.":
+    "Eine osu!mate-Sammlung, die du ändern kannst. Die aus stable bleibt, wie sie ist.",
+  "A osu!mate collection you can add to and take from. lazer's stays as it is.":
+    "Eine osu!mate-Sammlung, die du ändern kannst. Die aus lazer bleibt, wie sie ist.",
 };

@@ -73,7 +73,7 @@ let draft = "";
 let mode: Mode = "links";
 let played: Played = { state: "idle", read: 0 };
 let dialog: ImportDialog | null = null;
-/** sets an older Fumen imported without details are being finished */
+/** sets an older osu!mate imported without details are being finished */
 let repairing = false;
 /** sets from Browse waiting for the running import to end */
 let queued: Line[] = [];
@@ -98,7 +98,7 @@ export async function chooseImportTarget(to: Target): Promise<boolean> {
   if (to === target) return true;
   if (to === "stable" && !stableAsked) {
     const ok = await uiConfirm(
-      t("The sets go into osu!stable's Songs folder, and stable imports them with its own code the next time it starts. This is the one place Fumen writes into stable's files; it can't check or undo stable's import."),
+      t("The sets go into osu!stable's Songs folder, and stable imports them with its own code the next time it starts. This is the one place osu!mate writes into stable's files; it can't check or undo stable's import."),
       { title: t("Import into osu!stable?"), confirmLabel: t("Into osu!stable"), danger: true },
     );
     if (!ok) return false;
@@ -352,7 +352,7 @@ class ImportDialog {
     this.renderActions();
   }
 
-  /** finishes the sets an older Fumen imported without their details */
+  /** finishes the sets an older osu!mate imported without their details */
   private async repair(): Promise<void> {
     if (repairing || job?.running || !this.status?.ready) return;
     repairing = true;
@@ -392,15 +392,15 @@ class ImportDialog {
     const stable = (rows ? job!.target : to) === "stable";
     this.subEl.textContent = stable
       ? rows && job?.from === "search"
-        ? t("Sets from Browse: Fumen downloads each one from the mirrors and puts it into osu!stable's Songs folder; stable imports it on its next start.")
+        ? t("Sets from Browse: osu!mate downloads each one from the mirrors and puts it into osu!stable's Songs folder; stable imports it on its next start.")
         : mode === "played" && !rows
-          ? t("Every set you've played on osu! that neither osu!lazer nor osu!stable has: Fumen downloads them into stable's Songs folder; stable imports them on its next start.")
-          : t("Paste links from osu.ppy.sh. Fumen downloads each set into osu!stable's Songs folder; stable imports it on its next start.")
+          ? t("Every set you've played on osu! that neither osu!lazer nor osu!stable has: osu!mate downloads them into stable's Songs folder; stable imports them on its next start.")
+          : t("Paste links from osu.ppy.sh. osu!mate downloads each set into osu!stable's Songs folder; stable imports it on its next start.")
       : rows && job?.from === "search"
-        ? t("Sets from Browse: Fumen downloads each one from the mirrors and imports it into osu!lazer, the way lazer itself does.")
+        ? t("Sets from Browse: osu!mate downloads each one from the mirrors and imports it into osu!lazer, the way lazer itself does.")
         : mode === "played" && !rows
-          ? t("Every set you've played on osu! that osu!lazer doesn't have: Fumen downloads them and imports them into lazer, the way lazer itself does.")
-          : t("Paste links from osu.ppy.sh. Fumen downloads each set and imports it into osu!lazer, the way lazer itself does.");
+          ? t("Every set you've played on osu! that osu!lazer doesn't have: osu!mate downloads them and imports them into lazer, the way lazer itself does.")
+          : t("Paste links from osu.ppy.sh. osu!mate downloads each set and imports it into osu!lazer, the way lazer itself does.");
     this.input.hidden = rows || mode !== "links";
     this.playedEl.hidden = rows || mode !== "played";
     this.overallEl.hidden = !rows;
@@ -438,7 +438,7 @@ class ImportDialog {
     el.innerHTML = st.handoff
       ? `${ic}<span class="imp-lazer-text">${t("osu!lazer is open: each set goes straight to it once it's downloaded, and lazer adds it itself.")}</span>`
       : st.ready && st.version
-        ? `${ic}<span class="meta-line imp-lazer-text"><span>osu!lazer ${esc(short(st.version))}</span><span>${t("Tested with Fumen")}</span><span>${t("Closed")}</span></span>`
+        ? `${ic}<span class="meta-line imp-lazer-text"><span>osu!lazer ${esc(short(st.version))}</span><span>${t("Tested with osu!mate")}</span><span>${t("Closed")}</span></span>`
         : `${ic}<span class="imp-lazer-text">${esc(st.message ?? t("Importing isn't possible right now."))}</span>${st.reason === "running" ? closeLazerHtml() : ""}`;
     this.renderRepair();
     if (st.reason === "untested" && !st.handoff) {
@@ -448,7 +448,7 @@ class ImportDialog {
     } else delete el.dataset.tip;
   }
 
-  /** sets an older Fumen put into lazer without their details, and the way to finish them */
+  /** sets an older osu!mate put into lazer without their details, and the way to finish them */
   private renderRepair(): void {
     const st = this.status;
     const el = this.repairEl;
@@ -464,7 +464,7 @@ class ImportDialog {
       <span class="imp-repair-text">${
         repairing
           ? t("Working out star ratings, BPM, length and ranked status…")
-          : tn(n, "{n} set imported by an older Fumen is missing its details in osu!lazer: unknown status, 0 BPM, no length.", "{n} sets imported by an older Fumen are missing their details in osu!lazer: unknown status, 0 BPM, no length.")
+          : tn(n, "{n} set imported by an older osu!mate is missing its details in osu!lazer: unknown status, 0 BPM, no length.", "{n} sets imported by an older osu!mate are missing their details in osu!lazer: unknown status, 0 BPM, no length.")
       }</span>
       <button class="btn btn-sm" type="button" data-act="repair" ${off || repairing ? "disabled" : ""}>${repairing ? t("Finishing…") : t("Finish them")}</button>`;
     const b = el.querySelector<HTMLElement>("button")!;
@@ -487,10 +487,10 @@ class ImportDialog {
     }
     switch (state) {
       case "login":
-        p.innerHTML = `<div class="imp-pl-msg">${icon("user", "imp-pl-ic")}<span>${t("Log in to osu! in Settings first. Fumen then finds every set you've played: your play counts, top plays and the scores in Performance.")}</span></div>`;
+        p.innerHTML = `<div class="imp-pl-msg">${icon("user", "imp-pl-ic")}<span>${t("Log in to osu! in Settings first. osu!mate then finds every set you've played: your play counts, top plays and the scores in Performance.")}</span></div>`;
         return;
       case "idle":
-        p.innerHTML = `<div class="imp-pl-msg">${icon("download", "imp-pl-ic")}<span>${t("Fumen reads your play counts and top plays (every ruleset) from osu!, adds the scores in Performance, and lists the sets osu!lazer doesn't have yet.")}</span></div>`;
+        p.innerHTML = `<div class="imp-pl-msg">${icon("download", "imp-pl-ic")}<span>${t("osu!mate reads your play counts and top plays (every ruleset) from osu!, adds the scores in Performance, and lists the sets osu!lazer doesn't have yet.")}</span></div>`;
         return;
       case "finding": {
         if (!p.querySelector(".imp-pl-finding")) {

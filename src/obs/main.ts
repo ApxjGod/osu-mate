@@ -1,9 +1,9 @@
 /* main.ts — the OBS pages (docs/OBS.md): one page, the address says which (/obs/stage, /obs/hud,
- * /obs/card, /obs/session; from a dev build's Vite ?view=…). Fumen's window tells the language,
+ * /obs/card, /obs/session; from a dev build's Vite ?view=…). osu!mate's window tells the language,
  * tosu's address and the settings (the `config` part); a page that speaks another language than
- * Fumen loads again in Fumen's.
+ * osu!mate loads again in osu!mate's.
  *
- * `?edit=1`: the page inside Fumen's own window, being arranged (views/hud-editor.ts). The window
+ * `?edit=1`: the page inside osu!mate's own window, being arranged (views/hud-editor.ts). The window
  * hands it the parts itself (`window.fumenObs.take`) and a made-up try plays instead of osu!'s
  * (./demo). */
 import "../styles/tokens.css";
@@ -55,7 +55,7 @@ function arranged(): void {
     moment: (m: Moment) => demo.moment(m),
     running: () => demo.running,
   };
-  window.dispatchEvent(new Event("fumen-obs-ready"));
+  window.dispatchEvent(new Event("osumate-obs-ready"));
 }
 
 const page = pages[view];

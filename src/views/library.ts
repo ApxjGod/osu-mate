@@ -98,7 +98,7 @@ export interface LibraryOptions {
   title: string | (() => string);
   /** a "more" button next to the title (collection pages) */
   menu?: (at: Element) => void;
-  /** Fumen collection pages: rows can be taken out of it */
+  /** osu!mate collection pages: rows can be taken out of it */
   collection?: string;
   /** collection page: only these difficulties */
   restrict?: () => Set<number> | undefined;

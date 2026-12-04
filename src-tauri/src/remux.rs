@@ -6,7 +6,7 @@
 //! those stay unplayable and the cover shows, as before.
 //!
 //! The .mp4 is made once into the cache (`videos/<md5 of REWRAP and the file's key>.mp4`) and served under
-//! the key `mp4-<that md5>` by fumen:// (protocol.rs) and the Linux media server; the folder is
+//! the key `mp4-<that md5>` by osumate:// (protocol.rs) and the Linux media server; the folder is
 //! kept under CACHE_MAX by dropping what was used longest ago.
 
 use std::collections::HashMap;

@@ -5,7 +5,7 @@
  *
  * Sizes come from src-tauri/src/care.rs (lazer's files by their hash, stable's folders); whether
  * and when a set was played from the snapshot (lazer's last played, the merged scores). Sets
- * picked here are deleted by lazer's own Delete (src-tauri/src/lazer_import.rs); Fumen deletes
+ * picked here are deleted by lazer's own Delete (src-tauri/src/lazer_import.rs); osu!mate deletes
  * nothing itself, and never touches osu!stable's files.
  */
 import { asApiError, onCareProgress, thumbUrl } from "../lib/api";

@@ -1,11 +1,11 @@
 name: Linux report
-description: Fumen runs slowly or looks wrong on Linux
+description: osu!mate runs slowly or looks wrong on Linux
 labels: [linux]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for testing Fumen on Linux. The steps are on https://fumen.dertesti.dev/linux. Both reports below are copied by Fumen itself, so just paste them.
+        Thanks for testing osu!mate on Linux. Run Settings › About › Render test and Ctrl+Shift+F12 in the fullscreen player, then paste the reports below.
   - type: textarea
     id: render-test
     attributes:

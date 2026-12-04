@@ -3,7 +3,7 @@ export const manage: Record<string, string> = {
   // welcome and the library import
   "Its beatmaps come in too (Settings can switch that off). Ones lazer has as well show once.":
     "Seine Beatmaps kommen auch dazu (in den Einstellungen abschaltbar). Was lazer auch hat, erscheint einmal.",
-  "Welcome to Fumen": "Willkommen bei Fumen",
+  "Welcome to osu!mate": "Willkommen bei osu!mate",
   "Your osu! library, all in one place: search it, filter it, listen to it.": "Deine osu!-Bibliothek an einem Ort: durchsuchen, filtern, anhören.",
   "Database {size} MB, last changed {when}": "Datenbank {size} MB, zuletzt geändert {when}",
   "Import library": "Bibliothek importieren",
@@ -12,7 +12,7 @@ export const manage: Record<string, string> = {
     "Wähle den Ordner, in dem osu!lazer seine Dateien ablegt. In lazer: Einstellungen, Wartung, „osu!-Ordner öffnen“.",
   "Import osu!stable": "osu!stable importieren",
   "Choose lazer's folder": "lazers Ordner wählen",
-  "Fumen only reads osu!'s data. It never changes anything in osu!.": "Fumen liest die Daten von osu! nur. Es ändert nie etwas in osu!.",
+  "osu!mate only reads osu!'s data. It never changes anything in osu!.": "osu!mate liest die Daten von osu! nur. Es ändert nie etwas in osu!.",
   "Imported {sets} and {maps}": "{sets} und {maps} importiert",
   "That folder doesn't contain an osu!lazer database (client.realm and a files folder).":
     "In diesem Ordner liegt keine osu!lazer-Datenbank (client.realm und ein Ordner „files“).",
@@ -27,7 +27,7 @@ export const manage: Record<string, string> = {
 
   // osu!lazer's state
   "Checking osu!lazer…": "Prüfe osu!lazer…",
-  "Tested with Fumen": "Mit Fumen getestet",
+  "Tested with osu!mate": "Mit osu!mate getestet",
   Closed: "Geschlossen",
   "osu!lazer can't be written to right now.": "In osu!lazer kann gerade nicht geschrieben werden.",
   "Close osu!lazer first": "Schließ zuerst osu!lazer",
@@ -46,26 +46,26 @@ export const manage: Record<string, string> = {
     "{n} Set ließ sich nicht fertigstellen; osu!lazer macht das beim nächsten Start|{n} Sets ließen sich nicht fertigstellen; osu!lazer macht das beim nächsten Start",
   "Nothing to finish: osu!lazer has every set's details": "Nichts fertigzustellen: osu!lazer hat die Details jedes Sets",
   "Couldn't finish the sets: {error}": "Die Sets ließen sich nicht fertigstellen: {error}",
-  "Sets from Browse: Fumen downloads each one from the mirrors and imports it into osu!lazer, the way lazer itself does.":
-    "Sets aus Entdecken: Fumen lädt jedes von den Mirrors und importiert es in osu!lazer, so wie lazer selbst.",
-  "Every set you've played on osu! that osu!lazer doesn't have: Fumen downloads them and imports them into lazer, the way lazer itself does.":
-    "Jedes Set, das du auf osu! gespielt hast und das osu!lazer nicht hat: Fumen lädt sie und importiert sie in lazer, so wie lazer selbst.",
-  "Paste links from osu.ppy.sh. Fumen downloads each set and imports it into osu!lazer, the way lazer itself does.":
-    "Füg Links von osu.ppy.sh ein. Fumen lädt jedes Set und importiert es in osu!lazer, so wie lazer selbst.",
+  "Sets from Browse: osu!mate downloads each one from the mirrors and imports it into osu!lazer, the way lazer itself does.":
+    "Sets aus Entdecken: osu!mate lädt jedes von den Mirrors und importiert es in osu!lazer, so wie lazer selbst.",
+  "Every set you've played on osu! that osu!lazer doesn't have: osu!mate downloads them and imports them into lazer, the way lazer itself does.":
+    "Jedes Set, das du auf osu! gespielt hast und das osu!lazer nicht hat: osu!mate lädt sie und importiert sie in lazer, so wie lazer selbst.",
+  "Paste links from osu.ppy.sh. osu!mate downloads each set and imports it into osu!lazer, the way lazer itself does.":
+    "Füg Links von osu.ppy.sh ein. osu!mate lädt jedes Set und importiert es in osu!lazer, so wie lazer selbst.",
   "Importing isn't possible right now.": "Importieren ist gerade nicht möglich.",
   "Tested: {versions}": "Getestet: {versions}",
   "Importing comes back once this version is checked.": "Importieren geht wieder, sobald diese Version geprüft ist.",
   "No osu!lazer version is tested yet.": "Noch keine osu!lazer-Version ist getestet.",
   "Working out star ratings, BPM, length and ranked status…": "Berechne Sternebewertungen, BPM, Länge und Ranked-Status…",
-  "{n} set imported by an older Fumen is missing its details in osu!lazer: unknown status, 0 BPM, no length.|{n} sets imported by an older Fumen are missing their details in osu!lazer: unknown status, 0 BPM, no length.":
-    "Bei {n} Set, das ein älteres Fumen importiert hat, fehlen in osu!lazer die Details: unbekannter Status, 0 BPM, keine Länge.|Bei {n} Sets, die ein älteres Fumen importiert hat, fehlen in osu!lazer die Details: unbekannter Status, 0 BPM, keine Länge.",
+  "{n} set imported by an older osu!mate is missing its details in osu!lazer: unknown status, 0 BPM, no length.|{n} sets imported by an older osu!mate are missing their details in osu!lazer: unknown status, 0 BPM, no length.":
+    "Bei {n} Set, das ein älteres osu!mate importiert hat, fehlen in osu!lazer die Details: unbekannter Status, 0 BPM, keine Länge.|Bei {n} Sets, die ein älteres osu!mate importiert hat, fehlen in osu!lazer die Details: unbekannter Status, 0 BPM, keine Länge.",
   "Finishing…": "Stelle fertig…",
   "Finish them": "Fertigstellen",
   "Checking your osu! login…": "Prüfe deine osu!-Anmeldung…",
-  "Log in to osu! in Settings first. Fumen then finds every set you've played: your play counts, top plays and the scores in Performance.":
-    "Melde dich zuerst in den Einstellungen bei osu! an. Dann findet Fumen jedes Set, das du gespielt hast: deine Play-Zahlen, Top-Plays und die Scores in Performance.",
-  "Fumen reads your play counts and top plays (every ruleset) from osu!, adds the scores in Performance, and lists the sets osu!lazer doesn't have yet.":
-    "Fumen liest deine Play-Zahlen und Top-Plays (jeder Spielmodus) von osu!, nimmt die Scores in Performance dazu und listet die Sets, die osu!lazer noch nicht hat.",
+  "Log in to osu! in Settings first. osu!mate then finds every set you've played: your play counts, top plays and the scores in Performance.":
+    "Melde dich zuerst in den Einstellungen bei osu! an. Dann findet osu!mate jedes Set, das du gespielt hast: deine Play-Zahlen, Top-Plays und die Scores in Performance.",
+  "osu!mate reads your play counts and top plays (every ruleset) from osu!, adds the scores in Performance, and lists the sets osu!lazer doesn't have yet.":
+    "osu!mate liest deine Play-Zahlen und Top-Plays (jeder Spielmodus) von osu!, nimmt die Scores in Performance dazu und listet die Sets, die osu!lazer noch nicht hat.",
   "Reading your plays from osu!": "Lese deine Plays von osu!",
   "{n} read": "{n} gelesen",
   "Couldn't read your plays.": "Deine Plays ließen sich nicht lesen.",
@@ -145,13 +145,13 @@ export const manage: Record<string, string> = {
   "{n} set so far|{n} sets so far": "bisher {n} Set|bisher {n} Sets",
   "Add the new set": "Das neue Set hinzufügen",
   "Add all {n} new": "Alle {n} neuen hinzufügen",
-  "Fumen couldn't check osu!lazer": "Fumen konnte osu!lazer nicht prüfen",
+  "osu!mate couldn't check osu!lazer": "osu!mate konnte osu!lazer nicht prüfen",
   "osu!lazer is open: each set goes straight to it once it's downloaded, and lazer adds it itself.":
     "osu!lazer ist offen: Jedes Set geht nach dem Download direkt dorthin, und lazer fügt es selbst hinzu.",
   "Close osu!lazer to add sets": "Schließ osu!lazer, um Sets hinzuzufügen",
   "osu!lazer can't take sets right now": "osu!lazer kann gerade keine Sets aufnehmen",
-  "osu!lazer is open. Fumen adds sets with lazer's own code while it's closed, so close it to add these.":
-    "osu!lazer ist offen. Fumen fügt Sets mit lazers eigenem Code hinzu, während es geschlossen ist, also schließ es, um diese hinzuzufügen.",
+  "osu!lazer is open. osu!mate adds sets with lazer's own code while it's closed, so close it to add these.":
+    "osu!lazer ist offen. osu!mate fügt Sets mit lazers eigenem Code hinzu, während es geschlossen ist, also schließ es, um diese hinzuzufügen.",
   "osu!lazer can't take sets right now.": "osu!lazer kann gerade keine Sets aufnehmen.",
   "The mirrors couldn't search": "Die Mirrors konnten nicht suchen",
   "Nothing on the mirrors matches": "Nichts auf den Mirrors passt",
@@ -269,7 +269,7 @@ export const manage: Record<string, string> = {
   Broken: "Kaputt",
 
   // deleting
-  "Nothing to delete here: Fumen never touches osu!stable's sets.": "Hier gibt es nichts zu löschen: Fumen fasst die Sets von osu!stable nie an.",
+  "Nothing to delete here: osu!mate never touches osu!stable's sets.": "Hier gibt es nichts zu löschen: osu!mate fasst die Sets von osu!stable nie an.",
   "Nothing to delete here.": "Hier gibt es nichts zu löschen.",
   "osu!lazer was opened: close it, then delete again.": "osu!lazer wurde geöffnet: Schließ es und lösch dann nochmal.",
   "osu!lazer couldn't delete them: {error}": "osu!lazer konnte sie nicht löschen: {error}",
@@ -280,10 +280,10 @@ export const manage: Record<string, string> = {
   "measuring…": "wird gemessen…",
   "{size} on disk": "{size} auf der Platte",
   "osu!lazer is running. Close it to delete.": "osu!lazer läuft. Schließ es, um zu löschen.",
-  "osu!lazer {version} isn't tested with Fumen yet; deleting through it stays off until it is.":
-    "osu!lazer {version} ist noch nicht mit Fumen getestet; Löschen darüber bleibt aus, bis es das ist.",
-  "{n} osu!stable set stays: Fumen never touches osu!stable's files.|{n} osu!stable sets stay: Fumen never touches osu!stable's files.":
-    "{n} osu!stable-Set bleibt: Fumen fasst die Dateien von osu!stable nie an.|{n} osu!stable-Sets bleiben: Fumen fasst die Dateien von osu!stable nie an.",
+  "osu!lazer {version} isn't tested with osu!mate yet; deleting through it stays off until it is.":
+    "osu!lazer {version} ist noch nicht mit osu!mate getestet; Löschen darüber bleibt aus, bis es das ist.",
+  "{n} osu!stable set stays: osu!mate never touches osu!stable's files.|{n} osu!stable sets stay: osu!mate never touches osu!stable's files.":
+    "{n} osu!stable-Set bleibt: osu!mate fasst die Dateien von osu!stable nie an.|{n} osu!stable-Sets bleiben: osu!mate fasst die Dateien von osu!stable nie an.",
   "{n} of osu!lazer's own sets stays (protected).|{n} of osu!lazer's own sets stay (protected).":
     "{n} von osu!lazers eigenen Sets bleibt (geschützt).|{n} von osu!lazers eigenen Sets bleiben (geschützt).",
   "osu!lazer's own Delete: it's gone from osu!lazer at once, and the next time osu!lazer starts it removes it and its files for good. Your scores on it stay. osu!lazer's database is backed up first.":
@@ -314,7 +314,7 @@ export const manage: Record<string, string> = {
   "Took {diffs} out of “{name}”": "{diffs} aus „{name}“ genommen",
   "Couldn't rename the collection": "Die Sammlung ließ sich nicht umbenennen",
   "Couldn't delete the collection": "Die Sammlung ließ sich nicht löschen",
-  "Close osu!lazer first: Fumen only writes to it while it's closed.": "Schließ zuerst osu!lazer: Fumen schreibt nur hinein, während es geschlossen ist.",
+  "Close osu!lazer first: osu!mate only writes to it while it's closed.": "Schließ zuerst osu!lazer: osu!mate schreibt nur hinein, während es geschlossen ist.",
   "lazer's database is backed up first.": "lazers Datenbank wird vorher gesichert.",
   "(what matches the search now; put it in again after changes)": "(was jetzt zur Suche passt; nach Änderungen nochmal übertragen)",
   "Update “{name}” in osu!lazer?": "„{name}“ in osu!lazer aktualisieren?",
@@ -361,16 +361,16 @@ export const manage: Record<string, string> = {
   "Download it into osu!stable's Songs folder": "In den Songs-Ordner von osu!stable herunterladen",
   "Add to osu!stable": "Zu osu!stable hinzufügen",
   "Where the beatmaps go": "Wohin die Beatmaps gehen",
-  "The sets go into osu!stable's Songs folder, and stable imports them with its own code the next time it starts. This is the one place Fumen writes into stable's files; it can't check or undo stable's import.":
-    "Die Sets landen im Songs-Ordner von osu!stable, und stable importiert sie beim nächsten Start mit seinem eigenen Code. Das ist die einzige Stelle, an der Fumen in die Dateien von stable schreibt; den Import von stable kann Fumen weder prüfen noch rückgängig machen.",
+  "The sets go into osu!stable's Songs folder, and stable imports them with its own code the next time it starts. This is the one place osu!mate writes into stable's files; it can't check or undo stable's import.":
+    "Die Sets landen im Songs-Ordner von osu!stable, und stable importiert sie beim nächsten Start mit seinem eigenen Code. Das ist die einzige Stelle, an der osu!mate in die Dateien von stable schreibt; den Import von stable kann osu!mate weder prüfen noch rückgängig machen.",
   "Import into osu!stable?": "In osu!stable importieren?",
   "Into osu!stable": "In osu!stable",
-  "Sets from Browse: Fumen downloads each one from the mirrors and puts it into osu!stable's Songs folder; stable imports it on its next start.":
-    "Sets aus Browse: Fumen lädt jedes von den Mirrors und legt es in den Songs-Ordner von osu!stable; stable importiert es beim nächsten Start.",
-  "Every set you've played on osu! that neither osu!lazer nor osu!stable has: Fumen downloads them into stable's Songs folder; stable imports them on its next start.":
-    "Jedes Set, das du auf osu! gespielt hast und das weder osu!lazer noch osu!stable hat: Fumen lädt sie in den Songs-Ordner von stable; stable importiert sie beim nächsten Start.",
-  "Paste links from osu.ppy.sh. Fumen downloads each set into osu!stable's Songs folder; stable imports it on its next start.":
-    "Füg Links von osu.ppy.sh ein. Fumen lädt jedes Set in den Songs-Ordner von osu!stable; stable importiert es beim nächsten Start.",
+  "Sets from Browse: osu!mate downloads each one from the mirrors and puts it into osu!stable's Songs folder; stable imports it on its next start.":
+    "Sets aus Browse: osu!mate lädt jedes von den Mirrors und legt es in den Songs-Ordner von osu!stable; stable importiert es beim nächsten Start.",
+  "Every set you've played on osu! that neither osu!lazer nor osu!stable has: osu!mate downloads them into stable's Songs folder; stable imports them on its next start.":
+    "Jedes Set, das du auf osu! gespielt hast und das weder osu!lazer noch osu!stable hat: osu!mate lädt sie in den Songs-Ordner von stable; stable importiert sie beim nächsten Start.",
+  "Paste links from osu.ppy.sh. osu!mate downloads each set into osu!stable's Songs folder; stable imports it on its next start.":
+    "Füg Links von osu.ppy.sh ein. osu!mate lädt jedes Set in den Songs-Ordner von osu!stable; stable importiert es beim nächsten Start.",
   "Into its Songs folder": "In seinen Songs-Ordner",
   "Imported on its next start": "Import beim nächsten Start",
   "set you've played is in neither osu!lazer nor osu!stable": "gespieltes Set ist weder in osu!lazer noch in osu!stable",
@@ -384,8 +384,8 @@ export const manage: Record<string, string> = {
   "Add beatmaps can put sets into its Songs folder.": "„Beatmaps hinzufügen“ kann Sets in seinen Songs-Ordner legen.",
   "Stop importing into osu!stable": "Nicht mehr in osu!stable importieren",
   "Import into osu!stable…": "In osu!stable importieren …",
-  "Fumen never writes into osu!stable's files, with this one exception: Add beatmaps and Browse can then put downloaded sets into stable's Songs folder, and stable imports them with its own code the next time it starts. Fumen can't check or undo that import, and it doesn't make backups of stable.":
-    "Fumen schreibt nie in die Dateien von osu!stable, mit dieser einen Ausnahme: „Beatmaps hinzufügen“ und Browse können dann heruntergeladene Sets in den Songs-Ordner von stable legen, und stable importiert sie beim nächsten Start mit seinem eigenen Code. Fumen kann diesen Import weder prüfen noch rückgängig machen und legt keine Sicherung von stable an.",
+  "osu!mate never writes into osu!stable's files, with this one exception: Add beatmaps and Browse can then put downloaded sets into stable's Songs folder, and stable imports them with its own code the next time it starts. osu!mate can't check or undo that import, and it doesn't make backups of stable.":
+    "osu!mate schreibt nie in die Dateien von osu!stable, mit dieser einen Ausnahme: „Beatmaps hinzufügen“ und Browse können dann heruntergeladene Sets in den Songs-Ordner von stable legen, und stable importiert sie beim nächsten Start mit seinem eigenen Code. osu!mate kann diesen Import weder prüfen noch rückgängig machen und legt keine Sicherung von stable an.",
   "I understand": "Verstanden",
   stable: "stable",
   "Nothing in the Songs folder is ever replaced or removed; a set that's already there is left alone. Type “{word}” to turn it on.":

@@ -1,4 +1,4 @@
-/* Typed wrappers around the Tauri commands, plus fumen:// URLs. */
+/* Typed wrappers around the Tauri commands, plus osumate:// URLs. */
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { Attempt } from "./attempts";
@@ -37,14 +37,12 @@ import type {
   OsuAccount,
   ScanProgress,
   Settings,
-  FumenBlock,
   SkinList,
   Snapshot,
   SyncSummary,
   LivePlay,
   PoolChoice,
   PoolRow,
-  CloudSync,
 } from "./types";
 
 export const isTauri = "__TAURI_INTERNALS__" in window;
@@ -57,9 +55,6 @@ export const api = {
   /** the online features on (their terms accepted) or off (logs out of osu!); answers the first
    * start's terms too */
   setOnline: (on: boolean) => invoke<Settings>("set_online", { on }),
-  /** the block check; `ask`: from the block page, also with the online features off */
-  checkBlock: (ask: boolean) => invoke<FumenBlock | null>("check_block", { ask }),
-  notedBlock: () => invoke<FumenBlock | null>("noted_block"),
   updateSettings: (patch: Partial<Settings> | Record<string, unknown>) => invoke<Settings>("update_settings", { patch }),
   inspectLazerPath: (path: string) => invoke<LazerInstall | null>("inspect_lazer_path", { path }),
   inspectLazerApp: (path: string) => invoke<{ path: string; version: string } | null>("inspect_lazer_app", { path }),
@@ -140,11 +135,11 @@ export const api = {
   livePlay: (id: string) => invoke<LivePlay | null>("live_play", { id }),
   /** the library difficulty with this MD5 */
   mapByMd5: (md5: string) => invoke<string | null>("map_by_md5", { md5 }),
-  /** tosu (tosu.app), which Fumen follows osu! through */
+  /** tosu (tosu.app), which osu!mate follows osu! through */
   tosuStatus: () => invoke<{ running: boolean; path: string | null }>("tosu_status"),
   setTosuPath: (path: string) => invoke<Settings>("set_tosu_path", { path }),
   startTosu: () => invoke<void>("start_tosu"),
-  /** Fumen's window on tosu's allowed addresses (Windows), tosu started again if it had to be */
+  /** osu!mate's window on tosu's allowed addresses (Windows), tosu started again if it had to be */
   tosuLetIn: () => invoke<{ changed: boolean; restarted: boolean }>("tosu_let_in"),
   /** every try at a map (lib/attempts) */
   saveAttempt: (attempt: Attempt) => invoke<number>("save_attempt", { attempt }),
@@ -156,7 +151,7 @@ export const api = {
   heartScan: () => invoke<HeartDevice[]>("heart_scan"),
   heartConnect: (id: string, name: string) => invoke<void>("heart_connect", { id, name }),
   heartDisconnect: () => invoke<void>("heart_disconnect"),
-  /** Fumen's status in Discord (src-tauri/src/discord.rs, lib/discord) */
+  /** osu!mate's status in Discord (src-tauri/src/discord.rs, lib/discord) */
   discordSet: (activity: Record<string, unknown> | null) => invoke<void>("discord_set", { activity }),
   discordStatus: () => invoke<{ configured: boolean; connected: boolean }>("discord_status"),
   /** every try with its pulse, in short */
@@ -201,11 +196,6 @@ export const api = {
    * Songs folder (progress: onImportProgress) */
   importBeatmaps: (links: string[], target: "lazer" | "stable" = "lazer") =>
     invoke<ImportSummary>("import_beatmaps", { links, target }).then((s) => ({ ...s, stopped: s.stopped && fromRust(s.stopped) })),
-  /** every collection into the cloud (fumen.dertesti.dev), under the osu! login */
-  cloudPushCollections: () => invoke<{ collections: number; saved: number }>("cloud_push_collections"),
-  /** the cloud's collections merged into this library; the sets they want that it doesn't have */
-  cloudPullCollections: () =>
-    invoke<{ collections: number; created: number; added: number; missing: { id: number; maps: number }[]; saved: number }>("cloud_pull_collections"),
   /** one page of a beatmap search on the mirrors (never osu!'s servers) */
   searchMirrors: (query: MirrorQuery) => invoke<MirrorPage>("search_mirrors", { query }),
   /** stops the running import after the sets being imported right now */
@@ -238,7 +228,7 @@ export const api = {
   syncOsuScores: () => invoke<SyncSummary>("sync_osu_scores"),
   /** reads the player's scores on one difficulty (osu!'s id) from osu!; how many were new */
   syncMapScores: (beatmapId: number, modes: number[]) => invoke<number>("sync_map_scores", { beatmapId, modes }),
-  /** Fumen's own collections (lib/collections.ts); maps are library difficulty ids */
+  /** osu!mate's own collections (lib/collections.ts); maps are library difficulty ids */
   searchSkinCatalog: (query: string, mode: string | null) => invoke<{ slug: string; name: string; creator: string; preview?: string; uses?: number; modes: string[] }[]>("search_skin_catalog", { query, mode }),
   getCollections: () => invoke<FumenCollection[]>("get_collections"),
   createCollection: (name: string, maps: string[] = []) => invoke<string>("create_collection", { name, maps }),
@@ -259,12 +249,6 @@ export const api = {
   addToCollection: (id: string, maps: string[]) => invoke<number>("add_to_collection", { id, maps }),
   /** how many were in it */
   removeFromCollection: (id: string, maps: string[]) => invoke<number>("remove_from_collection", { id, maps }),
-  /** the player's scores, replays and map list in the cloud (lib/cloud-scores) */
-  cloudScoresSync: (fetch = false) => invoke<CloudSync>("cloud_scores_sync", { fetch }),
-  /** osu! set ids in the cloud's map list that the library doesn't have */
-  cloudMissingSets: () => invoke<number[]>("cloud_missing_sets"),
-  /** scores, replays, map list and collections, all gone from the cloud */
-  cloudDeleteAll: () => invoke<void>("cloud_delete_all"),
   /** the player's goals, oldest first (lib/goals.ts) */
   getGoals: () => invoke<Goal[]>("get_goals"),
   putGoal: (goal: Goal) => invoke<void>("put_goal", { goal }),
@@ -278,11 +262,6 @@ export function onScanProgress(cb: (p: ScanProgress) => void): Promise<UnlistenF
 /** The plays changed (sync, login, logout); `library`: the library's best scores may have too. */
 export function onCareProgress(cb: (p: { done: number; total: number }) => void): Promise<UnlistenFn> {
   return listen<{ done: number; total: number }>("care-progress", (e) => cb(e.payload));
-}
-
-/** Replays going up to the cloud: how many of how many. */
-export function onCloudProgress(cb: (p: { done: number; of: number }) => void): Promise<UnlistenFn> {
-  return listen<{ done: number; of: number }>("cloud-progress", (e) => cb(e.payload));
 }
 
 /** A play just happened (lazer saved its replay). */
@@ -319,24 +298,24 @@ export function asApiError(e: unknown): ApiError {
   return { code: "unknown", message: String(e) };
 }
 
-// ── fumen:// ───────────────────────────────────────────────────────────────
+// ── osumate:// ───────────────────────────────────────────────────────────────
 // WebView2 (Windows) serves custom schemes as http://<scheme>.localhost. The browser preview
 // (tools/browser-preview) points this at its own dev-server routes.
 const BASE =
-  (window as { __FUMEN_BASE__?: string }).__FUMEN_BASE__ ??
-  (navigator.userAgent.includes("Windows") ? "http://fumen.localhost/" : "fumen://localhost/");
+  (window as { __OSUMATE_BASE__?: string }).__OSUMATE_BASE__ ??
+  (navigator.userAgent.includes("Windows") ? "http://osumate.localhost/" : "osumate://localhost/");
 
 export const fileUrl = (hash: string): string => `${BASE}file/${hash}`;
-/** an address under fumen://localhost/ as the backend gives it ("file/<hash>", "sb/…") */
+/** an address under osumate://localhost/ as the backend gives it ("file/<hash>", "sb/…") */
 export const fumenUrl = (path: string): string => `${BASE}${path}`;
-/** WebKitGTK (Linux) plays media through GStreamer, which can't read fumen:// itself: the player
+/** WebKitGTK (Linux) plays media through GStreamer, which can't read osumate:// itself: the player
  * fetches the file and plays it from memory there (`fetch` reads custom schemes fine). */
-export const mediaFromMemory = !(window as { __FUMEN_BASE__?: string }).__FUMEN_BASE__ && /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
-/** There, songs come from Fumen's own server on 127.0.0.1 (media_server.rs) once it answers: WebKitGTK
+export const mediaFromMemory = !(window as { __OSUMATE_BASE__?: string }).__OSUMATE_BASE__ && /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
+/** There, songs come from osu!mate's own server on 127.0.0.1 (media_server.rs) once it answers: WebKitGTK
  * plays a stream far better than a blob from memory, which made the whole app stutter. */
 let mediaBase: string | null = null;
 if (mediaFromMemory) invoke<string | null>("media_base").then((b) => (mediaBase = b), () => {});
-/** The song file's address on that server; null where there's none (memory or fumen:// then). */
+/** The song file's address on that server; null where there's none (memory or osumate:// then). */
 export const mediaUrl = (hash: string): string | null => (mediaBase ? `${mediaBase}file/${hash}` : null);
 export const thumbUrl = (hash: string, width: number): string => `${BASE}thumb/${width}/${hash}`;
 /** lazer's built-in skin files: classic / retro textures, hit sounds of all of them */

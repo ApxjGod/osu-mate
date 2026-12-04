@@ -55,8 +55,7 @@ export const common: Record<string, string> = {
   "{n} score|{n} scores": "{n} Score|{n} Scores",
   "{n} play|{n} plays": "{n} Play|{n} Plays",
   "{n} beatmap set|{n} beatmap sets": "{n} Beatmap-Set|{n} Beatmap-Sets",
-  "Set {id}": "Set {id}",
-  "{n} not in your library": "{n} nicht in deiner Bibliothek",
+    "{n} not in your library": "{n} nicht in deiner Bibliothek",
 
   // filters and chart words
   "Mania key count": "Tastenzahl (mania)",

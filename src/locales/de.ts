@@ -22,8 +22,11 @@ import { pools } from "./de/pools";
 import { matches } from "./de/matches";
 import { visualizer } from "./de/visualizer";
 import { obs } from "./de/obs";
+import { browse } from "./de/browse";
+import { ppFarm } from "./de/pp-farm";
+import { osuMate } from "./de/osu-mate";
 
-/** what Fumen's Rust side says, for fromRust() (apart: the code doesn't name these texts) */
+/** what osu!mate's Rust side says, for fromRust() (apart: the code doesn't name these texts) */
 export { rust } from "./de/rust";
 
-export const de: Record<string, string> = { ...common, ...shell, ...settings, ...player, ...menus, ...home, ...library, ...set, ...chart, ...history, ...skills, ...osuStandard, ...manage, ...live, ...pools, ...matches, ...visualizer, ...obs };
+export const de: Record<string, string> = { ...common, ...shell, ...settings, ...player, ...menus, ...home, ...library, ...set, ...chart, ...history, ...skills, ...osuStandard, ...manage, ...live, ...pools, ...matches, ...visualizer, ...obs, ...browse, ...ppFarm, ...osuMate };

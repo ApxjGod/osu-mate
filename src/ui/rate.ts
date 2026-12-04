@@ -67,7 +67,7 @@ export function rateClick(target: Element): boolean {
   return false;
 }
 
-/** Star rating at the player's rate: lazer's value at 1×, Fumen's table otherwise (osu!mania). */
+/** Star rating at the player's rate: lazer's value at 1×, osu!mate's table otherwise (osu!mania). */
 export function starsAtRate(sr: number, table: number[]): number | undefined {
   const r = player.rate;
   return r === 1 ? sr : table[Math.round((r - RATE_MIN) / RATE_STEP)];

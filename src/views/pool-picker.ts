@@ -7,7 +7,7 @@
  * What suits a slot: in osu!mania the kind's character (rice with few long notes, LN with many,
  * hybrid in between, SV with scroll speed changes) and a star rating near the slot's place in its
  * kind (RC1 below RC2 below RC3, from the ones filled), else near the pool's. Star ratings here are
- * the library's (osu!mania at Half Time and Double Time: Fumen's); the pool page shows the exact
+ * the library's (osu!mania at Half Time and Double Time: osu!mate's); the pool page shows the exact
  * ones at the slot's mods.
  *
  * Alike first (lib/similar.ts): a slot with a map in it lists what's like that map (to replace

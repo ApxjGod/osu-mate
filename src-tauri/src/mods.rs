@@ -78,10 +78,10 @@ mod tests {
         assert!((hr.taiko_velocity() - 1.866_666).abs() < 1e-5);
     }
 
-    /// Every osu!, osu!taiko and osu!catch difficulty of the library Fumen has imported, with each
+    /// Every osu!, osu!taiko and osu!catch difficulty of the library osu!mate has imported, with each
     /// mod: no panics, the same objects, positions inside the playfield.
     #[test]
-    #[ignore = "reads the installed lazer's files and Fumen's library (read-only)"]
+    #[ignore = "reads the installed lazer's files and osu!mate's library (read-only)"]
     fn real_library() {
         let Some(lazer) = crate::paths::default_lazer_dir() else { return };
         let storage = crate::paths::resolve_lazer_storage(&lazer);

@@ -1,10 +1,10 @@
 //! osu!stable as a source: its `osu!.db` (every difficulty with its metadata), the files in its
 //! Songs folder, its `collection.db` and its `scores.db` (the plays on this computer, into the
-//! history as lazer would have them). Read only — Fumen never writes stable's files, except the one opt-in exception in
+//! history as lazer would have them). Read only — osu!mate never writes stable's files, except the one opt-in exception in
 //! `stable_import.rs` (downloaded sets into the Songs folder).
 //!
 //! stable's sets go into the same tables as lazer's (`sets.source = 'stable'`). lazer keeps files
-//! by content hash; stable keeps them by name, so each file Fumen needs (charts, audio,
+//! by content hash; stable keeps them by name, so each file osu!mate needs (charts, audio,
 //! backgrounds, hit sounds, storyboards) gets a key made from its path, size and modification
 //! time (`file_key`) and the key → path table `stable_files`. A changed file gets a new key on the
 //! next scan, so keys behave like lazer's hashes: caches by key never go stale.
@@ -185,7 +185,7 @@ const MOD_BITS: [(i32, &str); 31] = [
 ];
 
 impl DbScore {
-    /// Fumen's id for it (lazer's are GUIDs: never the same)
+    /// osu!mate's id for it (lazer's are GUIDs: never the same)
     fn id(&self) -> String {
         if self.replay_md5.is_empty() {
             format!("st-{}-{}", self.md5, self.date.unwrap_or(0))
@@ -549,7 +549,7 @@ const SOUND_EXTENSIONS: [&str; 5] = ["wav", "ogg", "mp3", "flac", "osb"];
 /// videos get keys too (the visualizer plays a difficulty's video, src/video.rs)
 const VIDEO_EXTENSIONS: [&str; 4] = ["mp4", "webm", "m4v", "mov"];
 
-/// What a set's folder holds that Fumen uses.
+/// What a set's folder holds that osu!mate uses.
 #[derive(Default, Serialize, Deserialize)]
 struct Folder {
     /// key → path in the Songs folder
@@ -908,7 +908,7 @@ pub fn is_current(conn: &Connection, install: &StableInstall) -> Result<bool> {
         && meta("stable.dbSize")?.as_deref() == Some(install.db_size.to_string().as_str())
         && meta("stable.path")?.as_deref() == Some(install.path.as_str())
         && meta("stable.songs")?.as_deref() == Some(install.songs.as_str())
-        // imported before Fumen kept the sets' folders (library care)
+        // imported before osu!mate kept the sets' folders (library care)
         && meta("stable.folders")?.is_some()
         // …and the song and background each difficulty names
         && meta("stable.mapFiles")?.is_some()
@@ -1303,12 +1303,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
-    /// Fumen's real library (a copy) with the installed stable added, analysed; with
+    /// osu!mate's real library (a copy) with the installed stable added, analysed; with
     /// FUMEN_SNAPSHOT_OUT / FUMEN_STABLE_FILES_OUT it writes the browser preview's snapshot.json and
     /// stable-files.json (key → file).
     ///   cargo test --lib stable::tests::preview_library -- --ignored --nocapture
     #[test]
-    #[ignore = "reads Fumen's library and the installed osu!stable"]
+    #[ignore = "reads osu!mate's library and the installed osu!stable"]
     fn preview_library() {
         let data = std::path::PathBuf::from(std::env::var("APPDATA").unwrap()).join("dev.fumen.app");
         let dir = std::env::temp_dir().join(format!("fumen-stable-preview-{}", std::process::id()));

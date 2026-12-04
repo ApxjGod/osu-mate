@@ -409,7 +409,7 @@ export class HistoryView {
       tile(t("Difficulties"), num(sum.maps), top && top.events.length > 1 ? t("most: {title}", { title: esc(topName) }) : ""),
     ].join("");
     const note = !ofMode(tries).length
-      ? `<p class="hist-note">${t("Fails and restarts count too while Fumen follows osu! through tosu (Settings, While you play).")}</p>`
+      ? `<p class="hist-note">${t("Fails and restarts count too while osu!mate follows osu! through tosu (Settings, While you play).")}</p>`
       : "";
     return `${nav}
       <div class="hist-tiles wk-tiles">${tiles}</div>
@@ -871,7 +871,7 @@ function playTiles(plays: Play[], lifetimeCount?: number): string {
           : t("none yet"),
     ),
     tile(t("Difficulties"), num(maps.size), t("{n} in your library", { n: num(inLib) })),
-    tile(t("Days in synced scores"), num(days.length), t("Based on {n} available score records", { n: num(plays.length) })),
+    tile(t("Days with recorded scores"), num(days.length), t("Based on {n} available score records", { n: num(plays.length) })),
     tile(t("Accuracy"), passes.length ? pct(acc) : "–", passes.length ? tn(passes.length, "average of the last {n} pass", "average of the last {n} passes") : t("no passes yet")),
   ].join("");
 }

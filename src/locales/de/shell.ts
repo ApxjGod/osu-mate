@@ -17,14 +17,13 @@ export const shell: Record<string, string> = {
   // updates in the sidebar
   "Downloading {version}": "Lade {version} herunter",
   "Installing {version}": "Installiere {version}",
-  "Fumen restarts": "Fumen startet neu",
+  "osu!mate restarts": "osu!mate startet neu",
   "Update to {version}": "Auf {version} aktualisieren",
   "Didn't work, try again": "Hat nicht geklappt, nochmal versuchen",
-  "Restarts Fumen": "Startet Fumen neu",
+  "Restarts osu!mate": "Startet osu!mate neu",
   "Wait for the beatmaps being added to lazer, then update.": "Warte, bis die Beatmaps in lazer sind, dann aktualisiere.",
   "The update's signature didn't match, so it wasn't installed.": "Die Signatur des Updates passte nicht, deshalb wurde es nicht installiert.",
-  "Couldn't reach Fumen's update server. Check your connection.": "Fumens Update-Server war nicht erreichbar. Prüf deine Verbindung.",
-  "The update didn't work.": "Das Update hat nicht geklappt.",
+    "The update didn't work.": "Das Update hat nicht geklappt.",
 
   // empty pages
   "Import your osu!lazer library from Settings.": "Importiere deine osu!lazer-Bibliothek in den Einstellungen.",

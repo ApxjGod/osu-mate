@@ -12,7 +12,7 @@
 //!   onto the community's dan tables for 4K, 6K, 7K and 10K.
 //!
 //! The ports follow the JavaScript closely (same constants, same order of operations) so results
-//! match the analyser's, with two deliberate differences: notes come from Fumen's `.osu` parser
+//! match the analyser's, with two deliberate differences: notes come from osu!mate's `.osu` parser
 //! (lazer's key count rounding), and a note stacked inside a long note is dropped instead of
 //! failing the pattern report. Azusa's marathon correction is left out: it needs Etterna's
 //! MinaCalc (a WebAssembly build of a C++ calculator) and only nudges 4K charts over five minutes.

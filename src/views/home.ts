@@ -367,7 +367,7 @@ export class HomeView {
       }`;
   }
 
-  /** Fumen's collections first, then lazer's and stable's, each with a few covers */
+  /** osu!mate's collections first, then lazer's and stable's, each with a few covers */
   private collectionsHtml(): string {
     const snap = store.snap!;
     const covers = (maps: Iterable<number>) => {

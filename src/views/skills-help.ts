@@ -15,7 +15,7 @@ export function openSkillsHelp(mode: "mania" | "standard" = "mania"): void {
     [t("What counts"), t("Passes only, without mods like Hold Off. A map counts with its two best rates, and rate edits count as the same map.")],
     [
       t("Maps that don't count"),
-      t("Fumen leaves out maps with parts no hand plays as written, like jacks or trills past a finger's speed (vibro), with mania-tracker's rules. If it's only a small part, it's cut out before rating. You can leave maps out yourself too, and a pass worth far more than your skill is marked."),
+      t("osu!mate leaves out maps with parts no hand plays as written, like jacks or trills past a finger's speed (vibro), with mania-tracker's rules. If it's only a small part, it's cut out before rating. You can leave maps out yourself too, and a pass worth far more than your skill is marked."),
     ],
     [t("Practice next"), t("Maps in your library a little above your best plays in your weakest skillsets, at a rate that gets them there.")],
   ];

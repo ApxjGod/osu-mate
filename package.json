@@ -16,8 +16,6 @@
     "sidecar": "node scripts/build-sidecar.mjs",
     "verify-lazer": "node scripts/verify-lazer.mjs",
     "release": "node scripts/release.mjs",
-    "mac": "node scripts/mac-build.mjs",
-    "linux": "node scripts/linux-build.mjs",
     "canvas-test": "node scripts/canvas-test-site.mjs",
     "test": "vitest run && cargo test --manifest-path src-tauri/Cargo.toml",
     "test:ui": "vitest run"

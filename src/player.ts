@@ -75,7 +75,7 @@ class Player {
 
   constructor() {
     this.audio.preload = "auto";
-    // CORS mode, so the fullscreen visualizer can read the audio (fumen:// allows any origin)
+    // CORS mode, so the fullscreen visualizer can read the audio (osumate:// allows any origin)
     this.audio.crossOrigin = "anonymous";
     this.audio.preservesPitch = true;
     this.audio.addEventListener("play", () => this.bus.emit("state", true));

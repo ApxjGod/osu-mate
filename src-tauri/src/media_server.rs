@@ -1,15 +1,15 @@
 //! Song files over plain HTTP on 127.0.0.1, for Linux.
 //!
-//! WebKitGTK plays media through GStreamer, which can't read fumen://. The player used to fetch each
+//! WebKitGTK plays media through GStreamer, which can't read osumate://. The player used to fetch each
 //! song whole and play it from a `blob:` address, and WebKitGTK plays those poorly: the whole app
 //! stuttered while a song played. A stream from a real (local) server is what it handles well, like
 //! the Browse previews from the mirrors.
 //!
-//! Only `GET`/`HEAD /<token>/file/<key>` is served, the same files as fumen://localhost/file/<key>.
-//! The token is random per start and only Fumen's page gets it (`media_base`), so other programs or
+//! Only `GET`/`HEAD /<token>/file/<key>` is served, the same files as osumate://localhost/file/<key>.
+//! The token is random per start and only osu!mate's page gets it (`media_base`), so other programs or
 //! web pages on this PC can't read the library through it.
 
-// started on Linux only; elsewhere fumen:// plays fine
+// started on Linux only; elsewhere osumate:// plays fine
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};

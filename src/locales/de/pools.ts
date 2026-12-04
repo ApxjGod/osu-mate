@@ -93,7 +93,7 @@ export const pools: Record<string, string> = {
   "Open on osu!": "Auf osu! öffnen",
   "Downloading {title}…": "Lade {title} herunter…",
 
-  // out of Fumen
+  // out of osu!mate
   "Export": "Exportieren",
   "Copy as a sheet": "Als Tabelle kopieren",
   "Save as CSV…": "Als CSV speichern…",

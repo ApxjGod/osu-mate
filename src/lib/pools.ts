@@ -248,7 +248,7 @@ export function slotNumbers(mapId: string, mods: readonly string[]): Promise<Slo
   return p;
 }
 
-// ── out of Fumen ────────────────────────────────────────────────────────
+// ── out of osu!mate ────────────────────────────────────────────────────────
 
 /** Whether the RPRO bot takes the pool: osu!mania, its kinds only (RC LN HB SV EX TB). */
 export const rproFits = (p: Pool): boolean => p.mode === 3 && p.categories.every((k) => ["RC", "LN", "HB", "SV", "EX", "TB"].includes(k.code));

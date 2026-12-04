@@ -1,12 +1,12 @@
-//! Importing beatmap sets into osu!lazer: the one place Fumen writes to lazer's data.
+//! Importing beatmap sets into osu!lazer: the one place osu!mate writes to lazer's data.
 //!
 //! The import itself is lazer's own code: `fumen-import` (sidecar/FumenImport) runs lazer's
 //! `BeatmapImporter` on its `client.realm`, on the installed lazer's own .NET runtime. For that,
-//! lazer's install folder is hard-linked into Fumen's cache (`lazer-host/<version>/`, no copies,
+//! lazer's install folder is hard-linked into osu!mate's cache (`lazer-host/<version>/`, no copies,
 //! nothing of lazer's touched) with the importer next to it.
 //!
 //! Safety, in order:
-//!   1. only lazer versions listed as tested in `lazer-compat.json` (the copy built into Fumen,
+//!   1. only lazer versions listed as tested in `lazer-compat.json` (the copy built into osu!mate,
 //!      and the one on GitHub once the repo is public; a version blocked in either is off). A
 //!      lazer update switches imports off until its version is tested and listed
 //!      (`npm run verify-lazer`, see `verify_installed_lazer` below);
@@ -14,14 +14,14 @@
 //!      `osu!.exe` passes them to the running game, which imports them itself; see [`hand_over`]);
 //!   3. a backup of `client.realm` before every import (`lazer-backups/`, the last five);
 //!   4. the importer opens the database only at exactly its lazer's schema version — after a
-//!      lazer update the database is migrated by lazer's next start, not by Fumen;
+//!      lazer update the database is migrated by lazer's next start, not by osu!mate;
 //!   5. lazer gets a copy of each archive (it deletes what it imported).
 //!
 //! After each set, the importer does what lazer does after an import (lazer's own code again):
 //! ranked status from lazer's local cache of osu!'s beatmap data — never online —, star ratings,
 //! length, BPM. Without it lazer shows a set as unknown with 0 BPM until it gets around to it.
 //! What the local cache doesn't know, lazer looks up online itself on its next start. Sets an
-//! older Fumen imported without this are finished by the first import of a run (`--repair`).
+//! older osu!mate imported without this are finished by the first import of a run (`--repair`).
 //!
 //! Collections go in the same way, with the same checks (`put_collections`): lazer's own
 //! `RealmAccess.Write` on its `BeatmapCollection`s.
@@ -38,14 +38,14 @@ use crate::error::{Error, Result};
 const BUNDLED_COMPAT: &str = include_str!("../../lazer-compat.json");
 
 static IMPORTER_DLL: &[u8] = include_bytes!("../binaries/fumen-import/fumen-import.dll");
-/// the importer's launcher, built for the system (and processor) Fumen is built for
+/// the importer's launcher, built for the system (and processor) osu!mate is built for
 #[cfg(windows)]
 static IMPORTER_EXE: &[u8] = include_bytes!("../binaries/fumen-import/fumen-import.exe");
 #[cfg(not(windows))]
 static IMPORTER_EXE: &[u8] = include_bytes!("../binaries/fumen-import/fumen-import");
 const IMPORTER_NAME: &str = if cfg!(windows) { "fumen-import.exe" } else { "fumen-import" };
 
-/// Lines of the importer meant for Fumen start with this.
+/// Lines of the importer meant for osu!mate start with this.
 const MARK: &str = "@fumen ";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -137,7 +137,7 @@ pub fn picked() -> Option<PathBuf> {
     PICKED.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// The lazer Fumen works with: the one picked in Settings, else the one found where it's usually
+/// The lazer osu!mate works with: the one picked in Settings, else the one found where it's usually
 /// installed.
 pub fn installed() -> Option<Installed> {
     match picked() {
@@ -319,7 +319,7 @@ pub struct Status {
     pub handoff: bool,
     /// versions listed as tested, newest first
     pub tested_versions: Vec<String>,
-    /// sets in lazer without their details (imported by an older Fumen), from Fumen's library
+    /// sets in lazer without their details (imported by an older osu!mate), from osu!mate's library
     pub unfinished: usize,
 }
 
@@ -340,7 +340,7 @@ pub fn status(storage: Option<&Path>, compat: &Compat) -> Status {
         }
         Some(l) if !tested => (
             Some("untested"),
-            Some(format!("osu!lazer {} isn't tested with Fumen's import yet; importing stays off until it is.", short_version(&l.version))),
+            Some(format!("osu!lazer {} isn't tested with osu!mate's import yet; importing stays off until it is.", short_version(&l.version))),
         ),
         Some(_) if running => (Some("running"), Some("osu!lazer is running. Close it to import.".to_string())),
         Some(_) => (None, None),
@@ -353,7 +353,7 @@ pub fn status(storage: Option<&Path>, compat: &Compat) -> Status {
 
 /// Whether sets can go to this lazer while it runs. lazer's own `osu!.exe`, started with an
 /// archive, passes it to the game that's running (lazer's IPC, the way a double-click on an .osz
-/// does) and quits; the game imports it with its own code, tested with Fumen or not, and deletes
+/// does) and quits; the game imports it with its own code, tested with osu!mate or not, and deletes
 /// the archive once it's in. Windows only for now.
 pub fn can_hand_over(lazer: &Installed) -> bool {
     cfg!(windows) && lazer.dir.join("osu!.exe").is_file()
@@ -397,7 +397,7 @@ pub fn hand_over(lazer: &Installed, archive: &Path, staging: &Path) -> Result<Pa
     Ok(staged)
 }
 
-/// A status reason as one of Fumen's error codes.
+/// A status reason as one of osu!mate's error codes.
 pub fn error_code(reason: &str) -> &'static str {
     match reason {
         "running" => "lazer-running",
@@ -479,7 +479,7 @@ fn importer_command(host: &Path) -> Command {
     cmd
 }
 
-/// Runs the importer; returns its exit code and the JSON lines meant for Fumen.
+/// Runs the importer; returns its exit code and the JSON lines meant for osu!mate.
 fn run(host: &Path, args: &[&std::ffi::OsStr]) -> Result<(i32, Vec<serde_json::Value>)> {
     let out = importer_command(host).args(args).output()?;
     let lines = String::from_utf8_lossy(&out.stdout)
@@ -490,7 +490,7 @@ fn run(host: &Path, args: &[&std::ffi::OsStr]) -> Result<(i32, Vec<serde_json::V
     Ok((out.status.code().unwrap_or(-1), lines))
 }
 
-/// The error the importer reported, as one of Fumen's (`what`: "Importing into lazer").
+/// The error the importer reported, as one of osu!mate's (`what`: "Importing into lazer").
 fn importer_error(code: i32, lines: &[serde_json::Value], what: &str) -> Error {
     let msg = lines
         .iter()
@@ -533,7 +533,7 @@ pub fn import(storage: &Path, cache: &Path, backups: &Path, files: &[PathBuf], r
         .collect())
 }
 
-/// Finishes the sets in lazer that an older Fumen imported without their details (see the module
+/// Finishes the sets in lazer that an older osu!mate imported without their details (see the module
 /// docs), with the same checks as an import. Returns how many were finished and how many lazer's
 /// code couldn't do (lazer finishes those itself on its next start).
 pub fn repair(storage: &Path, cache: &Path, backups: &Path, compat: &Compat) -> Result<(usize, usize)> {
@@ -570,7 +570,7 @@ fn run_import(storage: &Path, cache: &Path, backups: &Path, files: &[PathBuf], r
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PutCollection {
-    /// Fumen's id
+    /// osu!mate's id
     pub key: String,
     /// lazer's
     pub id: String,
@@ -623,7 +623,7 @@ pub struct Deleted {
 
 /// Deletes sets in lazer exactly as lazer's own Delete does (marked deleted; lazer removes them
 /// and their files for good the next time it opens its database, their scores stay), with the
-/// same checks as an import. Fumen itself deletes nothing.
+/// same checks as an import. osu!mate itself deletes nothing.
 pub fn delete_sets(storage: &Path, cache: &Path, backups: &Path, ids: &[String], compat: &Compat) -> Result<Vec<Deleted>> {
     let st = status(Some(storage), compat);
     if let Some(reason) = st.reason {
@@ -756,7 +756,7 @@ mod tests {
         out
     }
 
-    /// lazer's database at `realm` read by Fumen's own reader (the fumen-realm sidecar).
+    /// lazer's database at `realm` read by osu!mate's own reader (the fumen-realm sidecar).
     fn export(realm: &Path, out: &Path) -> serde_json::Value {
         let bins = Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries");
         let reader = std::fs::read_dir(&bins)
@@ -907,7 +907,7 @@ mod tests {
         assert_eq!(fresh_sets.len(), 1, "sets in the fresh library");
         check_set(&fresh, fresh_sets.values().next().unwrap());
         println!("fresh library: imported, re-imported, one set with every file intact");
-        // the self test imports like an older Fumen (without processing): a repair run finishes it
+        // the self test imports like an older osu!mate (without processing): a repair run finishes it
         if online.is_file() {
             std::fs::copy(&online, fresh.join("online.db")).unwrap();
         }
@@ -954,10 +954,10 @@ mod tests {
             .flat_map(|s| s["maps"].as_array().unwrap().iter().filter_map(|m| m["md5"].as_str().map(str::to_string)))
             .take(3)
             .collect();
-        let mut cols = vec![crate::collections::Outgoing { key: "new".into(), lazer_id: None, name: "Fumen verify".into(), md5s: md5s.clone() }];
+        let mut cols = vec![crate::collections::Outgoing { key: "new".into(), lazer_id: None, name: "osu!mate verify".into(), md5s: md5s.clone() }];
         let changed = base["collections"].as_array().unwrap().first().map(|c| c["id"].as_str().unwrap().to_string());
         if let Some(id) = &changed {
-            cols.push(crate::collections::Outgoing { key: "old".into(), lazer_id: Some(id.clone()), name: "Fumen verify 2".into(), md5s: md5s[..1].to_vec() });
+            cols.push(crate::collections::Outgoing { key: "old".into(), lazer_id: Some(id.clone()), name: "osu!mate verify 2".into(), md5s: md5s[..1].to_vec() });
         }
         let json = work.join("collections.json");
         std::fs::write(&json, serde_json::to_vec(&cols).unwrap()).unwrap();
@@ -978,11 +978,11 @@ mod tests {
         };
         let (was, now) = (by_id(&base), by_id(&after));
         assert_eq!(now.len(), was.len() + 1, "collections after writing");
-        assert_eq!(now[&new_id]["name"], "Fumen verify");
+        assert_eq!(now[&new_id]["name"], "osu!mate verify");
         assert_eq!(now[&new_id]["md5s"], serde_json::json!(md5s));
         for (cid, c) in &was {
             if Some(cid) == changed.as_ref() {
-                assert_eq!((&now[cid]["name"], &now[cid]["md5s"]), (&serde_json::json!("Fumen verify 2"), &serde_json::json!(md5s[..1])));
+                assert_eq!((&now[cid]["name"], &now[cid]["md5s"]), (&serde_json::json!("osu!mate verify 2"), &serde_json::json!(md5s[..1])));
             } else {
                 assert_eq!(now.get(cid), Some(c), "collection {cid} changed");
             }

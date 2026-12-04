@@ -18,7 +18,7 @@
 //! the stacked-head rule of `classification/dan-eligibility.ts`; MIT, © 2026 aleju03; see
 //! THIRD_PARTY.md). Every threshold is theirs, measured on their corpus. Times are the file's ms;
 //! gaps are compared against limits scaled by the rate (a gap of g at 1.5× lasts g / 1.5).
-//! Where Fumen differs: the wide-keymode jumptrill rule also runs on 6K and 7K (mania-tracker
+//! Where osu!mate differs: the wide-keymode jumptrill rule also runs on 6K and 7K (mania-tracker
 //! rates those with its own calculator), and charts outside the section scan (4K with many holds,
 //! 5K and up) get the rate check at every rate, where mania-tracker trusts ranked charts at 1×.
 
@@ -1585,7 +1585,7 @@ fn chord_wall_ratio(map: &Map, cutoff: f64) -> f64 {
     walls as f64 / (rows.len() - 1) as f64
 }
 
-/* ---------- what Fumen asks ---------- */
+/* ---------- what osu!mate asks ---------- */
 
 /// What a pass on `chart` at `rate` is worth for the skills (osu!mania 4K and up).
 pub fn check(chart: &Chart, rate: f64) -> Verdict {

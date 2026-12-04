@@ -101,7 +101,7 @@ const ICONS = {
   "win-close": `<path ${SW} d="M7 7l10 10M17 7 7 17"/>`,
 
   // ── large decorative (duotone) ──────────────────────────────────────────
-  // the Fumen mark: four lanes, a staircase into a long note, the judgement line
+  // the osu!mate mark: four lanes, a staircase into a long note, the judgement line
   "lanes-duo": `<rect ${D} x="2.5" y="2.5" width="19" height="19" rx="5"/><rect ${F} x="5.6" y="14" width="2.7" height="1.9" rx=".95"/><rect ${F} x="9.1" y="11.2" width="2.7" height="1.9" rx=".95"/><rect ${F} x="12.6" y="8.4" width="2.7" height="1.9" rx=".95"/><rect ${F} opacity=".45" x="16.1" y="4.4" width="2.7" height="3.9" rx="1"/><rect ${F} x="16.1" y="6.4" width="2.7" height="1.9" rx=".95"/><path ${S} stroke-width="1.2" opacity=".55" d="M5.2 18h13.9"/>`,
   "search-duo": `<circle ${D} cx="10.8" cy="10.8" r="6.3"/><circle ${S} cx="10.8" cy="10.8" r="6.3"/><path ${S} d="m19.5 19.5-4.1-4.1"/>`,
   "collection-duo": `<rect ${D} x="3.5" y="11.2" width="17" height="8.8" rx="2.2"/><path ${S} d="M5.6 4.5h12.8M4.4 8h15.2"/><rect ${S} x="3.5" y="11.2" width="17" height="8.8" rx="2.2"/>`,

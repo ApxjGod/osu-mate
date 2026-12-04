@@ -9,8 +9,8 @@ export const live: Record<string, string> = {
   "{d} to your best": "{d} bis zu deiner Bestleistung",
   Combo: "Combo",
   Score: "Score",
-  "This difficulty isn't in Fumen's library yet, so there's nothing to show on its chart. It turns up after the next import.":
-    "Dieser Schwierigkeitsgrad ist noch nicht in Fumens Bibliothek, darum lässt sich zu seinem Chart nichts zeigen. Er taucht nach dem nächsten Import auf.",
+  "This difficulty isn't in osu!mate's library yet, so there's nothing to show on its chart. It turns up after the next import.":
+    "Dieser Schwierigkeitsgrad ist noch nicht in osu!mates Bibliothek, darum lässt sich zu seinem Chart nichts zeigen. Er taucht nach dem nächsten Import auf.",
   "Watch the replay": "Replay ansehen",
   "Practise the worst part": "Schlimmste Stelle üben",
   "Play it again at this rate in the fullscreen playfield": "Nochmal mit dieser Rate im Vollbild-Spielfeld spielen",
@@ -48,7 +48,7 @@ export const live: Record<string, string> = {
   Bests: "Rekorde",
   "Hold Ctrl to click": "Strg halten zum Klicken",
   "Pass a map in osu!lazer and it shows up here.": "Schaff eine Map in osu!lazer, dann taucht sie hier auf.",
-  "Open the score in Fumen": "Score in Fumen öffnen",
+  "Open the score in osu!mate": "Score in osu!mate öffnen",
   Pool: "Pool",
   "Pick a collection": "Sammlung wählen",
   "Pick a collection to work through it: each difficulty is ticked off once you pass it this session.":
@@ -64,8 +64,8 @@ export const live: Record<string, string> = {
   // settings
   "While you play": "Beim Spielen",
   "Show the score after a play": "Score nach einem Play zeigen",
-  "When you pass a map in osu!lazer, Fumen opens its score: where the accuracy went, the timing, the replay. Only while Fumen isn't the window in front; otherwise it offers it.":
-    "Wenn du in osu!lazer eine Map schaffst, öffnet Fumen ihren Score: wo die Accuracy geblieben ist, das Timing, das Replay. Nur solange Fumen nicht das Fenster im Vordergrund ist, sonst bietet es ihn an.",
+  "When you pass a map in osu!lazer, osu!mate opens its score: where the accuracy went, the timing, the replay. Only while osu!mate isn't the window in front; otherwise it offers it.":
+    "Wenn du in osu!lazer eine Map schaffst, öffnet osu!mate ihren Score: wo die Accuracy geblieben ist, das Timing, das Replay. Nur solange osu!mate nicht das Fenster im Vordergrund ist, sonst bietet es ihn an.",
   "Companion window": "Begleitfenster",
   // your tries at a difficulty (views/tries.ts)
   Passed: "Geschafft",
@@ -79,8 +79,8 @@ export const live: Record<string, string> = {
   Tries: "Versuche",
   "Left early": "Vorzeitig beendet",
   Furthest: "Am weitesten",
-  "This difficulty isn't in Fumen's library yet, so there's nothing to practise on. It turns up after the next import.":
-    "Dieser Schwierigkeitsgrad ist noch nicht in Fumens Bibliothek, also gibt es nichts zum Üben. Er kommt mit dem nächsten Import.",
+  "This difficulty isn't in osu!mate's library yet, so there's nothing to practise on. It turns up after the next import.":
+    "Dieser Schwierigkeitsgrad ist noch nicht in osu!mates Bibliothek, also gibt es nichts zum Üben. Er kommt mit dem nächsten Import.",
   "Practise where you failed": "Üben, wo du gefailt bist",
   "Practise where you left": "Üben, wo du aufgehört hast",
   "Practise where most tries end": "Üben, wo die meisten Versuche enden",
@@ -93,28 +93,28 @@ export const live: Record<string, string> = {
   "Notes per second, with where the tries ended over it": "Noten pro Sekunde, darüber, wo die Versuche geendet haben",
   "Your tries": "Deine Versuche",
   "Start tosu with osu!": "tosu mit osu! starten",
-  "When osu! runs and tosu doesn't, Fumen starts it in the background.": "Läuft osu! ohne tosu, startet Fumen tosu im Hintergrund.",
+  "When osu! runs and tosu doesn't, osu!mate starts it in the background.": "Läuft osu! ohne tosu, startet osu!mate tosu im Hintergrund.",
   "Song select on this screen": "Songauswahl auf diesem Bildschirm",
   "Discord status": "Discord-Status",
-  "Shows your friends the map you play in osu!, with its cover, your accuracy, combo and pp as you go, the chart's patterns and dan, and buttons to the map and to Fumen. Without osu!, the song Fumen plays. Turn osu!'s own Discord status off so there aren't two.":
-    "Zeigt deinen Freunden die Map, die du in osu! spielst, mit Cover, deiner Accuracy, Combo und pp während des Plays, den Patterns und dem Dan des Charts und Buttons zur Map und zu Fumen. Ohne osu! den Song, den Fumen abspielt. Schalte osu!s eigenen Discord-Status aus, damit es nicht zwei gibt.",
+  "Shows your friends the map you play in osu!, with its cover, your accuracy, combo and pp as you go, the chart's patterns and dan, and buttons to the map and to osu!mate. Without osu!, the song osu!mate plays. Turn osu!'s own Discord status off so there aren't two.":
+    "Zeigt deinen Freunden die Map, die du in osu! spielst, mit Cover, deiner Accuracy, Combo und pp während des Plays, den Patterns und dem Dan des Charts und Buttons zur Map und zu osu!mate. Ohne osu! den Song, den osu!mate abspielt. Schalte osu!s eigenen Discord-Status aus, damit es nicht zwei gibt.",
   "Pulse in Discord": "Puls in Discord",
   "Your pulse in the status too, while a heart rate monitor is connected.": "Auch deinen Puls im Status, solange ein Pulsmesser verbunden ist.",
   "Not in this build yet.": "In diesem Build noch nicht dabei.",
   "Discord hears it": "Discord empfängt ihn",
   "Discord isn't open (or nothing is shown yet).": "Discord ist nicht offen (oder es wird gerade nichts gezeigt).",
-  "While you pick a map in osu!, Fumen shows it here: its patterns, dan, your best, and stars and pp at the mods you picked. Only while you're in the library, on home or on a map's page, so it doesn't pull you out of anything else.":
-    "Während du in osu! eine Map aussuchst, zeigt Fumen sie hier: ihre Patterns, den Dan, deine Bestleistung und Sterne und pp bei den gewählten Mods. Nur wenn du in der Bibliothek, auf der Startseite oder auf der Seite einer Map bist, damit es dich nicht aus etwas anderem herausholt.",
+  "While you pick a map in osu!, osu!mate shows it here: its patterns, dan, your best, and stars and pp at the mods you picked. Only while you're in the library, on home or on a map's page, so it doesn't pull you out of anything else.":
+    "Während du in osu! eine Map aussuchst, zeigt osu!mate sie hier: ihre Patterns, den Dan, deine Bestleistung und Sterne und pp bei den gewählten Mods. Nur wenn du in der Bibliothek, auf der Startseite oder auf der Seite einer Map bist, damit es dich nicht aus etwas anderem herausholt.",
   Running: "Läuft",
-  "Fumen hears it": "Fumen ist verbunden",
+  "osu!mate hears it": "osu!mate ist verbunden",
   "Not running. It starts with osu! when that's on below, or start it now.": "Läuft nicht. Es startet mit osu!, wenn das unten an ist, oder starte es jetzt.",
-  "Not found. tosu is a free app that reads osu! while it runs, made for stream overlays. Get it from tosu.app, unzip it anywhere and pick tosu.exe here; Fumen remembers it.":
-    "Nicht gefunden. tosu ist eine kostenlose App, die osu! beim Spielen ausliest, gemacht für Stream-Overlays. Lade es von tosu.app, entpacke es irgendwo und wähle hier tosu.exe aus; Fumen merkt es sich.",
+  "Not found. tosu is a free app that reads osu! while it runs, made for stream overlays. Get it from tosu.app, unzip it anywhere and pick tosu.exe here; osu!mate remembers it.":
+    "Nicht gefunden. tosu ist eine kostenlose App, die osu! beim Spielen ausliest, gemacht für Stream-Overlays. Lade es von tosu.app, entpacke es irgendwo und wähle hier tosu.exe aus; osu!mate merkt es sich.",
   "Get tosu": "tosu holen",
   Start: "Starten",
   "Pick tosu.exe": "tosu.exe wählen",
   "Where is tosu?": "Wo liegt tosu?",
-  "With tosu (tosu.app) running next to osu!, Fumen plays along with what osu! plays, without sound. The visualizer opens when you start a map, and a pass in osu!lazer opens its score.": "Läuft tosu (tosu.app) neben osu!, spielt Fumen stumm mit, was osu! gerade spielt. Startest du eine Map, geht der Visualizer auf, und ein Pass in osu!lazer öffnet den Score.",
+  "With tosu (tosu.app) running next to osu!, osu!mate plays along with what osu! plays, without sound. The visualizer opens when you start a map, and a pass in osu!lazer opens its score.": "Läuft tosu (tosu.app) neben osu!, spielt osu!mate stumm mit, was osu! gerade spielt. Startest du eine Map, geht der Visualizer auf, und ein Pass in osu!lazer öffnet den Score.",
   "A small window in the corner, on top of the game: this session, your last play and a pool to work through. It shows over osu!lazer in borderless or windowed mode. With the cursor over it, clicks go through to the game; hold Ctrl to click it.":
     "Ein kleines Fenster in der Ecke, über dem Spiel: diese Session, dein letzter Play und ein Pool zum Durchspielen. Über osu!lazer ist es im randlosen oder Fenstermodus zu sehen. Mit der Maus darüber gehen Klicks durch ins Spiel; halte Strg, um es anzuklicken.",
   // OBS (src/obs)
@@ -144,7 +144,7 @@ export const live: Record<string, string> = {
   "RMSSD over the half minute around each moment: lower is more stress. A tendency, not a measurement.":
     "RMSSD über die halbe Minute um jede Stelle: niedriger heißt mehr Stress. Eine Tendenz, kein Messwert.",
   "Pulse climbing while the HRV falls": "Puls steigt, HRV fällt",
-  // tosu letting Fumen in
-  "Fumen put itself on tosu's allowed addresses and started tosu again, so osu!'s data comes through now.": "Fumen hat sich bei tosu als erlaubte Adresse eingetragen und tosu neu gestartet, jetzt kommen die Daten aus osu! an.",
-  "Fumen put itself on tosu's allowed addresses, so osu!'s data comes through.": "Fumen hat sich bei tosu als erlaubte Adresse eingetragen, damit die Daten aus osu! ankommen.",
+  // tosu letting osu!mate in
+  "osu!mate put itself on tosu's allowed addresses and started tosu again, so osu!'s data comes through now.": "osu!mate hat sich bei tosu als erlaubte Adresse eingetragen und tosu neu gestartet, jetzt kommen die Daten aus osu! an.",
+  "osu!mate put itself on tosu's allowed addresses, so osu!'s data comes through.": "osu!mate hat sich bei tosu als erlaubte Adresse eingetragen, damit die Daten aus osu! ankommen.",
 };

@@ -33,15 +33,11 @@ pub struct ReplayEntry {
     pub statistics: Option<String>,
 }
 
-/// The lazer scores on a library difficulty (by its id) that have a replay, best first, and the
-/// cloud's plays on it with one that lazer doesn't have (their id is "cloud:" and the replay's hash).
+/// The lazer scores on a library difficulty (by its id) that have a replay, best first.
 pub fn list(conn: &Connection, map_id: &str) -> Result<Vec<ReplayEntry>> {
     let mut st = conn.prepare(
         "SELECT id, user, date, accuracy, total_score, rank, max_combo, mods, statistics FROM scores
          WHERE map_md5 = (SELECT md5 FROM maps WHERE id = ?1) AND replay IS NOT NULL
-         UNION ALL
-         SELECT 'cloud:' || c.replay, c.user, c.date, c.accuracy, c.score, c.rank, c.combo, c.mods, c.statistics FROM cloud_scores c
-         WHERE c.md5 = (SELECT md5 FROM maps WHERE id = ?1) AND c.replay IS NOT NULL AND NOT EXISTS (SELECT 1 FROM scores l WHERE l.replay = c.replay)
          ORDER BY 5 DESC LIMIT 100",
     )?;
     let rows = st.query_map([map_id], |r| {
@@ -140,7 +136,7 @@ pub fn online_list<'a>(
 /// One download at a time.
 static DOWNLOADING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// A score's replay from osu! (downloaded once, then read from Fumen's cache). Replays only:
+/// A score's replay from osu! (downloaded once, then read from osu!mate's cache). Replays only:
 /// never beatmap files.
 pub fn online_load(data_dir: &Path, ep: &crate::osu_auth::Endpoints, score_id: i64) -> Result<Replay> {
     let path = cache_path(data_dir, score_id);

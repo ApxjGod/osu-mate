@@ -8,7 +8,7 @@
  * replays come from osu! when picked, one at a time, and stay on this PC. Replays only, never
  * beatmap files.
  *
- * Picking a replay sets the score's rate and the mods Fumen draws (Mirror rebuilds the chart);
+ * Picking a replay sets the score's rate and the mods osu!mate draws (Mirror rebuilds the chart);
  * the judging (lib/replay) keeps the score's own rate, so watching it slower changes nothing.
  */
 import { api, asApiError } from "../lib/api";
@@ -197,7 +197,7 @@ export class ReplayPanel {
     for (const e of list) {
       const mods = e.mods.filter((m) => m !== "CL");
       entries.push({
-        label: `${e.user ?? t("Someone")} · ${e.accuracy !== undefined ? pct(e.accuracy) : "–"}${mods.length ? ` · ${mods.join("")}` : ""}${e.id.startsWith("cloud:") ? ` · ${t("from the cloud")}` : ""}`,
+        label: `${e.user ?? t("Someone")} · ${e.accuracy !== undefined ? pct(e.accuracy) : "–"}${mods.length ? ` · ${mods.join("")}` : ""}`,
         hint: e.date ? date(e.date) : undefined,
         checked: this.playing?.entry.id === e.id,
         radio: "replay",

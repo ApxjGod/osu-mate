@@ -16,7 +16,7 @@
  * its background and video under it (./storyboard-gl), never blurred; its colours then come from it
  * like a video's.
  *
- * Where the song, its time and the play come from is its host: Fumen's player in the window
+ * Where the song, its time and the play come from is its host: osu!mate's player in the window
  * (./window-host), osu! through tosu in an OBS page (src/obs/stage.ts).
  */
 import { t } from "../../lib/i18n";
@@ -462,7 +462,7 @@ export class Visualizer {
     const b = this.look ? mix(this.look.b, goal.b, k) : goal.b;
     this.look = lookOf({ a, b });
     const settling = Math.abs(a[0] - goal.a[0]) + Math.abs(a[1] - goal.a[1]) + Math.abs(b[2] - goal.b[2]) > 1.5;
-    // the play in osu!, when Fumen plays its song along with it
+    // the play in osu!, when osu!mate plays its song along with it
     const play = o.react || o.stats ? host.play(dt, now) : null;
     this.play = play;
     if (this.artMix < 1) this.artMix = Math.min(1, this.artMix + dt / 0.5);

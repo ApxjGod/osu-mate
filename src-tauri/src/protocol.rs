@@ -1,14 +1,14 @@
-//! `fumen://` — serves osu! files to the webview.
+//! `osumate://` — serves osu! files to the webview.
 //!
-//!   fumen://localhost/file/<key>             raw file from lazer's store or stable's Songs folder
+//!   osumate://localhost/file/<key>             raw file from lazer's store or stable's Songs folder
 //!                                            (Range-capable, for audio), or a video rewrapped as
 //!                                            .mp4 (remux.rs, key mp4-…)
-//!   fumen://localhost/thumb/<width>/<key>    cached JPEG thumbnail of an image file
-//!   fumen://localhost/sb/<key>/<hex name>     a file in a stable chart's folder by name, for its
+//!   osumate://localhost/thumb/<width>/<key>    cached JPEG thumbnail of an image file
+//!   osumate://localhost/sb/<key>/<hex name>     a file in a stable chart's folder by name, for its
 //!                                            storyboard (storyboard.rs)
-//!   fumen://localhost/skin/<skin>/<file>       lazer's built-in skin textures and hit sounds (see skins.rs)
+//!   osumate://localhost/skin/<skin>/<file>       lazer's built-in skin textures and hit sounds (see skins.rs)
 //!
-//! On Windows the webview sees these as `http://fumen.localhost/...`. A key stands for one content
+//! On Windows the webview sees these as `http://osumate.localhost/...`. A key stands for one content
 //! (lazer's hashes; stable's keys change with the file), so responses are cacheable forever. CORS is open so canvases can sample colours from images.
 
 use std::io::{Read, Seek, SeekFrom};

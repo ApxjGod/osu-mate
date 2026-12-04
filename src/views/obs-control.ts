@@ -1,4 +1,4 @@
-/* obs-control.ts — Fumen and OBS itself (docs/OBS.md): the connection (lib/obs-ws) as Settings
+/* obs-control.ts — osu!mate and OBS itself (docs/OBS.md): the connection (lib/obs-ws) as Settings
  * sets it, scenes that follow what osu! shows (lib/obs-rules' SceneRules), and the replay buffer
  * saved a few seconds after the good moments of a play (a full combo, a new best, a close pass),
  * named after the map, with a chapter marker in the recording if wanted. Needs "Follow osu!"
@@ -118,7 +118,7 @@ async function mapWords(md5: string): Promise<{ title: string; version: string }
   const m = id ? store.snap?.maps.find((x) => x.id === id) : undefined;
   if (m) return { title: store.snap!.sets[m.set]?.title ?? "", version: m.version };
   if (now && now.md5 === md5) return { title: now.title, version: now.version };
-  return { title: "Fumen", version: "" };
+  return { title: "osu!mate", version: "" };
 }
 
 const WORDS: Record<ClipReason | "test", () => string> = {
@@ -176,7 +176,7 @@ async function saved(path: string): Promise<void> {
 
 /** Settings' "Test clip": the replay buffer saved now. */
 export function testClip(): void {
-  if (!obs.on) return void toast(t("Fumen isn't connected to OBS."), { kind: "danger" });
+  if (!obs.on) return void toast(t("osu!mate isn't connected to OBS."), { kind: "danger" });
   void keep(follow.latest?.md5 ?? "", "test");
 }
 

@@ -1,8 +1,8 @@
-/* osu-launch.ts — starting osu! from Fumen and closing osu!lazer.
+/* osu-launch.ts — starting osu! from osu!mate and closing osu!lazer.
  *
  * The sidebar's Play button starts osu!lazer, or osu!stable when that's picked in its menu (Windows,
- * with stable found). While that osu! runs (checked every couple of seconds while Fumen is on
- * screen) it's a Close button instead. Where Fumen needs lazer closed (adding and deleting beatmaps), a "Close
+ * with stable found). While that osu! runs (checked every couple of seconds while osu!mate is on
+ * screen) it's a Close button instead. Where osu!mate needs lazer closed (adding and deleting beatmaps), a "Close
  * osu!lazer" button asks it to close the way its own close button does; the dialogs see it go
  * through their usual status checks.
  */

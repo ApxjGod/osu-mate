@@ -1,4 +1,4 @@
-/* i18n.ts — Fumen in English and German.
+/* i18n.ts — osu!mate in English and German.
  *
  * - The English text is the key: `t("Library")`, with `{name}` placeholders filled from `vars`
  *   (`t("Logged in as {name}", { name })`). Keys are plain string literals, so
@@ -6,7 +6,7 @@
  * - Counts: `tn(n, "{n} set", "{n} sets")`; `{n}` is the number as the language writes it.
  * - The language is the system's (German or else English) until one is picked in Settings. It's
  *   known before anything renders (the first lines of every view run at import): kept in
- *   localStorage too, next to the preference in Fumen's settings. Changing it reloads the window.
+ *   localStorage too, next to the preference in osu!mate's settings. Changing it reloads the window.
  * - Numbers, dates and relative times follow the language (`locale`).
  * - What the Rust side says (errors, lazer's state, import rows) goes through `fromRust()`. */
 import { de, rust } from "../locales/de";
@@ -30,7 +30,7 @@ function storedLang(): Lang | null {
   }
 }
 
-/** The system's language, as far as Fumen speaks it. */
+/** The system's language, as far as osu!mate speaks it. */
 export function systemLang(): Lang {
   return typeof navigator !== "undefined" && navigator.language.toLowerCase().startsWith("de") ? "de" : "en";
 }
@@ -55,7 +55,7 @@ export function t(s: string, vars?: Record<string, string | number>): string {
 let rustPatterns: { re: RegExp; to: string }[] | null = null;
 
 /**
- * A text from Fumen's Rust side (an error, lazer's state, an import row) in the current
+ * A text from osu!mate's Rust side (an error, lazer's state, an import row) in the current
  * language: as it is, else by its pattern, the filled-in parts looked up too. Anything else
  * (lazer's own messages, the system's) stays as it came.
  */
@@ -93,7 +93,7 @@ export function tn(n: number, one: string, other: string, vars?: Record<string, 
 
 /**
  * Another language: kept for the next start, then the window starts again in it. `persist`
- * stores it in Fumen's settings too.
+ * stores it in osu!mate's settings too.
  */
 export function switchLang(next: Lang, persist: (l: Lang) => Promise<void>): void {
   if (next === lang) return;
@@ -109,7 +109,7 @@ export function switchLang(next: Lang, persist: (l: Lang) => Promise<void>): voi
 }
 
 /**
- * After Fumen's settings are read: their language wins (localStorage may have been cleared);
+ * After osu!mate's settings are read: their language wins (localStorage may have been cleared);
  * returns true when the window restarts for it.
  */
 export function adoptLang(saved: unknown): boolean {

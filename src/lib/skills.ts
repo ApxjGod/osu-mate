@@ -13,7 +13,7 @@
  * that change what you play (Hold Off, Invert, Random, …). Charts you leave out yourself don't
  * count at all (`LeftOut`), and a play worth far more than your skill is marked as looking
  * overrated (`looksOverrated`): MinaCalc rates some charts too high, and those get farmed.
- * Fumen leaves out passes on its own too (`vibroOut`): where a chart at the rate played has parts
+ * osu!mate leaves out passes on its own too (`vibroOut`): where a chart at the rate played has parts
  * no hand plays as written (vibro, src-tauri/src/vibro.rs), or is built from notes MinaCalc can't
  * follow. Where such parts are a small share they're cut out before rating instead, and the pass
  * counts.
@@ -148,7 +148,7 @@ export interface FoundVibro {
   last: number;
 }
 
-/** The charts in a key mode with passes Fumen left out (`vibroOut`), the latest first. */
+/** The charts in a key mode with passes osu!mate left out (`vibroOut`), the latest first. */
 export function foundVibro(plays: Play[], mapIndex: (id: string | undefined) => number | undefined, maps: MapRow[], keys: number): FoundVibro[] {
   const by = new Map<number, FoundVibro>();
   for (const p of plays) {

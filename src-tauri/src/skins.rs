@@ -4,8 +4,8 @@
 //! files). Two more things live outside the database:
 //!   - which skin is selected: `Skin = <id>` in lazer's `game.ini`, read fresh each time;
 //!   - the built-in "classic" and "retro" textures and the argon / triangles hit sounds, embedded
-//!     in the installed lazer's `osu.Game.Resources.dll`. The sidecar extracts them into Fumen's
-//!     cache once per lazer version; they're served as `fumen://localhost/skin/<skin>/<file>`.
+//!     in the installed lazer's `osu.Game.Resources.dll`. The sidecar extracts them into osu!mate's
+//!     cache once per lazer version; they're served as `osumate://localhost/skin/<skin>/<file>`.
 
 use std::path::{Path, PathBuf};
 

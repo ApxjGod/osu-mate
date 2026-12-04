@@ -1,8 +1,8 @@
-/* discord.ts — Fumen's status in Discord (Rich Presence, 1.4 Live; src-tauri/src/discord.rs keeps
+/* discord.ts — osu!mate's status in Discord (Rich Presence, 1.4 Live; src-tauri/src/discord.rs keeps
  * the connection and the pace). While osu! plays a map (tosu, lib/tosu-follow): the map with its
  * mods, accuracy, combo and pp as they go, the pulse (lib/heart), the chart's stars at the rate,
- * patterns and dan, its cover, and buttons to the map and to Fumen's site. In song select, the map
- * being picked. Without osu!, the song Fumen itself plays, as music. Nothing otherwise.
+ * patterns and dan, its cover, and buttons to the map and to osu!mate's site. In song select, the map
+ * being picked. Without osu!, the song osu!mate itself plays, as music. Nothing otherwise.
  *
  * Built once a second and handed over when it changed; Discord takes an update every few seconds,
  * so the numbers are a few seconds behind. What it says: lib/discord-activity. */
@@ -74,7 +74,7 @@ class Presence {
       return;
     }
     this.playMd5 = "";
-    // osu! isn't on a map: Fumen's own music, if it plays
+    // osu! isn't on a map: osu!mate's own music, if it plays
     const np = player.now;
     const snap = store.snap;
     if (np && player.playing && !follow.alongside && snap?.maps[np.map]) {

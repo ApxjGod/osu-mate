@@ -1,6 +1,6 @@
-/* tosu-follow.ts — Fumen plays along with osu!: the song osu! plays (from tosu, lib/tosu) plays in
- * Fumen's player without sound, at osu!'s place and rate, so the visualizer shows it live. It runs
- * in the background while prefs `followOsu` is on; Fumen is only quiet while tosu is there.
+/* tosu-follow.ts — osu!mate plays along with osu!: the song osu! plays (from tosu, lib/tosu) plays in
+ * osu!mate's player without sound, at osu!'s place and rate, so the visualizer shows it live. It runs
+ * in the background while prefs `followOsu` is on; osu!mate is only quiet while tosu is there.
  * main.ts opens the visualizer when a map starts (`play`), closes it when you leave the map or osu!
  * (`leave`), and opens the score page after a pass. */
 import { api, isTauri } from "./api";
@@ -32,15 +32,15 @@ function safeGet(key: string): string | null {
 }
 /** ms between tries while tosu isn't there */
 const RETRY = 3000;
-/** ms between checks of Fumen's place against osu!'s */
+/** ms between checks of osu!mate's place against osu!'s */
 const TICK = 100;
-/** Fumen's song is put back in place when it's this far off, ms */
+/** osu!mate's song is put back in place when it's this far off, ms */
 const DRIFT = 90;
 /** ms between new looks for a song that wasn't in the library (it may be imported meanwhile) */
 const LOOK_AGAIN = 2000;
 /** ms between checks that osu! still runs (tosu may keep its last state when it's closed) */
 const OSU_CHECK = 2000;
-/** ms between tries to start the song when it wouldn't (no click in Fumen yet, say) */
+/** ms between tries to start the song when it wouldn't (no click in osu!mate yet, say) */
 const PLAY_AGAIN = 1000;
 
 export type FollowStatus =
@@ -50,11 +50,11 @@ export type FollowStatus =
   /** tosu is there, osu! shows no song */
   | { kind: "waiting" }
   | { kind: "following"; title: string }
-  /** osu!'s song isn't in Fumen's library */
+  /** osu!'s song isn't in osu!mate's library */
   | { kind: "missing"; title: string };
 
 class Follow {
-  /** `play`: a map started in osu! and Fumen plays along (its index in the library); `leave`:
+  /** `play`: a map started in osu! and osu!mate plays along (its index in the library); `leave`:
    * out of the map again (to song select or a menu), or osu! / tosu went (the MD5 of the map left);
    * `map`: osu! is on another difficulty (its MD5, "" for none); `tosu`: every message */
   readonly bus = new Emitter<{ status: FollowStatus; play: number; leave: string; attempt: Attempt; map: string; tosu: TosuNow }>();
@@ -69,24 +69,24 @@ class Follow {
   private osuTimer = 0;
   /** osu! was closed: what tosu still says is left alone until it runs again */
   private osuGone = false;
-  /** Fumen saw osu! run (a check that never finds it can't tell that it closed) */
+  /** osu!mate saw osu! run (a check that never finds it can't tell that it closed) */
   private osuSeen = false;
   /** tosu was started for this run of osu! (prefs tosuAutostart) */
   private tosuTried = false;
   private clock = new TosuClock();
-  /** a map just started: Fumen waits at the beginning until osu!'s time really starts there */
+  /** a map just started: osu!mate waits at the beginning until osu!'s time really starts there */
   private hold = new StartHold();
   private now: TosuNow | null = null;
-  /** the MD5 Fumen plays along to, and its library difficulty (null: not in the library) */
+  /** the MD5 osu!mate plays along to, and its library difficulty (null: not in the library) */
   private md5 = "";
   private mapIdx: number | null = null;
   private lookup = 0;
   private lookedAt = 0;
   private playTried = 0;
-  /** a map started in osu!: `play` goes out once Fumen plays it too */
+  /** a map started in osu!: `play` goes out once osu!mate plays it too */
   private started = false;
   private ids = new Map<string, string>();
-  /** Fumen plays something of your own (another song, a replay, practice): hands off until
+  /** osu!mate plays something of your own (another song, a replay, practice): hands off until
    * osu! moves on to another map or starts one */
   private yielded = false;
   /** listening to the player (from the first start: player.ts and this import each other) */
@@ -96,7 +96,7 @@ class Follow {
     return this.status.kind !== "off";
   }
 
-  /** tosu answers (Fumen is quiet then) */
+  /** tosu answers (osu!mate is quiet then) */
   get connected(): boolean {
     return this.now !== null;
   }
@@ -111,7 +111,7 @@ class Follow {
     return this.now;
   }
 
-  /** Fumen's player has osu!'s map on (not something of your own) */
+  /** osu!mate's player has osu!'s map on (not something of your own) */
   get alongside(): boolean {
     return this.connected && !this.yielded && this.mapIdx !== null && player.now?.map === this.mapIdx;
   }
@@ -120,7 +120,7 @@ class Follow {
     if (this.on) return;
     if (!this.hooked) {
       this.hooked = true;
-      // another song picked in Fumen: yours
+      // another song picked in osu!mate: yours
       player.bus.on("track", (np) => {
         if (this.connected && this.mapIdx !== null && np && np.map !== this.mapIdx) this.yieldPlayer();
       });
@@ -146,7 +146,7 @@ class Follow {
     this.set({ kind: "off" });
   }
 
-  /** Leaves Fumen's player to you (with its sound) until osu! moves on. */
+  /** Leaves osu!mate's player to you (with its sound) until osu! moves on. */
   yieldPlayer(): void {
     if (!this.connected || this.yielded) return;
     this.yielded = true;
@@ -179,7 +179,7 @@ class Follow {
     this.tries.pulse(bpm, contact, rr);
   }
 
-  /** tosu is gone (or following stopped): Fumen's song stops and Fumen has its sound again. */
+  /** tosu is gone (or following stopped): osu!mate's song stops and osu!mate has its sound again. */
   private lost(): void {
     this.keep(this.tries.end(Date.now()));
     this.feel.stop();
@@ -197,7 +197,7 @@ class Follow {
     player.setSilent(false);
   }
 
-  /** osu! closed: like tosu going (the visualizer closes, Fumen has its sound back). */
+  /** osu! closed: like tosu going (the visualizer closes, osu!mate has its sound back). */
   private async checkOsu(): Promise<void> {
     const r = await api.osuRunning().catch(() => null);
     if (!r || !this.on) return;
@@ -220,10 +220,10 @@ class Follow {
     }
   }
 
-  /** when Fumen last asked to be let into tosu */
+  /** when osu!mate last asked to be let into tosu */
   private letInAt = 0;
 
-  /** Puts Fumen's window on tosu's allowed addresses (Windows; tosu turns it away until then),
+  /** Puts osu!mate's window on tosu's allowed addresses (Windows; tosu turns it away until then),
    * at most every half minute. */
   private letIn(): void {
     if (!isTauri || Date.now() - this.letInAt < 30_000) return;
@@ -231,8 +231,8 @@ class Follow {
     api
       .tosuLetIn()
       .then((r) => {
-        if (r.restarted) toast(t("Fumen put itself on tosu's allowed addresses and started tosu again, so osu!'s data comes through now."), { kind: "success", timeout: 6000 });
-        else if (r.changed) toast(t("Fumen put itself on tosu's allowed addresses, so osu!'s data comes through."), { kind: "success", timeout: 6000 });
+        if (r.restarted) toast(t("osu!mate put itself on tosu's allowed addresses and started tosu again, so osu!'s data comes through now."), { kind: "success", timeout: 6000 });
+        else if (r.changed) toast(t("osu!mate put itself on tosu's allowed addresses, so osu!'s data comes through."), { kind: "success", timeout: 6000 });
       })
       .catch((e) => console.warn("[tosu] let in", e));
   }
@@ -262,7 +262,7 @@ class Follow {
     ws.onclose = () => {
       if (this.ws !== ws) return;
       this.ws = null;
-      // turned away (or not there): tosu may not know Fumen's window yet
+      // turned away (or not there): tosu may not know osu!mate's window yet
       if (!heard) this.letIn();
       this.lost();
       if (this.status.kind !== "off") this.set({ kind: "connecting" });
@@ -274,7 +274,7 @@ class Follow {
     if (this.osuGone) return;
     const before = this.now;
     if (!before) {
-      // osu! plays the music now; the analysers still hear Fumen's copy
+      // osu! plays the music now; the analysers still hear osu!mate's copy
       startAnalyser();
       player.setSilent(true);
     }
@@ -296,7 +296,7 @@ class Follow {
       this.bus.emit("map", now.md5);
       this.mapIdx = null;
       this.clock.reset();
-      // osu!'s song isn't Fumen's any more: quiet until the new one is found
+      // osu!'s song isn't osu!mate's any more: quiet until the new one is found
       if (player.playing) player.audio.pause();
       void this.find(now);
     } else if (this.mapIdx === null && now.md5 && performance.now() - this.lookedAt > LOOK_AGAIN) void this.find(now);
@@ -332,7 +332,7 @@ class Follow {
     else player.playSet(m.set, idx, [m.set], { at });
   }
 
-  /** Keeps Fumen's song at osu!'s place, rate and pause. */
+  /** Keeps osu!mate's song at osu!'s place, rate and pause. */
   private sync(): void {
     const now = this.now;
     if (!now || this.yielded || this.mapIdx === null || !player.now || player.now.map !== this.mapIdx) return;

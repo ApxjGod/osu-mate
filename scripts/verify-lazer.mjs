@@ -1,5 +1,5 @@
-// Tests Fumen's import with the installed osu!lazer and lists its version as tested in
-// lazer-compat.json — after a lazer update, Fumen's import stays off until this has run and the
+// Tests osu!mate's import with the installed osu!lazer and lists its version as tested in
+// lazer-compat.json — after a lazer update, osu!mate's import stays off until this has run and the
 // file is pushed (see src-tauri/src/lazer_import.rs). lazer must be closed.
 //
 //   npm run verify-lazer              test, and list the version if it passes
@@ -25,7 +25,7 @@ try {
     env: { ...process.env, FUMEN_VERIFY_WRITE: check ? "" : "1" },
   });
 } catch {
-  console.error("\nlazer failed the verification; Fumen's import stays off for this version.");
+  console.error("\nlazer failed the verification; osu!mate's import stays off for this version.");
   process.exit(1);
 }
 if (check) process.exit(0);
@@ -40,7 +40,7 @@ if (!git("status", "--porcelain", "--", "lazer-compat.json").trim()) {
   git("add", "--", "lazer-compat.json");
   git("commit", "-m", `lazer ${newest.version.replace(/-lazer$/, "")} tested with the import`, "--", "lazer-compat.json");
   execFileSync("git", ["push"], { cwd: root, stdio: "inherit" });
-  console.log("pushed: every Fumen picks it up from GitHub.");
+  console.log("pushed: every osu!mate installation picks it up from GitHub.");
 } else {
-  console.log("commit and push lazer-compat.json (or rerun with --push) so every Fumen picks it up.");
+  console.log("commit and push lazer-compat.json (or rerun with --push) so every osu!mate installation picks it up.");
 }

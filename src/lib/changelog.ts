@@ -1,5 +1,5 @@
 /* changelog.ts — what each version changed, as written in changelog.json (English and German,
- * by hand). After an update Fumen shows the versions since the one it last ran; Settings ›
+ * by hand). After an update osu!mate shows the versions since the one it last ran; Settings ›
  * About shows all of them. The release script takes its notes from the same file. */
 import data from "./changelog.json";
 import { lang } from "./i18n";
@@ -51,8 +51,8 @@ function markSeen(v: string): void {
 }
 
 /**
- * What to show after this start: the entries since the version Fumen last ran. A fresh install
- * shows nothing; someone who used Fumen before the changelog existed (`known`) sees this
+ * What to show after this start: the entries since the version osu!mate last ran. A fresh install
+ * shows nothing; someone who used osu!mate before the changelog existed (`known`) sees this
  * version's entry once.
  */
 export function newSinceLastRun(current: string, known: boolean): ChangelogEntry[] {

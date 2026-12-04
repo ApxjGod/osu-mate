@@ -1,4 +1,4 @@
-//! SQLite cache of the imported library plus Fumen's own data (later: collections, analysis,
+//! SQLite cache of the imported library plus osu!mate's own data (later: collections, analysis,
 //! pools). Migrations are append-only and tracked with `PRAGMA user_version`.
 
 use std::path::Path;
@@ -110,7 +110,7 @@ const MIGRATIONS: &[&str] = &[
         patterns      TEXT NOT NULL DEFAULT '[]'
     );
     "#,
-    // 3 — osu!mania star ratings at HT (0.75×) and DT (1.5×), from Fumen's own calculator
+    // 3 — osu!mania star ratings at HT (0.75×) and DT (1.5×), from osu!mate's own calculator
     r#"
     ALTER TABLE chart_stats ADD COLUMN sr_ht REAL;
     ALTER TABLE chart_stats ADD COLUMN sr_dt REAL;
@@ -137,8 +137,8 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE sets ADD COLUMN sounds TEXT NOT NULL DEFAULT '[]';
     "#,
-    // 7 — osu!mania star rating at 1× from Fumen's calculator: stands in until lazer has its own
-    //     (sets imported through Fumen get theirs on lazer's next start)
+    // 7 — osu!mania star rating at 1× from osu!mate's calculator: stands in until lazer has its own
+    //     (sets imported through osu!mate get theirs on lazer's next start)
     r#"
     ALTER TABLE chart_stats ADD COLUMN sr REAL;
     "#,
@@ -186,7 +186,7 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX scores_online ON scores(online_id);
     "#,
     // 9 — osu!mania star ratings at rates people played that the library doesn't carry (0.75× and
-    //     1.5× are in chart_stats), from Fumen's calculator: rate × 100, for analysis `version`
+    //     1.5× are in chart_stats), from osu!mate's calculator: rate × 100, for analysis `version`
     r#"
     CREATE TABLE rate_stars (
         hash    TEXT NOT NULL,
@@ -204,7 +204,7 @@ const MIGRATIONS: &[&str] = &[
         data    TEXT NOT NULL
     );
     "#,
-    // 11 — Fumen's own collections (src/collections.rs): difficulties by MD5, like lazer's and
+    // 11 — osu!mate's own collections (src/collections.rs): difficulties by MD5, like lazer's and
     //      stable's; `query` is for saved searches later
     r#"
     CREATE TABLE collections (
@@ -221,7 +221,7 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (collection_id, md5)
     );
     "#,
-    // 12 — the lazer collection a Fumen collection went into (or was copied from), so putting it
+    // 12 — the lazer collection a osu!mate collection went into (or was copied from), so putting it
     //      into lazer again updates that one
     r#"
     ALTER TABLE collections ADD COLUMN lazer_id TEXT;
@@ -402,7 +402,7 @@ pub fn open(path: &Path) -> Result<Connection> {
     migrate(&mut conn)?;
     ensure_columns(&conn)?;
     ensure_chart_columns(&conn)?;
-    crate::cloud_scores::ensure_table(&conn)?;
+    crate::synced_scores::ensure_table(&conn)?;
     Ok(conn)
 }
 

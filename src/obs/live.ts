@@ -1,5 +1,5 @@
 /* live.ts — an OBS page's own line to tosu: what osu! shows, where its song is between tosu's
- * messages, and how the play goes (lib/vis/feel). Straight from tosu rather than through Fumen's
+ * messages, and how the play goes (lib/vis/feel). Straight from tosu rather than through osu!mate's
  * window, which a browser slows down while it's in the background; OBS's sources it doesn't. */
 import { Emitter } from "../lib/emitter";
 import { backToStart, readTosu, STATE, StartHold, TosuClock, type TosuNow } from "../lib/tosu";

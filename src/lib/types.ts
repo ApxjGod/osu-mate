@@ -67,7 +67,7 @@ export interface MapRow {
   peak?: number;
   /** pattern tags from the chart analysis, space-separated (osu!mania) */
   patterns?: string;
-  /** osu!mania star rating with Half Time (0.75×) / Double Time (1.5×), Fumen's own calculation */
+  /** osu!mania star rating with Half Time (0.75×) / Double Time (1.5×), osu!mate's own calculation */
   srHt?: number;
   srDt?: number;
   /** osu!mania dan at 1×: the rice reading, then " || " and the LN one for long-note charts */
@@ -98,7 +98,7 @@ export interface CollectionRow {
   from?: "stable";
 }
 
-/** One of Fumen's own collections: difficulties by the library's ids (it keeps their MD5s, so
+/** One of osu!mate's own collections: difficulties by the library's ids (it keeps their MD5s, so
  * ones not in the library are kept and counted as missing). */
 export interface FumenCollection {
   id: string;
@@ -113,7 +113,7 @@ export interface FumenCollection {
   lazerId?: string;
 }
 
-/** A Fumen collection on its way out; a smart one with what it matches now (library ids). */
+/** A osu!mate collection on its way out; a smart one with what it matches now (library ids). */
 export interface CollectionPick {
   id: string;
   maps?: string[];
@@ -454,13 +454,6 @@ export interface ScanProgress {
   total: number;
 }
 
-/** A block from fumen.dertesti.dev: "full" stops Fumen, "online" its online features. */
-export interface FumenBlock {
-  scope: "full" | "online";
-  /** the site's words, with the reason and where to turn */
-  message: string;
-}
-
 export interface Settings {
   lazerPath: string | null;
   /** osu!lazer's program (its folder, or on Linux its AppImage) as picked; null = looked for */
@@ -472,32 +465,12 @@ export interface Settings {
   stableImport: boolean;
   /** the first start's terms for the online features and downloads were answered */
   termsAsked: boolean;
-  /** Fumen's online features and downloads, their terms accepted (src-tauri/src/online.rs);
+  /** osu!mate's online features and downloads, their terms accepted (src-tauri/src/online.rs);
    * changed through api.setOnline only */
   online: boolean;
   /** where tosu is (picked, or remembered from seeing it run) */
   tosuPath: string | null;
-  /** the player's scores, replays and map list kept in the cloud (lib/cloud-scores) */
-  cloudScores: boolean;
   ui: Partial<UiPrefs>;
-}
-
-/** What a sync of the cloud's scores did (src-tauri/src/cloud_scores.rs). */
-export interface CloudSync {
-  /** plays and replays sent this time */
-  added: number;
-  replaysAdded: number;
-  /** what the cloud has now */
-  scores: number;
-  replays: number;
-  sets: number;
-  bytes: number;
-  limit: number;
-  /** plays from the cloud this library doesn't have itself */
-  restored: number;
-  /** the cloud got full on the way */
-  full: boolean;
-  pulled: boolean;
 }
 
 export type AccentMode = "dynamic" | "fixed";
@@ -550,21 +523,21 @@ export interface UiPrefs {
   defaultsApplied: boolean;
   /** the one-time notice about the start ping was shown */
   pingNoticed: boolean;
-  /** after a play, show its score when Fumen isn't the window in front */
+  /** after a play, show its score when osu!mate isn't the window in front */
   scoreAuto: boolean;
-  /** the companion window opens with Fumen */
+  /** the companion window opens with osu!mate */
   companion: boolean;
   /** the collection the companion window works through ("f:<id>" / "l:<id>") */
   companionPool: string | null;
   /** play along with osu! through tosu (lib/tosu-follow) */
   followOsu: boolean;
-  /** while following: the map picked in osu!'s song select opens in Fumen, at its mods (main.ts) */
+  /** while following: the map picked in osu!'s song select opens in osu!mate, at its mods (main.ts) */
   followSelect: boolean;
-  /** Fumen starts tosu when osu! runs without it (while following) */
+  /** osu!mate starts tosu when osu! runs without it (while following) */
   tosuAutostart: boolean;
   /** OBS (docs/OBS.md) */
   obs: ObsPrefs;
-  /** Fumen's status in Discord (lib/discord), and whether it shows the pulse */
+  /** osu!mate's status in Discord (lib/discord), and whether it shows the pulse */
   discord: boolean;
   discordPulse: boolean;
   /** the heart rate monitor used (lib/heart): connected on every start */
@@ -581,7 +554,7 @@ export interface LeftOutChart {
 
 /** OBS: the pages' server, the connection to OBS, its scenes and clips. */
 export interface ObsPrefs {
-  /** the overlay server (the OBS pages) starts with Fumen */
+  /** the overlay server (the OBS pages) starts with osu!mate */
   serve: boolean;
   /** talk to OBS (obs-websocket) */
   connect: boolean;
@@ -602,7 +575,7 @@ export interface ObsPrefs {
 export type VisStyle = "spectrum" | "ring" | "wave" | "stars" | "stage" | "hifi";
 
 /** A difficulty's background video: its file's key and the song ms it starts at. */
-/** Etterna's MinaCalc skillsets, as Fumen names them (src-tauri/src/msd.rs) */
+/** Etterna's MinaCalc skillsets, as osu!mate names them (src-tauri/src/msd.rs) */
 export type MsdSkill = "stream" | "jumpstream" | "handstream" | "stamina" | "jackspeed" | "chordjack" | "technical";
 
 /** Etterna's difficulty rating of an osu!mania chart at a rate: overall and per skillset. */
@@ -617,7 +590,7 @@ export interface MapVideo {
 export interface MapStoryboard {
   osu: string;
   osb: string | null;
-  /** the set's images: [name, address under fumen://localhost/] */
+  /** the set's images: [name, address under osumate://localhost/] */
   files: [string, string][];
 }
 
@@ -673,7 +646,7 @@ export interface LivePlay {
   rate: number | null;
   statistics: Record<string, number>;
   maximumStatistics: Record<string, number>;
-  /** the library difficulty, when Fumen has it */
+  /** the library difficulty, when osu!mate has it */
   map: string | null;
   title: string | null;
   artist: string | null;
@@ -691,7 +664,7 @@ export interface LivePlay {
 export interface PoolChoice {
   id: string;
   name: string;
-  source: "fumen" | "lazer" | "stable";
+  source: "osumate" | "lazer" | "stable";
   count: number;
 }
 
@@ -753,7 +726,7 @@ export interface Play {
   top?: number;
   /** osu!'s score id */
   id?: number;
-  /** osu!mania at a rate the library has no star rating for: the star rating at it (Fumen's
+  /** osu!mania at a rate the library has no star rating for: the star rating at it (osu!mate's
    * calculator) */
   sr?: number;
   /** osu!mania passes: the accuracy as Etterna would count it (Wife3, from the judgements), 0–1 */
@@ -832,7 +805,7 @@ export interface LazerImportStatus {
   /** lazer is open and takes downloads itself (they're handed to it): imports can run anyway */
   handoff?: boolean;
   testedVersions: string[];
-  /** sets in lazer without their details (an older Fumen imported them so) */
+  /** sets in lazer without their details (an older osu!mate imported them so) */
   unfinished: number;
 }
 

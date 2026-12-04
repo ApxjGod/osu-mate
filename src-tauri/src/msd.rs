@@ -3,7 +3,7 @@
 //! jumpstream, handstream, stamina, jackspeed, chordjack, technical), at any rate.
 //!
 //! MinaCalc reads rows: the columns pressed at a moment and when. Long notes count by their
-//! heads, as when Etterna rates an osu! chart. It's made for 4K; Fumen rates 4K to 7K with it
+//! heads, as when Etterna rates an osu! chart. It's made for 4K; osu!mate rates 4K to 7K with it
 //! (MinaCalc has its own logic for 5K, 6K and 7K) and nothing else.
 
 use std::ffi::{c_float, c_int, c_uint, c_void};
@@ -320,7 +320,7 @@ mod tests {
         assert!(rate(&chart(9, &notes.iter().map(|&(t, l)| (t, l)).collect::<Vec<_>>()), 1.0).is_none());
     }
 
-    /// Fumen's MSD against a reference build of the same sources (mania-ai's DLL), on real charts:
+    /// osu!mate's MSD against a reference build of the same sources (mania-ai's DLL), on real charts:
     /// `FUMEN_MSD_REF=<json: [{"p": .osu path, "m": overall at 1×}]> cargo test msd::tests::matches_reference -- --ignored`
     #[test]
     #[ignore = "needs real charts and reference values"]

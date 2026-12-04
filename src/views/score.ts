@@ -307,7 +307,7 @@ export class ScoreView {
   }
 
   private actions(map: MapRow | null): string {
-    if (!map) return `<p class="chart-note">${t("This difficulty isn't in Fumen's library yet, so there's nothing to show on its chart. It turns up after the next import.")}</p>`;
+    if (!map) return `<p class="chart-note">${t("This difficulty isn't in osu!mate's library yet, so there's nothing to show on its chart. It turns up after the next import.")}</p>`;
     const worst = this.rv?.stretches[0];
     const hint = this.play ? rateHint(this.play.mode, this.play.accuracy, this.play.rate ?? 1) : null;
     return `

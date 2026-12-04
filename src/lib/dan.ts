@@ -1,4 +1,4 @@
-/* dan.ts — the dan rating and pattern report from Fumen's port of ManiaMapAnalyser
+/* dan.ts — the dan rating and pattern report from osu!mate's port of ManiaMapAnalyser
  * (src-tauri/src/mma): how dan labels read and compare, and the report's clusters merged per
  * core pattern the way the analyser shows them. Dans at other rates: `danAt` in charts.ts. */
 import type { CorePattern, DanRating, PatternReport } from "./types";

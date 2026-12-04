@@ -1,9 +1,9 @@
 /* pool-showcase.ts — a pool as one picture to post (Discord, a tournament's sheet): its name and
  * numbers, the star ratings slot by slot, and every slot with its map's art, star rating and most
- * pp at its mods. Drawn on a canvas in Fumen's dark look (whatever the app's theme), at twice the
+ * pp at its mods. Drawn on a canvas in osu!mate's dark look (whatever the app's theme), at twice the
  * size it's laid out in.
  *
- * Library backgrounds come through fumen:// (which lets a canvas read them); osu!'s covers don't
+ * Library backgrounds come through osumate:// (which lets a canvas read them); osu!'s covers don't
  * (assets.ppy.sh doesn't allow it), so a map that isn't in the library gets its kind's colour. */
 import { thumbUrl } from "../lib/api";
 import { duration, fixed, num, srColor, srInk } from "../lib/format";
@@ -133,7 +133,7 @@ export async function drawShowcase(p: Pool, rows: ExportRow[]): Promise<HTMLCanv
   g.font = `700 14px ${family}`;
   g.fillStyle = C.t4;
   g.textAlign = "right";
-  g.fillText("Fumen", W - PAD, y + 26);
+  g.fillText("osu!mate", W - PAD, y + 26);
   g.textAlign = "left";
   y += HEAD;
 

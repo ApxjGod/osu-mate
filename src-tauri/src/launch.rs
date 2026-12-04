@@ -1,4 +1,4 @@
-//! Starting osu! from Fumen (lazer or stable, the sidebar's Play button, which turns into Close
+//! Starting osu! from osu!mate (lazer or stable, the sidebar's Play button, which turns into Close
 //! while that osu! runs) and asking it to close (importing and deleting need lazer closed).
 //! Closing is always the game's own way out, as its window's close button does it, never a kill:
 //! lazer writes its database on the way out.
@@ -8,13 +8,13 @@ use std::process::{Command, Stdio};
 
 use crate::error::{Error, Result};
 
-/// Starts a program on its own, detached from Fumen.
+/// Starts a program on its own, detached from osu!mate.
 fn spawn(mut cmd: Command, what: &str) -> Result<()> {
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        // DETACHED_PROCESS: no console, and it lives on without Fumen
+        // DETACHED_PROCESS: no console, and it lives on without osu!mate
         cmd.creation_flags(0x0000_0008);
     }
     cmd.spawn().map(drop).map_err(|e| Error::known("launch-failed", format!("{what} couldn't be started: {e}")))
@@ -84,7 +84,7 @@ pub fn stable(dir: &Path) -> Result<()> {
     #[cfg(not(windows))]
     {
         drop(exe);
-        Err(Error::known("stable-not-found", "osu!stable can only be started from Fumen on Windows."))
+        Err(Error::known("stable-not-found", "osu!stable can only be started from osu!mate on Windows."))
     }
 }
 

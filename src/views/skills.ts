@@ -260,7 +260,7 @@ export class SkillsView {
       body.innerHTML = `
         <div class="empty-state skills-empty">${icon("radar")}
           <div class="empty-title">${t("Skills come from your osu!mania plays")}</div>
-          <div class="empty-sub">${t("Fumen rates your osu!mania passes the way Etterna does. Once you've passed some 4K to 7K charts that are in your library, you'll see here what you're good at.")}</div>
+          <div class="empty-sub">${t("osu!mate rates your osu!mania passes the way Etterna does. Once you've passed some 4K to 7K charts that are in your library, you'll see here what you're good at.")}</div>
         </div>
         ${missingHtml(h)}
         ${this.goalsHtml(ctx)}`;
@@ -962,7 +962,7 @@ export class SkillsView {
     if (plan === null) return `<section class="practice">${head()}<div class="skeleton practice-loading" style="height:160px"></div></section>`;
     if (!plan.length) return "";
     if (!rows?.size)
-      return `<section class="practice">${head()}<div class="panel practice-none">${t("Fumen is still working out the MSD of your charts. Suggestions show up here once that's done.")}</div></section>`;
+      return `<section class="practice">${head()}<div class="panel practice-none">${t("osu!mate is still working out the MSD of your charts. Suggestions show up here once that's done.")}</div></section>`;
     const groups = this.allSkills ? plan : plan.slice(0, PRACTICE_GROUPS);
     const toggle = plan.length > PRACTICE_GROUPS ? `<button class="btn btn-ghost btn-sm practice-all" type="button">${this.allSkills ? t("Weakest only") : t("All {n} skillsets", { n: plan.length })}</button>` : "";
     return `
@@ -1272,7 +1272,7 @@ function accCell(c: Counted): string {
   return `<span class="num skill-chart-acc" data-tip="${t("{wife} as Etterna counts it", { wife: pct(c.wife) })}">${pct(c.play.acc)}</span>`;
 }
 
-/** The charts left out of the skills: yours, each with a way back in, then the ones Fumen found
+/** The charts left out of the skills: yours, each with a way back in, then the ones osu!mate found
  * vibro on (at the rates played). */
 function leftOutHtml(found: FoundVibro[]): string {
   const list = leftOutList();
@@ -1308,7 +1308,7 @@ function leftOutHtml(found: FoundVibro[]): string {
         .join("")}</div>` : ""}
       ${
         found.length
-          ? `<div class="left-out-group">${t("By Fumen")}</div>
+          ? `<div class="left-out-group">${t("By osu!mate")}</div>
       <div class="panel left-out-list">${foundRows}</div>`
           : ""
       }

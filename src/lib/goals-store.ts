@@ -1,4 +1,4 @@
-/* goals-store.ts — the player's goals: loaded once, saved through Fumen (src-tauri/src/goals.rs),
+/* goals-store.ts — the player's goals: loaded once, saved through osu!mate (src-tauri/src/goals.rs),
  * and checked whenever the plays or the library change. A goal that's been reached is marked with
  * the time and stays done, whatever happens to the numbers after. */
 import { api, asApiError } from "./api";

@@ -1,8 +1,8 @@
-//! Discord Rich Presence (1.4 Live): Fumen's status in Discord, over Discord's local IPC (a named
+//! Discord Rich Presence (1.4 Live): osu!mate's status in Discord, over Discord's local IPC (a named
 //! pipe on Windows, a Unix socket elsewhere), without a crate: a frame is its opcode and length
 //! (u32, little-endian) and then JSON. The window builds the activity (src/lib/discord.ts); this
 //! keeps the connection, sends the newest activity at most once every few seconds (Discord takes
-//! five updates in 20 s) and connects again when Discord comes back. Closing Fumen closes the pipe,
+//! five updates in 20 s) and connects again when Discord comes back. Closing osu!mate closes the pipe,
 //! and Discord drops the status by itself.
 
 use serde_json::{json, Value};
@@ -12,7 +12,7 @@ use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-/// Fumen's application in Discord's developer portal; its name is what Discord shows after
+/// osu!mate's application in Discord's developer portal; its name is what Discord shows after
 /// "Playing". Empty: not set up, and the status stays off.
 pub const CLIENT_ID: &str = "1571535832924295269";
 /// the least time between two updates (five in 20 s, with room)
@@ -25,7 +25,7 @@ const MAX_FRAME: usize = 1 << 20;
 static TX: OnceLock<Mutex<Sender<Option<Value>>>> = OnceLock::new();
 static CONNECTED: AtomicBool = AtomicBool::new(false);
 
-/// Whether Fumen has a Discord application to show itself as.
+/// Whether osu!mate has a Discord application to show itself as.
 pub fn configured() -> bool {
     !CLIENT_ID.is_empty()
 }
@@ -252,7 +252,7 @@ mod real {
     fn updates_keep_going_through() {
         let mut c = Conn::open().expect("Discord open?");
         for (i, s) in ["Test one", "Test two", "Test three"].iter().enumerate() {
-            c.send(&Some(json!({ "type": 0, "details": s, "state": "Fumen check" })), i as u64 + 1).expect("sent and answered");
+            c.send(&Some(json!({ "type": 0, "details": s, "state": "osu!mate check" })), i as u64 + 1).expect("sent and answered");
             std::thread::sleep(Duration::from_millis(1500));
         }
         c.send(&None, 9).expect("cleared");

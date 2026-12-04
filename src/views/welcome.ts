@@ -41,7 +41,7 @@ export class WelcomeView {
     this.el.innerHTML = `
       <div class="welcome">
         <div class="welcome-mark">${icon("lanes-duo")}</div>
-        <h1 class="welcome-title">${t("Welcome to Fumen")}</h1>
+        <h1 class="welcome-title">${t("Welcome to osu!mate")}</h1>
         <p class="welcome-sub">${t("Your osu! library, all in one place: search it, filter it, listen to it.")}</p>
         <div class="panel welcome-panel">
           ${
@@ -73,7 +73,7 @@ export class WelcomeView {
           </div>
           <div class="welcome-error" hidden></div>
         </div>
-        <p class="welcome-foot">${icon("info")}${t("Fumen only reads osu!'s data. It never changes anything in osu!.")}</p>
+        <p class="welcome-foot">${icon("info")}${t("osu!mate only reads osu!'s data. It never changes anything in osu!.")}</p>
       </div>`;
     this.renderProgress();
     this.renderError();

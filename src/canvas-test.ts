@@ -1,11 +1,10 @@
-/* canvas-test.ts — the render test page (canvas-test.html) in Fumen's own window: a canvas the
+/* canvas-test.ts — the render test page (canvas-test.html) in osu!mate's own window: a canvas the
  * size of the window drawn every frame, 2D or WebGL, full or quarter size, with its frame rate;
- * and with sound: the song Fumen had loaded (Settings put its address in sessionStorage), as a
+ * and with sound: the song osu!mate had loaded (Settings put its address in sessionStorage), as a
  * plain audio element or through Web Audio with analysers read every frame, as the visualizer
  * does (lib/eq). The website's copy (site/public/canvas-test.js, `npm run canvas-test`) is this
  * file without types; it plays canvas-test.wav and has no way back. "Run all and copy report" goes
- * through the tests by itself and writes what it measured, with the system, for sending in
- * (fumen.dertesti.dev/linux). */
+ * through the tests by itself and writes what it measured, with the system, for reporting issues. */
 export {}; // a module: its names aren't the window's (window.frames)
 
 const inApp = "__TAURI_INTERNALS__" in window;
@@ -180,12 +179,12 @@ function gpuName(): string | null {
   }
 }
 
-/** "Label: value" lines about this computer: in Fumen what Linux says (system_info), on the website the browser */
+/** "Label: value" lines about this computer: in osu!mate what Linux says (system_info), on the website the browser */
 async function systemLines(): Promise<string[]> {
   const lines: string[] = [];
   const tauri = (window as unknown as { __TAURI_INTERNALS__?: { invoke: (cmd: string) => Promise<unknown> } }).__TAURI_INTERNALS__;
   if (tauri) {
-    lines.push(`Fumen: ${await tauri.invoke("plugin:app|version").catch(() => "?")}`);
+    lines.push(`osu!mate: ${await tauri.invoke("plugin:app|version").catch(() => "?")}`);
     const info = (await tauri.invoke("system_info").catch(() => [])) as [string, string][];
     for (const [k, v] of info) lines.push(`${k}: ${v}`);
   } else lines.push(`Browser: ${navigator.userAgent}`);
@@ -242,7 +241,7 @@ async function runAll(): Promise<void> {
   mode = "2d";
   size = 1;
   make();
-  const text = ["Fumen render test report", ...(await systemLines()), ...(songUrl ? [] : ["(no song loaded, so no sound tests)"]), "", ...rows].join("\n");
+  const text = ["osu!mate render test report", ...(await systemLines()), ...(songUrl ? [] : ["(no song loaded, so no sound tests)"]), "", ...rows].join("\n");
   reportText.value = text;
   reportBox.hidden = false;
   reportBox.querySelector<HTMLElement>("[data-said]")!.textContent = (await copy(text)) ? "Report copied. Paste it where you send it." : "Copy the report below and paste it where you send it.";
@@ -267,7 +266,7 @@ document.querySelector(".bar")!.addEventListener("click", (e) => {
   if (b.dataset.size) size = +b.dataset.size;
   if (b.dataset.layers) setLayers(+b.dataset.layers);
   if (b.dataset.sound && !setSound(b.dataset.sound as typeof sound)) {
-    fps.textContent = "No song: play one in Fumen first, then open the test again";
+    fps.textContent = "No song: play one in osu!mate first, then open the test again";
     return;
   }
   make();

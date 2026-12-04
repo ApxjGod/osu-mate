@@ -1,4 +1,4 @@
-//! The player's goals. Fumen keeps them as the UI hands them over (JSON with an `id`, a `created`
+//! The player's goals. osu!mate keeps them as the UI hands them over (JSON with an `id`, a `created`
 //! time and whatever the kind of goal needs); what they mean and how far along they are is worked
 //! out in the UI, from the play history (src/lib/goals.ts). A rescan or logout never touches them.
 use rusqlite::{params, Connection};

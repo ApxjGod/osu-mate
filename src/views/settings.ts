@@ -9,16 +9,14 @@ import { follow } from "../lib/tosu-follow";
 import { heart, type HeartDevice } from "../lib/heart";
 import { lang, LANGS, switchLang, t, tn } from "../lib/i18n";
 import { esc, fixed, MODE_LABEL, num, relativeTime } from "../lib/format";
-import { cloudEvents, syncCloud } from "../lib/cloud-scores";
-import { collectionEvents, fumenCollections, loadCollections, putIntoLazer, saveCollectionDb } from "../lib/collections";
+import { collectionEvents, fumenCollections, putIntoLazer, saveCollectionDb } from "../lib/collections";
 import { syncHistory } from "../lib/history";
 import { needOnline } from "../lib/consent";
 import { canUpdate, checkForUpdate, downloadText, installUpdate, updateEvents, updateState } from "../lib/updater";
 import { describeScan, isScanning, runScan } from "../lib/scan";
 import { DEFAULT_ACCENT, events, flushPrefs, refreshStatus, setPrefs, store } from "../lib/store";
-import type { CloudSync, OsuAccount, UiPrefs } from "../lib/types";
+import type { OsuAccount, UiPrefs } from "../lib/types";
 import { attachSegIndicator, openMenu, toast, uiConfirm, uiPrompt } from "../ui/controls";
-import { importSets, openImport } from "./import";
 import { icon, type IconName } from "../ui/icons";
 import type { SettingsSection } from "../lib/router";
 import { ACCENT_PRESETS, applyAppearance } from "../ui/theme";
@@ -49,7 +47,7 @@ const SECTIONS: { id: SettingsSection; icon: IconName; label: () => string }[] =
   { id: "about", icon: "info", label: () => t("About") },
 ];
 
-/** the category open last (Settings opens there again while Fumen runs) */
+/** the category open last (Settings opens there again while osu!mate runs) */
 let lastSection: SettingsSection = "osu";
 
 /** lower case without accents, for the search ("uber" finds "Über") */
@@ -83,17 +81,6 @@ export async function loginWithOsu(): Promise<void> {
     waiting = false;
     shown?.renderAccount();
   }
-}
-
-/** What a sync of the cloud's scores did, as a toast. */
-function cloudToast(r: CloudSync): void {
-  const words = [
-    r.added ? tn(r.added, "{n} play saved", "{n} plays saved") : "",
-    r.replaysAdded ? tn(r.replaysAdded, "{n} replay saved", "{n} replays saved") : "",
-    r.restored ? tn(r.restored, "{n} play from the cloud in History", "{n} plays from the cloud in History") : "",
-  ].filter(Boolean);
-  toast(words.length ? words.join(", ") : t("The cloud is up to date."), { kind: "success", timeout: 4000 });
-  if (r.full) toast(t("Your space in the cloud is full (1 GB). What's there stays, new plays don't fit any more."), { kind: "danger", timeout: 8000 });
 }
 
 /** a signal's strength in words, from dBm */
@@ -142,7 +129,6 @@ export class SettingsView {
       overlayEvents.on("change", () => this.renderObs()),
       heart.bus.on("status", () => this.renderHeart()),
       heart.bus.on("reading", () => this.renderPulse()),
-      cloudEvents.on("state", () => this.renderCloudScores()),
     );
     // tosu and Discord come and go on their own
     const tosuTimer = window.setInterval(() => {
@@ -192,7 +178,6 @@ export class SettingsView {
         <section class="settings-section" data-section="osu" role="tabpanel">
           ${head("osu")}
           <div class="setting-row" data-row="account"></div>
-          <div class="setting-row" data-row="cloud-scores"></div>
         </section>
 
         <section class="settings-section" data-section="library" role="tabpanel">
@@ -213,12 +198,6 @@ export class SettingsView {
         <section class="settings-section" data-section="collections" role="tabpanel">
           ${head("collections")}
           <div class="setting-row" data-row="collections"></div>
-          <div class="setting-row" data-row="cloud">
-            <div class="setting-text">
-              <div class="setting-title">${t("Cloud collections")}</div>
-              <div class="setting-desc">${t("Unavailable in osu!mate because it does not use Fumen's servers. Local collections still work.")}</div>
-            </div>
-          </div>
         </section>
 
         <section class="settings-section" data-section="appearance" role="tabpanel">
@@ -226,7 +205,7 @@ export class SettingsView {
           <div class="setting-row">
             <div class="setting-text">
               <div class="setting-title">${t("Language")}</div>
-              <div class="setting-desc">${t("Fumen's window starts again in it.")}</div>
+              <div class="setting-desc">${t("osu!mate's window starts again in it.")}</div>
             </div>
             <div class="seg-pill" data-seg="lang">
               ${LANGS.map((l) => `<button type="button" data-v="${l.id}" class="${lang === l.id ? "active" : ""}" lang="${l.id}">${l.label}</button>`).join("")}
@@ -297,7 +276,7 @@ export class SettingsView {
           <div class="setting-row">
             <div class="setting-text">
               <div class="setting-title">${t("Show the score after a play")}</div>
-              <div class="setting-desc">${t("When you pass a map in osu!lazer, Fumen opens its score: where the accuracy went, the timing, the replay. Only while Fumen isn't the window in front; otherwise it offers it.")}</div>
+              <div class="setting-desc">${t("When you pass a map in osu!lazer, osu!mate opens its score: where the accuracy went, the timing, the replay. Only while osu!mate isn't the window in front; otherwise it offers it.")}</div>
             </div>
             <input type="checkbox" role="switch" data-pref="scoreAuto" aria-label="${t("Show the score after a play")}" ${p.scoreAuto ? "checked" : ""} />
           </div>
@@ -311,7 +290,7 @@ export class SettingsView {
           <div class="setting-row">
             <div class="setting-text">
               <div class="setting-title">${t("Follow osu!")}</div>
-              <div class="setting-desc">${t("With tosu (tosu.app) running next to osu!, Fumen plays along with what osu! plays, without sound. The visualizer opens when you start a map, and a pass in osu!lazer opens its score.")}</div>
+              <div class="setting-desc">${t("With tosu (tosu.app) running next to osu!, osu!mate plays along with what osu! plays, without sound. The visualizer opens when you start a map, and a pass in osu!lazer opens its score.")}</div>
             </div>
             <input type="checkbox" role="switch" data-pref="followOsu" aria-label="${t("Follow osu!")}" ${p.followOsu ? "checked" : ""} />
           </div>
@@ -319,14 +298,14 @@ export class SettingsView {
           <div class="setting-row" data-row="tosu-select" hidden>
             <div class="setting-text">
               <div class="setting-title">${t("Song select on this screen")}</div>
-              <div class="setting-desc">${t("While you pick a map in osu!, Fumen shows it here: its patterns, dan, your best, and stars and pp at the mods you picked. Only while you're in the library, on home or on a map's page, so it doesn't pull you out of anything else.")}</div>
+              <div class="setting-desc">${t("While you pick a map in osu!, osu!mate shows it here: its patterns, dan, your best, and stars and pp at the mods you picked. Only while you're in the library, on home or on a map's page, so it doesn't pull you out of anything else.")}</div>
             </div>
             <input type="checkbox" role="switch" data-pref="followSelect" aria-label="${t("Song select on this screen")}" ${p.followSelect ? "checked" : ""} />
           </div>
           <div class="setting-row" data-row="tosu-auto" hidden>
             <div class="setting-text">
               <div class="setting-title">${t("Start tosu with osu!")}</div>
-              <div class="setting-desc">${t("When osu! runs and tosu doesn't, Fumen starts it in the background.")}</div>
+              <div class="setting-desc">${t("When osu! runs and tosu doesn't, osu!mate starts it in the background.")}</div>
             </div>
             <input type="checkbox" role="switch" data-pref="tosuAutostart" aria-label="${t("Start tosu with osu!")}" ${p.tosuAutostart ? "checked" : ""} />
           </div>
@@ -334,7 +313,7 @@ export class SettingsView {
           <div class="setting-row">
             <div class="setting-text">
               <div class="setting-title">${t("Discord status")}</div>
-              <div class="setting-desc">${t("Shows your friends the map you play in osu!, with its cover, your accuracy, combo and pp as you go, the chart's patterns and dan, and buttons to the map and to Fumen. Without osu!, the song Fumen plays. Turn osu!'s own Discord status off so there aren't two.")}<span class="s-discord-state"></span></div>
+              <div class="setting-desc">${t("Shows your friends the map you play in osu!, with its cover, your accuracy, combo and pp as you go, the chart's patterns and dan, and buttons to the map and to osu!mate. Without osu!, the song osu!mate plays. Turn osu!'s own Discord status off so there aren't two.")}<span class="s-discord-state"></span></div>
             </div>
             <input type="checkbox" role="switch" data-pref="discord" aria-label="${t("Discord status")}" ${p.discord ? "checked" : ""} />
           </div>
@@ -353,14 +332,14 @@ export class SettingsView {
           <div class="setting-row">
             <div class="setting-text">
               <div class="setting-title">${t("Sources for OBS")}</div>
-              <div class="setting-desc">${t("Pages for OBS's browser sources, from this PC only and while Fumen runs. In OBS: Sources, +, Browser, the address below, 1920 × 1080.")}</div>
+              <div class="setting-desc">${t("Pages for OBS's browser sources, from this PC only and while osu!mate runs. In OBS: Sources, +, Browser, the address below, 1920 × 1080.")}</div>
             </div>
             <input type="checkbox" role="switch" data-obs="serve" aria-label="${t("Sources for OBS")}" ${overlayPort() ? "checked" : ""} />
           </div>
           <div class="setting-row">
             <div class="setting-text">
               <div class="setting-title">${t("Keys for the live overlay")}</div>
-              <div class="setting-desc">${t("The live overlay's key part shows the keys you play with. For that Fumen reads the keyboard, but only the keys osu!lazer has you play with and only while osu! is the window in front. Nothing of it is kept.")}</div>
+              <div class="setting-desc">${t("The live overlay's key part shows the keys you play with. For that osu!mate reads the keyboard, but only the keys osu!lazer has you play with and only while osu! is the window in front. Nothing of it is kept.")}</div>
             </div>
             <input type="checkbox" role="switch" data-obs="keys" aria-label="${t("Keys for the live overlay")}" ${store.prefs.obs?.keys === true ? "checked" : ""} />
           </div>
@@ -374,7 +353,7 @@ export class SettingsView {
           <div class="setting-row">
             <div class="setting-text">
               <div class="setting-title about-version">osu!mate ${esc(this.version)}</div>
-              <div class="setting-desc">${t("Fumen reads osu!lazer's database from a private copy. Beatmaps and collections you put into lazer go in through lazer's own code: while lazer is closed only on versions tested with Fumen and with a backup of its database first, while it's open beatmaps are handed to lazer, which adds them itself.")}</div>
+              <div class="setting-desc">${t("osu!mate reads osu!lazer's database from a private copy. Beatmaps and collections you put into lazer go in through lazer's own code: while lazer is closed only on versions tested with osu!mate and with a backup of its database first, while it's open beatmaps are handed to lazer, which adds them itself.")}</div>
             </div>
           </div>
           <div class="setting-row">
@@ -390,14 +369,14 @@ export class SettingsView {
               ? `<div class="setting-row">
             <div class="setting-text">
               <div class="setting-title">${t("Inspector")}</div>
-              <div class="setting-desc">${t("WebKit's developer tools. Its Timelines show what makes Fumen slow on this PC.")}</div>
+              <div class="setting-desc">${t("WebKit's developer tools. Its Timelines show what makes osu!mate slow on this PC.")}</div>
             </div>
             <button class="btn s-inspector" type="button">${t("Open")}</button>
           </div>
           <div class="setting-row">
             <div class="setting-text">
               <div class="setting-title">${t("Render test")}</div>
-              <div class="setting-desc">${t("A plain moving canvas in Fumen's window with its frames per second, the same as the test page on fumen.dertesti.dev, with or without the song that's loaded. Back to Fumen with the button at the top.")}</div>
+              <div class="setting-desc">${t("A plain moving canvas in osu!mate's window with its frames per second, with or without the song that's loaded. Back to osu!mate with the button at the top.")}</div>
             </div>
             <button class="btn s-render-test" type="button">${t("Open")}</button>
           </div>`
@@ -406,7 +385,7 @@ export class SettingsView {
           <div class="setting-row">
             <div class="setting-text">
               <div class="setting-title">${t("Online features and downloads")}</div>
-              <div class="setting-desc">${t("Map search uses community mirrors. osu! login connects directly to osu!. osu!mate does not contact Fumen servers. Turning online features off logs out of osu! on this PC.")}</div>
+              <div class="setting-desc">${t("Beatmap and skin browsing use public sources. osu!mate's login service handles OAuth only; profile and score requests go directly to osu!. Turning online features off logs out of osu! on this PC.")}</div>
             </div>
             <input type="checkbox" role="switch" data-setting="online" aria-label="${t("Online features and downloads")}" ${store.settings?.online ? "checked" : ""} />
           </div>
@@ -420,7 +399,7 @@ export class SettingsView {
           <div class="setting-row">
             <div class="setting-text">
               <div class="setting-title">${t("Privacy")}</div>
-              <div class="setting-desc">${t("osu!mate does not send data to Fumen servers. osu! account data goes directly to osu! when you log in or sync scores.")}</div>
+              <div class="setting-desc">${t("Your library and scores stay on this PC. Profile and score data is requested from osu! when you sign in.")}</div>
             </div>
             <button class="btn s-privacy" type="button">${t("Open")}</button>
           </div>
@@ -551,7 +530,7 @@ export class SettingsView {
         ${actions ? `<div class="setting-actions">${actions}</div>` : ""}
       </div>`;
     el.innerHTML = [
-      source(t("Visualizer"), t("The visualizer as in Fumen, answering the play, while a map runs. With ?bg=none at the end of the address the game shows through it, with ?idle=1 it stays on in song select and for Fumen's player."), "stage"),
+      source(t("Visualizer"), t("The visualizer as in osu!mate, answering the play, while a map runs. With ?bg=none at the end of the address the game shows through it, with ?idle=1 it stays on in song select and for osu!mate's player."), "stage"),
       source(
         t("Live overlay"),
         t("Over the game: progress, combo, accuracy, pp, health, and what your tries before mean. Each part goes where your skin leaves room."),
@@ -588,11 +567,11 @@ export class SettingsView {
     const name = esc(s.name ?? picked?.name ?? "");
     let desc: string;
     if (!picked)
-      desc = t("A Bluetooth chest strap or watch that shares your pulse, like Moofit's, Polar's or Garmin's. Fumen keeps your pulse with every try at a map and shows it after the play and in History. The live overlay can show it too.");
+      desc = t("A Bluetooth chest strap or watch that shares your pulse, like Moofit's, Polar's or Garmin's. osu!mate keeps your pulse with every try at a map and shows it after the play and in History. The live overlay can show it too.");
     else if (s.state === "on")
       desc = `<span class="s-tosu-on">${t("Connected")}</span> · ${name} · <span class="s-heart-now">${this.pulseText()}</span>${s.battery !== null ? ` · ${t("Battery {n} %", { n: s.battery })}` : ""}`;
     else if (s.state === "lost")
-      desc = `${t("{name} isn't there right now. Fumen keeps trying.", { name })}${s.message ? `<br><span class="setting-path">${esc(s.message)}</span>` : ""}`;
+      desc = `${t("{name} isn't there right now. osu!mate keeps trying.", { name })}${s.message ? `<br><span class="setting-path">${esc(s.message)}</span>` : ""}`;
     else desc = t("Connecting to {name}…", { name });
     const found = this.heartFound;
     let list = "";
@@ -675,10 +654,10 @@ export class SettingsView {
     const running = st.running || follow.connected;
     const where = st.path ? `<br><span class="setting-path">${esc(st.path)}</span>` : "";
     const desc = running
-      ? `<span class="s-tosu-on">${t("Running")}</span>${follow.connected ? ` · ${t("Fumen hears it")}` : ""}${where}`
+      ? `<span class="s-tosu-on">${t("Running")}</span>${follow.connected ? ` · ${t("osu!mate hears it")}` : ""}${where}`
       : st.path
         ? `${t("Not running. It starts with osu! when that's on below, or start it now.")}${where}`
-        : t("Not found. tosu is a free app that reads osu! while it runs, made for stream overlays. Get it from tosu.app, unzip it anywhere and pick tosu.exe here; Fumen remembers it.");
+        : t("Not found. tosu is a free app that reads osu! while it runs, made for stream overlays. Get it from tosu.app, unzip it anywhere and pick tosu.exe here; osu!mate remembers it.");
     const html = `
       <div class="setting-text">
         <div class="setting-title">tosu</div>
@@ -704,7 +683,7 @@ export class SettingsView {
     let control = `<button class="btn s-update-check" type="button">${t("Check for updates")}</button>`;
     if (!canUpdate) {
       desc = isLinux
-        ? t("On Linux, Fumen doesn't update itself yet: install it again the way you did (the AppImage, the .deb or the Arch command from fumen.dertesti.dev).")
+        ? t("On Linux, osu!mate doesn't update itself yet: download the latest release from GitHub and install it again the way you did (the AppImage, the .deb or the Arch command).")
         : t("osu!mate checks its GitHub releases for updates.");
       control = "";
     } else if (s.phase === "checking") control = `<button class="btn" type="button" disabled>${t("Checking…")}</button>`;
@@ -817,103 +796,6 @@ export class SettingsView {
         </div>
         <button class="btn btn-primary btn-sm s-login" type="button"${accountKnown ? "" : " disabled"}>${t("Log in with osu!")}</button>`;
     }
-    this.renderCloudScores();
-  }
-
-  /** Scores in the cloud: the switch, what's there, and the ways to get maps back or delete it all. */
-  renderCloudScores(): void {
-    const row = this.el.querySelector<HTMLElement>('[data-row="cloud-scores"]');
-    if (!row) return;
-    row.innerHTML = `
-      <div class="setting-text">
-        <div class="setting-title">${t("Cloud sync")}</div>
-        <div class="setting-desc">${t("Cloud score and collection sync are disabled because osu!mate does not use Fumen's servers. Your local scores and collections continue to work.")}</div>
-      </div>
-      `;
-  }
-
-  private async setCloudScores(input: HTMLInputElement): Promise<void> {
-    const on = input.checked;
-    input.disabled = true;
-    try {
-      store.settings = await api.updateSettings({ cloudScores: on });
-      this.renderCloudScores();
-      if (on) cloudToast(await syncCloud(true));
-    } catch (e) {
-      toast(t("Couldn't save them: {error}", { error: asApiError(e).message }), { kind: "danger", timeout: 6000 });
-    } finally {
-      this.renderCloudScores();
-    }
-  }
-
-  private async cloudMaps(b: HTMLButtonElement): Promise<void> {
-    b.disabled = true;
-    try {
-      const ids = await api.cloudMissingSets();
-      if (!ids.length) return void toast(t("Every set in your map list is in the library."), { kind: "success", timeout: 3000 });
-      const ok = await uiConfirm(
-        tn(
-          ids.length,
-          "Your map list in the cloud has {n} set this library doesn't have. Fumen downloads it from the mirrors and puts it into osu!lazer, in the background.",
-          "Your map list in the cloud has {n} sets this library doesn't have. Fumen downloads them from the mirrors and puts them into osu!lazer, in the background. With many sets that takes a while.",
-        ),
-        { title: t("Download your maps again?"), confirmLabel: t("Download them") },
-      );
-      if (ok && importSets(ids.map((id) => ({ id, title: t("Set {id}", { id }) }))) !== "none") openImport();
-    } catch (e) {
-      toast(t("Couldn't get the map list: {error}", { error: asApiError(e).message }), { kind: "danger", timeout: 6000 });
-    } finally {
-      b.disabled = false;
-    }
-  }
-
-  private async cloudDelete(b: HTMLButtonElement): Promise<void> {
-    const ok = await uiConfirm(
-      t("Your plays, replays, map list and collections go from Fumen's server. Your plays in osu!lazer and osu!stable stay as they are, and so does everything on osu!. This can't be undone."),
-      { title: t("Delete everything in the cloud?"), confirmLabel: t("Delete it"), danger: true },
-    );
-    if (!ok) return;
-    b.disabled = true;
-    try {
-      await api.cloudDeleteAll();
-      // it would only fill up again
-      if (store.settings?.cloudScores) store.settings = await api.updateSettings({ cloudScores: false });
-      toast(t("Everything in the cloud is deleted."), { kind: "success", timeout: 3000 });
-    } catch (e) {
-      toast(t("Couldn't delete it: {error}", { error: asApiError(e).message }), { kind: "danger", timeout: 6000 });
-    } finally {
-      this.renderCloudScores();
-    }
-  }
-
-  private async cloudPush(b: HTMLButtonElement): Promise<void> {
-    b.disabled = true;
-    try {
-      const r = await api.cloudPushCollections();
-      toast(tn(r.collections, "{n} collection saved to the cloud", "{n} collections saved to the cloud"), { kind: "success", timeout: 3000 });
-    } catch (e) {
-      toast(t("Couldn't save them: {error}", { error: asApiError(e).message }), { kind: "danger", timeout: 6000 });
-    } finally {
-      b.disabled = false;
-    }
-  }
-
-  private async cloudPull(b: HTMLButtonElement): Promise<void> {
-    b.disabled = true;
-    try {
-      const r = await api.cloudPullCollections();
-      await loadCollections();
-      const words = [t("{n} from the cloud", { n: num(r.collections) }), r.created ? t("{n} new here", { n: num(r.created) }) : "", r.added ? tn(r.added, "{n} difficulty added", "{n} difficulties added") : ""].filter(Boolean);
-      toast(words.join(", "), { kind: "success", timeout: 4000 });
-      if (r.missing.length) {
-        const ok = await uiConfirm(tn(r.missing.length, "The collections want {n} set this library doesn't have. Fumen downloads it from the mirrors and puts it into osu!lazer.", "The collections want {n} sets this library doesn't have. Fumen downloads them from the mirrors and puts them into osu!lazer."), { title: t("Download the missing sets?"), confirmLabel: t("Download them") });
-        if (ok && importSets(r.missing.map((m) => ({ id: m.id, title: t("Set {id}", { id: m.id }) }))) !== "none") openImport();
-      }
-    } catch (e) {
-      toast(t("Couldn't get them: {error}", { error: asApiError(e).message }), { kind: "danger", timeout: 6000 });
-    } finally {
-      b.disabled = false;
-    }
   }
 
   private renderCollections(): void {
@@ -923,7 +805,7 @@ export class SettingsView {
     row.innerHTML = `
       <div class="setting-text">
         <div class="setting-title">${t("Your collections in osu!")}</div>
-        <div class="setting-desc">${n ? tn(n, "Fumen's collection into osu!lazer's (it updates the lazer collection it went into before, or the one with its name), or as a collection.db for osu!stable and Collection Manager. Single ones: right-click them in the sidebar.", "All {n} of Fumen's collections into osu!lazer's (each one updates the lazer collection it went into before, or the one with its name), or as a collection.db for osu!stable and Collection Manager. Single ones: right-click them in the sidebar.") : t("Make a collection in the sidebar first.")}</div>
+        <div class="setting-desc">${n ? tn(n, "osu!mate's collection into osu!lazer's (it updates the lazer collection it went into before, or the one with its name), or as a collection.db for osu!stable and Collection Manager. Single ones: right-click them in the sidebar.", "All {n} of osu!mate's collections into osu!lazer's (each one updates the lazer collection it went into before, or the one with its name), or as a collection.db for osu!stable and Collection Manager. Single ones: right-click them in the sidebar.") : t("Make a collection in the sidebar first.")}</div>
       </div>
       <div class="setting-actions">
         <button class="btn btn-sm s-cols-db" type="button"${n ? "" : " disabled"}>${icon("download")}${t("Save collection.db…")}</button>
@@ -1010,7 +892,7 @@ export class SettingsView {
       </div>`;
   }
 
-  /** stable's hidden menu: imports into osu!stable, the one place Fumen writes into stable's files */
+  /** stable's hidden menu: imports into osu!stable, the one place osu!mate writes into stable's files */
   private stableMenu(anchor: HTMLElement): void {
     const on = !!store.settings?.stableImport;
     openMenu(anchor, [
@@ -1023,7 +905,7 @@ export class SettingsView {
   /** two warnings, then on */
   private async turnOnStableImport(): Promise<void> {
     const first = await uiConfirm(
-      t("Fumen never writes into osu!stable's files, with this one exception: Add beatmaps and Browse can then put downloaded sets into stable's Songs folder, and stable imports them with its own code the next time it starts. Fumen can't check or undo that import, and it doesn't make backups of stable."),
+      t("osu!mate never writes into osu!stable's files, with this one exception: Add beatmaps and Browse can then put downloaded sets into stable's Songs folder, and stable imports them with its own code the next time it starts. osu!mate can't check or undo that import, and it doesn't make backups of stable."),
       { title: t("Import into osu!stable?"), confirmLabel: t("I understand"), danger: true },
     );
     if (!first) return;
@@ -1111,17 +993,6 @@ export class SettingsView {
       void heart.forget().catch(() => {});
       return this.renderHeart();
     }
-    if (target.closest(".s-cloud-sync")) {
-      const b = target.closest<HTMLButtonElement>(".s-cloud-sync")!;
-      b.disabled = true;
-      return void syncCloud()
-        .then(cloudToast, (e) => toast(t("Couldn't save them: {error}", { error: asApiError(e).message }), { kind: "danger", timeout: 6000 }))
-        .finally(() => this.renderCloudScores());
-    }
-    if (target.closest(".s-cloud-maps")) return void this.cloudMaps(target.closest<HTMLButtonElement>(".s-cloud-maps")!);
-    if (target.closest(".s-cloud-delete")) return void this.cloudDelete(target.closest<HTMLButtonElement>(".s-cloud-delete")!);
-    if (target.closest(".s-cloud-push")) return void this.cloudPush(target.closest<HTMLButtonElement>(".s-cloud-push")!);
-    if (target.closest(".s-cloud-pull")) return void this.cloudPull(target.closest<HTMLButtonElement>(".s-cloud-pull")!);
     if (target.closest(".s-cols-lazer")) return void putIntoLazer(fumenCollections());
     if (target.closest(".s-cols-db")) return void saveCollectionDb(fumenCollections());
     const sw = target.closest<HTMLElement>(".swatch");
@@ -1141,7 +1012,8 @@ export class SettingsView {
     if (target.closest(".s-inspector")) return void api.openInspector().catch((e) => toast(asApiError(e).message, { kind: "danger" }));
     if (target.closest(".s-update-install")) return installUpdate();
     if (target.closest(".s-login")) return loginWithOsu();
-    if (target.closest(".s-terms, .s-privacy")) return void openUrl("https://github.com/ApxjGod/osu-mate").catch((err) => toast(asApiError(err).message, { kind: "danger" }));
+    if (target.closest(".s-terms")) return void openUrl("https://github.com/ApxjGod/osu-mate/blob/main/TERMS.md").catch((err) => toast(asApiError(err).message, { kind: "danger" }));
+    if (target.closest(".s-privacy")) return void openUrl("https://github.com/ApxjGod/osu-mate/blob/main/PRIVACY.md").catch((err) => toast(asApiError(err).message, { kind: "danger" }));
     if (target.closest(".s-login-cancel")) return api.osuLoginCancel();
     if (target.closest(".s-logout")) {
       await api.osuLogout().catch((err) => toast(asApiError(err).message, { kind: "danger" }));
@@ -1240,8 +1112,6 @@ export class SettingsView {
 
     } else if (input.dataset.setting === "online") {
       void this.setOnline(input);
-    } else if (input.dataset.setting === "cloudScores") {
-      void this.setCloudScores(input);
     } else if (input.dataset.setting === "autoRescan") {
       api.updateSettings({ autoRescan: input.checked }).then((s) => (store.settings = s));
     } else if (input.dataset.setting === "useStable") {

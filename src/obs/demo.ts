@@ -1,4 +1,4 @@
-/* demo.ts — a made-up try for arranging the live overlay in Fumen (views/hud-editor.ts): what tosu
+/* demo.ts — a made-up try for arranging the live overlay in osu!mate (views/hud-editor.ts): what tosu
  * would say through a pass with a combo break and a stretch of low health, or through a fail, so
  * every part has something to show and every moment can be seen where it lands. */
 import { STATE, type TosuNow } from "../lib/tosu";

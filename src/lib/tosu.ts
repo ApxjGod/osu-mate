@@ -1,5 +1,5 @@
 /* tosu.ts — what osu! is playing, as tosu tells it (github.com/tosuapp/tosu, a separate app that
- * reads stable and lazer and serves it on ws://127.0.0.1:24050/websocket/v2). Fumen reads nothing
+ * reads stable and lazer and serves it on ws://127.0.0.1:24050/websocket/v2). osu!mate reads nothing
  * of the game itself. This file is the reading and the clock; lib/tosu-follow plays along. */
 
 /** tosu's game states (its GameState enum, by position) */
@@ -229,7 +229,7 @@ export const backToStart = (live: number, before: number): boolean => live < 0 |
 
 /**
  * Starting a map: the menu's music runs on into the loading screen for a second or two, so osu!'s
- * time still says the middle of the song. Fumen waits at the beginning until osu! jumps back to it
+ * time still says the middle of the song. osu!mate waits at the beginning until osu! jumps back to it
  * ("menu" → "start") and its time moves from there (done).
  */
 export class StartHold {

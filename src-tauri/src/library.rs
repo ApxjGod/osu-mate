@@ -140,7 +140,7 @@ struct MapOut {
     /// pattern tags from the chart analysis, space-separated
     #[serde(skip_serializing_if = "String::is_empty")]
     patterns: String,
-    /// osu!mania star rating with Half Time / Double Time (Fumen's own calculation)
+    /// osu!mania star rating with Half Time / Double Time (osu!mate's own calculation)
     #[serde(skip_serializing_if = "Option::is_none")]
     sr_ht: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]

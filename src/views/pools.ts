@@ -10,7 +10,7 @@
  * slot onto another swaps them. One that isn't in the library shows what its chart says, with its
  * set to download.
  *
- * Out of Fumen: the RPRO bot's lines, a sheet (copied), CSV and JSON files (lib/pool-export.ts),
+ * Out of osu!mate: the RPRO bot's lines, a sheet (copied), CSV and JSON files (lib/pool-export.ts),
  * and a showcase picture (pool-showcase.ts), copied or saved. */
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, asApiError, osuCoverUrl, osuMapUrl, thumbUrl } from "../lib/api";
@@ -542,7 +542,7 @@ export class PoolsView {
   private async saveText(p: Pool, kind: "csv" | "json"): Promise<void> {
     try {
       const rows = await this.rows(p);
-      const text = kind === "csv" ? toCsv(rows) : toJson(p, rows, `Fumen ${await getVersion().catch(() => "")}`.trim());
+      const text = kind === "csv" ? toCsv(rows) : toJson(p, rows, `osu!mate ${await getVersion().catch(() => "")}`.trim());
       const saved = await api.saveFile(kind, fileName(p.name, kind), new TextEncoder().encode(text), t("Export pool"), kind === "csv" ? t("CSV table") : "JSON");
       if (saved) toast(t("Saved as {file}", { file: saved }), { kind: "success", timeout: 2600 });
     } catch (e) {

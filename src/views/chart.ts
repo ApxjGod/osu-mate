@@ -2,7 +2,7 @@
  * time, key numbers, and what the patterns ask of you; the difficulties in the library most like it.
  * The playfield itself opens in fullscreen ("Open playfield").
  *
- * For osu!mania the dan rating and the pattern report come from Fumen's port of ManiaMapAnalyser
+ * For osu!mania the dan rating and the pattern report come from osu!mate's port of ManiaMapAnalyser
  * by Leo_Black (MIT; src-tauri/src/mma): Azusa's dan for 4K rice, Sunny's star rating on the dan
  * tables otherwise, and its pattern clusters merged per core pattern.
  *
@@ -11,7 +11,7 @@
  *
  * The rate (HT, DT or anything from 0.5× to 2×) is the player's: the song plays at it, and the
  * numbers, times and star rating here are shown at it. osu!mania star ratings for every rate
- * come with the chart from Fumen's own calculator; 1× shows lazer's value.
+ * come with the chart from osu!mate's own calculator; 1× shows lazer's value.
  */
 import { asApiError } from "../lib/api";
 import { danAt, loadChart, MSD_SKILLS, msdAt, topSkill } from "../lib/charts";
@@ -287,7 +287,7 @@ export class ChartPanel {
     const map = store.snap!.maps[this.mapIdx];
     syncRateControl(this.el);
     const sr = starsAtRate(map.sr, d.stars);
-    const tip = r === 1 ? t("Star rating") : t("Star rating at {rate}×, calculated by Fumen", { rate: fixed(r, 2) });
+    const tip = r === 1 ? t("Star rating") : t("Star rating at {rate}×, calculated by osu!mate", { rate: fixed(r, 2) });
     this.el.querySelector(".rate-info")!.innerHTML = [
       sr !== undefined ? `<span data-tip="${tip}">${srChip(sr, "lg", icon("star-fill"))}</span>` : "",
       `<span data-tip="${t("Length")}">${duration(map.length / r)}</span>`,

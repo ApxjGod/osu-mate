@@ -1,7 +1,7 @@
 /* stage.ts — the visualizer as an OBS source (/obs/stage): the window's visualizer (views/vis)
  * with a host of its own. The song is osu!'s (tosu's time, the play answered as in the window).
  * It shows while a map runs and on its results; with `idle=1` also in song select, and while osu!
- * plays nothing and Fumen does (music in a BRB scene), with Fumen's song. The levels come from the
+ * plays nothing and osu!mate does (music in a BRB scene), with osu!mate's song. The levels come from the
  * song decoded here (./spectrum), the beats from what the window sent with the map.
  *
  * Address options: `style` (one of the visualizer's styles), `bg=none` (see-through over gameplay:
@@ -21,7 +21,7 @@ import { Spectrum } from "./spectrum";
 
 interface Track {
   key: string;
-  kind: "osu" | "fumen";
+  kind: "osu" | "osumate";
   bg: string | null;
   audio: string | null;
   title: string;
@@ -46,7 +46,7 @@ function addressPrefs(): VisPrefs {
   return o;
 }
 
-/** What plays now: osu!'s song while it has one going (or nothing else plays), else Fumen's
+/** What plays now: osu!'s song while it has one going (or nothing else plays), else osu!mate's
  * (`fumen` false: osu!'s only). */
 function current(fumen: boolean): Track | null {
   const now = live.now;
@@ -69,7 +69,7 @@ function current(fumen: boolean): Track | null {
   if (p)
     return {
       key: `fumen ${p.audio ?? ""} ${p.bg ?? ""} ${p.title} ${p.version} ${p.beats.length}`,
-      kind: "fumen",
+      kind: "osumate",
       bg: p.bg,
       audio: p.audio,
       title: p.title,
@@ -142,7 +142,7 @@ export function mountVisualizer(
         at.playing = !!s?.playing;
         at.pos = s?.pos ?? at.pos;
         at.rate = live.now?.rate ?? 1;
-      } else if (track?.kind === "fumen" && parts.player) {
+      } else if (track?.kind === "osumate" && parts.player) {
         const p = parts.player;
         at.playing = p.playing;
         at.rate = p.rate;

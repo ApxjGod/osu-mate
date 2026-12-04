@@ -1,7 +1,7 @@
 /* hud-layout.ts — where the live overlay's parts sit (src/obs/hud.ts, docs/OBS.md). Skins put
  * their own numbers in different places, so each part goes where the skin leaves room: pinned at
  * a point of the source (0–1 of its width and height) by one of its corners, edges or its middle,
- * at a size of its own. Arranged in Fumen (views/hud-editor.ts); the page follows at once. */
+ * at a size of its own. Arranged in osu!mate (views/hud-editor.ts); the page follows at once. */
 
 export type HudPartId = "bar" | "title" | "stars" | "combo" | "hp" | "acc" | "pp" | "lines" | "judges" | "keys" | "heart" | "rest" | "vis";
 

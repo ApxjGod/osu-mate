@@ -2,7 +2,7 @@
  * and whether osu!lazer can be written to now; after deleting they turn to smoke where they are
  * (ui/dissolve.ts) and the window says what happened.
  *
- * Fumen deletes nothing itself: osu!lazer's own Delete does it (src-tauri/src/lazer_import.rs),
+ * osu!mate deletes nothing itself: osu!lazer's own Delete does it (src-tauri/src/lazer_import.rs),
  * so the sets go from osu!lazer at once and their files the next time it starts. osu!stable's
  * sets and osu!lazer's protected ones are never in it. */
 import { api, asApiError, thumbUrl } from "../lib/api";
@@ -73,7 +73,7 @@ export function openDeleteWindow(req: DeleteRequest): void {
     });
   }
   if (!rows.length) {
-    toast(stable ? t("Nothing to delete here: Fumen never touches osu!stable's sets.") : t("Nothing to delete here."));
+    toast(stable ? t("Nothing to delete here: osu!mate never touches osu!stable's sets.") : t("Nothing to delete here."));
     return;
   }
   current?.close();
@@ -317,11 +317,11 @@ class DeleteWindow {
       st.reason === "running"
         ? t("osu!lazer is running. Close it to delete.")
         : st.reason === "untested" && st.version
-          ? t("osu!lazer {version} isn't tested with Fumen yet; deleting through it stays off until it is.", { version: short(st.version) })
+          ? t("osu!lazer {version} isn't tested with osu!mate yet; deleting through it stays off until it is.", { version: short(st.version) })
           : (st.message ?? t("osu!lazer can't be written to right now."));
     el.innerHTML =
       st.ready && st.version
-        ? `${ic}<span class="meta-line imp-lazer-text"><span>osu!lazer ${esc(short(st.version))}</span><span>${t("Tested with Fumen")}</span><span>${t("Closed")}</span></span>`
+        ? `${ic}<span class="meta-line imp-lazer-text"><span>osu!lazer ${esc(short(st.version))}</span><span>${t("Tested with osu!mate")}</span><span>${t("Closed")}</span></span>`
         : `${ic}<span class="imp-lazer-text">${esc(why)}</span>${st.reason === "running" ? closeLazerHtml() : ""}`;
   }
 
@@ -329,7 +329,7 @@ class DeleteWindow {
     const el = this.el.querySelector<HTMLElement>(".dw-note")!;
     const one = this.rows.length === 1;
     const left = [
-      this.stable ? tn(this.stable, "{n} osu!stable set stays: Fumen never touches osu!stable's files.", "{n} osu!stable sets stay: Fumen never touches osu!stable's files.") : "",
+      this.stable ? tn(this.stable, "{n} osu!stable set stays: osu!mate never touches osu!stable's files.", "{n} osu!stable sets stay: osu!mate never touches osu!stable's files.") : "",
       this.kept ? tn(this.kept, "{n} of osu!lazer's own sets stays (protected).", "{n} of osu!lazer's own sets stay (protected).") : "",
     ].filter(Boolean);
     el.innerHTML =

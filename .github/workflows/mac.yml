@@ -1,11 +1,11 @@
 name: macOS
 
 # The macOS app, built on GitHub's Macs (a Mac app can't be built on Windows). Started by hand
-# (scripts/mac-build.mjs), with milestone releases.
+# from Actions when you need macOS build artifacts.
 #
 # Apple Silicon is also tested for real, in a job of its own (so nothing downloaded there can touch
 # the disk images): osu!lazer's macOS release (from GitHub, ppy/osu) goes into ~/Applications, and
-# Fumen's importer runs lazer's own import into a fresh library, read back by Fumen's reader
+# osu!mate's importer runs lazer's own import into a fresh library, read back by osu!mate's reader
 # (lazer_import::tests::importer_on_fresh_library).
 on:
   workflow_dispatch:
@@ -88,11 +88,9 @@ jobs:
       - run: npx tauri build --target ${{ matrix.target }}
         env:
           OSU_MATE_OAUTH_API_URL: ${{ vars.OSU_MATE_OAUTH_API_URL }}
-          # Fumen's build key (src-tauri/build.rs): only the maker's builds can use fumen.dertesti.dev
-          FUMEN_BUILD_KEY: ${{ secrets.FUMEN_BUILD_KEY }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: fumen-${{ matrix.target }}
+          name: osu-mate-${{ matrix.target }}
           path: src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
           if-no-files-found: error
           retention-days: 14

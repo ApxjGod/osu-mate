@@ -360,13 +360,13 @@ mod tests {
     }
 
     /// Prices every synced osu! score with pp on a library difficulty of its own ruleset, from its
-    /// statistics, and compares with what osu! gave it. Reads Fumen's database, never writes:
+    /// statistics, and compares with what osu! gave it. Reads osu!mate's database, never writes:
     /// `FUMEN_TEST_DB=%APPDATA%/dev.fumen.app/library.db FUMEN_TEST_STORAGE=%APPDATA%/osu cargo test pp::tests::real_scores -- --ignored --nocapture`
     /// osu!stable scores in osu! are left out: osu! prices them with their stable score, which
-    /// Fumen doesn't keep. On 2026-10-21 all 413 others (mania 184, taiko 204, osu! 24, catch 1)
+    /// osu!mate doesn't keep. On 2026-10-21 all 413 others (mania 184, taiko 204, osu! 24, catch 1)
     /// came within 0.1%.
     #[test]
-    #[ignore = "needs FUMEN_TEST_DB (Fumen's library.db) and FUMEN_TEST_STORAGE (lazer data folder)"]
+    #[ignore = "needs FUMEN_TEST_DB (osu!mate's library.db) and FUMEN_TEST_STORAGE (lazer data folder)"]
     fn real_scores() {
         let (Some(db), Some(storage)) = (std::env::var_os("FUMEN_TEST_DB"), std::env::var_os("FUMEN_TEST_STORAGE")) else { return };
         let files = paths::Files::lazer(paths::resolve_lazer_storage(std::path::Path::new(&storage)));

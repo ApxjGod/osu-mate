@@ -1657,9 +1657,9 @@ mod tests {
         assert!(parse("[General]\nMode: 3\n[HitObjects]\n64,192,100,1,0\n").is_none());
     }
 
-    /// Every osu! difficulty of the library Fumen has imported: no panics, sane output.
+    /// Every osu! difficulty of the library osu!mate has imported: no panics, sane output.
     #[test]
-    #[ignore = "reads the installed lazer's files and Fumen's library (read-only)"]
+    #[ignore = "reads the installed lazer's files and osu!mate's library (read-only)"]
     fn real_library() {
         let Some(lazer) = crate::paths::default_lazer_dir() else { return };
         let storage = crate::paths::resolve_lazer_storage(&lazer);

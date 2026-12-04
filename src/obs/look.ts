@@ -1,5 +1,5 @@
 /* look.ts — what the OBS pages share in looks: the accent from the cover of what plays (as the
- * window does it, ui/theme), gliding over on a change; Fumen's own when there's no cover. */
+ * window does it, ui/theme), gliding over on a change; osu!mate's own when there's no cover. */
 import { colorFromImage, deriveAccent } from "../ui/theme";
 import { parts } from "./link";
 
@@ -16,7 +16,7 @@ function apply(color: string): void {
   root.setProperty("--on-accent", a.onAccent);
 }
 
-/** The accent from the cover at `url` (null: Fumen's own). */
+/** The accent from the cover at `url` (null: osu!mate's own). */
 export function accentFrom(url: string | null): void {
   const mine = ++job;
   const fallback = parts.config?.accent ?? "#8b7cff";

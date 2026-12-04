@@ -14,8 +14,8 @@ export const skills: Record<string, string> = {
 
   Compare: "Vergleichen",
   "Skills come from your osu!mania plays": "Skills kommen aus deinen osu!mania-Plays",
-  "Fumen rates your osu!mania passes the way Etterna does. Once you've passed some 4K to 7K charts that are in your library, you'll see here what you're good at.":
-    "Fumen bewertet deine osu!mania-Passes so, wie Etterna es tut. Sobald du ein paar 4K- bis 7K-Charts aus deiner Bibliothek gepasst hast, siehst du hier, was du gut kannst.",
+  "osu!mate rates your osu!mania passes the way Etterna does. Once you've passed some 4K to 7K charts that are in your library, you'll see here what you're good at.":
+    "osu!mate bewertet deine osu!mania-Passes so, wie Etterna es tut. Sobald du ein paar 4K- bis 7K-Charts aus deiner Bibliothek gepasst hast, siehst du hier, was du gut kannst.",
   "{n} pass rated|{n} passes rated": "{n} Pass bewertet|{n} Passes bewertet",
   "still filling up": "füllt sich noch",
   "{n} chart passed|{n} charts passed": "{n} Chart gepasst|{n} Charts gepasst",
@@ -78,8 +78,8 @@ export const skills: Record<string, string> = {
 
   // practice
   "Practice next": "Als Nächstes üben",
-  "Fumen is still working out the MSD of your charts. Suggestions show up here once that's done.":
-    "Fumen berechnet gerade noch die MSD deiner Charts. Vorschläge erscheinen hier, sobald das fertig ist.",
+  "osu!mate is still working out the MSD of your charts. Suggestions show up here once that's done.":
+    "osu!mate berechnet gerade noch die MSD deiner Charts. Vorschläge erscheinen hier, sobald das fertig ist.",
   "Weakest only": "Nur die schwächsten",
   "All {n} skillsets": "Alle {n} Skillsets",
   "No passes yet": "Noch keine Passes",
@@ -131,7 +131,7 @@ export const skills: Record<string, string> = {
   "What counts": "Was zählt",
   "Passes only, without mods like Hold Off. A map counts with its two best rates, and rate edits count as the same map.": "Nur Passes, ohne Mods wie Hold Off. Eine Map zählt mit ihren zwei besten Rates, und Rate-Edits zählen als dieselbe Map.",
   "Maps that don't count": "Maps, die nicht zählen",
-  "Fumen leaves out maps with parts no hand plays as written, like jacks or trills past a finger's speed (vibro), with mania-tracker's rules. If it's only a small part, it's cut out before rating. You can leave maps out yourself too, and a pass worth far more than your skill is marked.": "Fumen lässt Maps mit Stellen aus, die keine Hand so spielt, wie sie geschrieben sind, etwa Jacks oder Trills schneller, als ein Finger kann (Vibro), nach den Regeln von mania-tracker. Ist es nur ein kleiner Teil, wird er vor der Bewertung herausgeschnitten. Du kannst Maps auch selbst rausnehmen, und ein Pass, der weit mehr wert ist als dein Skill, wird markiert.",
+  "osu!mate leaves out maps with parts no hand plays as written, like jacks or trills past a finger's speed (vibro), with mania-tracker's rules. If it's only a small part, it's cut out before rating. You can leave maps out yourself too, and a pass worth far more than your skill is marked.": "osu!mate lässt Maps mit Stellen aus, die keine Hand so spielt, wie sie geschrieben sind, etwa Jacks oder Trills schneller, als ein Finger kann (Vibro), nach den Regeln von mania-tracker. Ist es nur ein kleiner Teil, wird er vor der Bewertung herausgeschnitten. Du kannst Maps auch selbst rausnehmen, und ein Pass, der weit mehr wert ist als dein Skill, wird markiert.",
   "Maps in your library a little above your best plays in your weakest skillsets, at a rate that gets them there.": "Maps aus deiner Bibliothek etwas über deinen besten Plays in deinen schwächsten Skillsets, bei einer Rate, die sie dorthin bringt.",
   "Worth far more than this skill, maybe overrated": "Weit mehr wert als dieser Skill, vielleicht überbewertet",
   "A skill, an accuracy or a rank to work toward.": "Ein Skill, eine Accuracy oder ein Rang als Ziel.",
@@ -142,7 +142,7 @@ export const skills: Record<string, string> = {
   "Notes MinaCalc can't follow, like jumptrills or chords split into single notes": "Noten, denen MinaCalc nicht folgen kann, etwa Jumptrills oder in Einzelnoten zerlegte Akkorde",
   "Left out": "Rausgenommen",
   "By you": "Von dir",
-  "By Fumen": "Von Fumen",
+  "By osu!mate": "Von osu!mate",
   "Vibro parts cut out before rating": "Vibro-Stellen vor der Bewertung herausgeschnitten",
   "Doesn't count: this map has vibro at this rate.": "Zählt nicht: Diese Map hat bei dieser Rate Vibro.",
   "Doesn't count: MinaCalc can't rate this map.": "Zählt nicht: MinaCalc kann diese Map nicht bewerten.",

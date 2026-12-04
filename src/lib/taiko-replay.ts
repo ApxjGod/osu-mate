@@ -68,7 +68,7 @@ export function taikoWindows(od: number): number[] {
   return [range(od, 50, 35, 20), range(od, 120, 80, 50), range(od, 135, 95, 70)].map((v) => Math.floor(v) - 0.5);
 }
 
-/** Mods that change the chart (or the input) in ways Fumen doesn't replay. */
+/** Mods that change the chart (or the input) in ways osu!mate doesn't replay. */
 const UNREPLAYED = new Set(["RD", "SW", "SR", "SG"]);
 
 /** The mods of an osu!taiko score that keep it from being replayed here (empty: it can be). */
@@ -77,7 +77,7 @@ export function taikoUnreplayed(mods: string[]): string[] {
 }
 
 /**
- * An osu!taiko replay, judged. `chart` is the chart as Fumen builds it (src-tauri/src/taiko.rs),
+ * An osu!taiko replay, judged. `chart` is the chart as osu!mate builds it (src-tauri/src/taiko.rs),
  * `frames` the replay's [time, x, y, buttons], `od` the score's (taikoOd).
  */
 export class TaikoReplay {

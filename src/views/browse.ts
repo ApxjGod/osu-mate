@@ -446,7 +446,7 @@ export class BrowseView {
   /** Why sets can't go into osu!lazer right now (the bar under the toolbar says it too). */
   private lazerReason(): string {
     const s = this.status;
-    if (!s) return t("Fumen couldn't check osu!lazer");
+    if (!s) return t("osu!mate couldn't check osu!lazer");
     if (s.reason === "running") return t("Close osu!lazer to add sets");
     return s.message ?? t("osu!lazer can't take sets right now");
   }
@@ -461,7 +461,7 @@ export class BrowseView {
     el.hidden = false;
     const text =
       s.reason === "running"
-        ? t("osu!lazer is open. Fumen adds sets with lazer's own code while it's closed, so close it to add these.")
+        ? t("osu!lazer is open. osu!mate adds sets with lazer's own code while it's closed, so close it to add these.")
         : s.message ?? t("osu!lazer can't take sets right now.");
     el.innerHTML = `${icon("info")}<span>${esc(text)}</span>${s.reason === "running" ? `${closeLazerHtml()}<button class="btn btn-ghost btn-sm br-recheck" type="button">${t("Check again")}</button>` : ""}`;
   }
@@ -475,7 +475,7 @@ export class BrowseView {
     if (first) this.el.scrollTop = 0;
     if (!this.sets.length) {
       if (first) list.innerHTML = ghostRows(Math.ceil(window.innerHeight / GHOST_PITCH) + 1);
-      else if (this.offline) list.innerHTML = `<div class="empty-state br-empty">${icon("search-duo")}<div class="empty-title">${t("Searching and downloading are online features")}</div><div class="empty-sub">${t("They're off. With their terms accepted, Fumen searches the mirrors and downloads from them.")}</div><button class="btn btn-sm btn-primary br-online" type="button">${t("Turn them on")}</button></div>`;
+      else if (this.offline) list.innerHTML = `<div class="empty-state br-empty">${icon("search-duo")}<div class="empty-title">${t("Searching and downloading are online features")}</div><div class="empty-sub">${t("They're off. With their terms accepted, osu!mate searches the mirrors and downloads from them.")}</div><button class="btn btn-sm btn-primary br-online" type="button">${t("Turn them on")}</button></div>`;
       else if (this.error) list.innerHTML = `<div class="empty-state br-empty">${icon("alert")}<div class="empty-title">${t("The mirrors couldn't search")}</div><div class="empty-sub">${esc(this.error)}</div><button class="btn btn-sm br-retry" type="button">${t("Try again")}</button></div>`;
       else list.innerHTML = `<div class="empty-state br-empty">${icon("search-duo")}<div class="empty-title">${t("Nothing on the mirrors matches")}</div><div class="empty-sub">${t("Fewer filters, or other words, find more.")}</div></div>`;
       return;

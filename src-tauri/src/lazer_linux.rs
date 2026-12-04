@@ -4,7 +4,7 @@
 //! user put it), as the Flatpak `sh.ppy.osu`, or unpacked by a distribution's package (the AUR's
 //! `osu-lazer-bin`). The importer needs lazer's assemblies as files: a Flatpak's or a package's
 //! folder has them; an AppImage is unpacked once per AppImage file (`--appimage-extract`, no FUSE
-//! needed) into Fumen's cache, and that copy is what the importer's folder links to.
+//! needed) into osu!mate's cache, and that copy is what the importer's folder links to.
 
 // plain std, so its tests run on every system; only Linux builds use it
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -49,7 +49,7 @@ pub fn is_lazer_appimage(name: &str) -> bool {
     n.starts_with("osu") && n.ends_with(".appimage")
 }
 
-/// Fumen's cache for unpacked AppImages: `$XDG_CACHE_HOME/dev.fumen.app/lazer-appimage`.
+/// osu!mate's cache for unpacked AppImages: `$XDG_CACHE_HOME/dev.fumen.app/lazer-appimage`.
 fn appimage_cache(home: &Path) -> PathBuf {
     let base = std::env::var_os("XDG_CACHE_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.join(".cache"));
     base.join("dev.fumen.app").join("lazer-appimage")
@@ -263,7 +263,7 @@ mod tests {
         assert!(is_lazer_appimage("osu.AppImage"));
         assert!(is_lazer_appimage("osu-lazer.appimage"));
         assert!(is_lazer_appimage("osu!.AppImage"));
-        assert!(!is_lazer_appimage("Fumen.AppImage"));
+        assert!(!is_lazer_appimage("osu!mate.AppImage"));
         assert!(!is_lazer_appimage("osu.zip"));
     }
 

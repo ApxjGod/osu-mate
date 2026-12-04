@@ -6,10 +6,10 @@ import { t } from "../lib/i18n";
 import { closeAnimated } from "../ui/controls";
 import { icon } from "../ui/icons";
 
-/** `entries` newest first; `updated`: shown because Fumen was just updated */
+/** `entries` newest first; `updated`: shown because osu!mate was just updated */
 export function openChangelog(entries: ChangelogEntry[] = CHANGELOG, updated = false): void {
   if (!entries.length) return;
-  const title = updated ? t("New in Fumen {version}", { version: entries[0].version }) : t("Changelog");
+  const title = updated ? t("New in osu!mate {version}", { version: entries[0].version }) : t("Changelog");
   const bd = document.createElement("div");
   bd.className = "modal-backdrop dialog-backdrop";
   bd.innerHTML = `

@@ -4,8 +4,7 @@ mod archive;
 mod care;
 mod catch;
 mod chart;
-mod cloud;
-mod cloud_scores;
+mod synced_scores;
 mod replay;
 mod charts;
 mod clips;
@@ -40,7 +39,6 @@ mod overlay;
 mod library;
 mod live;
 mod paths;
-mod ping;
 mod secret;
 mod player;
 mod pools;
@@ -123,7 +121,7 @@ impl AppState {
         &self.cache_dir
     }
 
-    /// The bundled tested-lazer-versions list. This build does not use Fumen's GitHub repo.
+    /// The bundled tested-lazer-versions list. This build does not use osu!mate's GitHub repo.
     fn compat(&self) -> lazer_import::Compat {
         lazer_import::Compat::bundled()
     }
@@ -373,20 +371,20 @@ async fn start_tosu(app: AppHandle) -> Result<()> {
     .map_err(|e| Error::known("internal", e.to_string()))?
 }
 
-/// What letting Fumen's window into tosu took.
+/// What letting osu!mate's window into tosu took.
 #[derive(serde::Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct TosuAccess {
-    /// Fumen's window put on tosu's ALLOWED_IPS
+    /// osu!mate's window put on tosu's ALLOWED_IPS
     changed: bool,
     /// tosu started again to read it
     restarted: bool,
 }
 
-/// tosu is started again for Fumen's window at most once per run of Fumen.
+/// tosu is started again for osu!mate's window at most once per run of osu!mate.
 static TOSU_RESTARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Lets Fumen's window into tosu (Windows: it's on tosu's ALLOWED_IPS, `tosu.rs`). A running tosu
+/// Lets osu!mate's window into tosu (Windows: it's on tosu's ALLOWED_IPS, `tosu.rs`). A running tosu
 /// reads its settings again by itself; when it still turns the window away, it's started again.
 #[tauri::command]
 async fn tosu_let_in(app: AppHandle) -> Result<TosuAccess> {
@@ -701,7 +699,7 @@ fn library_status(state: State<'_, AppState>) -> Result<LibraryStatus> {
             db::get_meta(&conn, "lazer.realmModified")?.as_deref() != Some(&i.realm_modified.to_string())
                 || db::get_meta(&conn, "lazer.realmSize")?.as_deref() != Some(&i.realm_size.to_string())
                 || db::get_meta(&conn, "lazer.storage")?.as_deref() != Some(i.storage.as_str())
-                // imported before Fumen read lazer's mania settings: worth one more import
+                // imported before osu!mate read lazer's mania settings: worth one more import
                 || db::get_meta(&conn, "lazer.maniaSettings")?.is_none()
                 // …and before it read lazer's skins
                 || db::get_meta(&conn, "lazer.skins")?.is_none()
@@ -1035,17 +1033,11 @@ async fn replays_for_map(app: AppHandle, id: String) -> Result<Vec<replay::Repla
         .map_err(|e| Error::known("internal", e.to_string()))?
 }
 
-/// A lazer score's replay: its frames, read from lazer's files. A play from the cloud
-/// ("cloud:<hash>") comes from there, or from this PC's copy of it.
+/// A lazer score's replay: its frames, read from lazer's files.
 #[tauri::command]
 async fn get_replay(app: AppHandle, id: String) -> Result<replay::Replay> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        if let Some(hash) = id.strip_prefix("cloud:") {
-            online::ensure()?;
-            let bytes = cloud_scores::replay(&state.data_dir, &osu_auth::Endpoints::default(), state.storage().as_deref(), hash)?;
-            return replay::parse(&bytes);
-        }
         let storage = state
             .storage()
             .ok_or_else(|| Error::known("lazer-not-found", "osu!lazer's data folder wasn't found. Pick it in Settings."))?;
@@ -1167,28 +1159,13 @@ async fn set_online(app: AppHandle, on: bool) -> Result<Settings> {
     .map_err(|e| Error::known("internal", e.to_string()))?
 }
 
-/// No Fumen server block check is used by osu!mate.
-#[tauri::command]
-async fn check_block(app: AppHandle, ask: bool) -> Result<Option<online::Block>> {
-    let _ = (app, ask);
-    Ok(None)
-}
-
-/// The block noted on this computer (shown before anything else at the start). An online one
-/// only counts while the online features are on.
-#[tauri::command]
-fn noted_block(state: State<'_, AppState>) -> Option<online::Block> {
-    let _ = state;
-    None
-}
-
 #[tauri::command]
 async fn osu_logout(app: AppHandle) -> Result<()> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         osu_auth::logout(&state.data_dir, &osu_auth::Endpoints::default())?;
         osu_scores::clear(&state.db())?;
-        // the cloud's plays belong to that login
+        // the cached osu! scores belong to that account
         let _ = app.emit("history-changed", true);
         Ok(())
     })
@@ -1207,95 +1184,6 @@ async fn get_history(app: AppHandle) -> Result<tauri::ipc::Response> {
         let files = state.files();
         let conn = state.db();
         osu_scores::history_json(&conn, account.as_ref(), Some(&files)).map(tauri::ipc::Response::new)
-    })
-    .await
-    .map_err(|e| Error::known("internal", e.to_string()))?
-}
-
-/// One sync of the cloud's scores at a time.
-static CLOUD_SYNCING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Sends this PC's own plays, replays and map list to the cloud (what it doesn't have yet) and
-/// takes in the plays saved from elsewhere; `fetch` takes them in even when nothing seems new.
-#[tauri::command]
-async fn cloud_scores_sync(app: AppHandle, fetch: Option<bool>) -> Result<cloud_scores::SyncSummary> {
-    tauri::async_runtime::spawn_blocking(move || {
-        online::ensure()?;
-        if CLOUD_SYNCING.swap(true, std::sync::atomic::Ordering::SeqCst) {
-            return Err(Error::known("cloud-busy", "Your scores are being saved already."));
-        }
-        let out = (|| {
-            let state = app.state::<AppState>();
-            let local = cloud_scores::gather(&state.db(), state.storage().as_deref())?;
-            let out = cloud_scores::sync(&state.data_dir, &osu_auth::Endpoints::default(), &state.db, local, fetch.unwrap_or(false), |done, of| {
-                let _ = app.emit("cloud-progress", serde_json::json!({ "done": done, "of": of }));
-            })?;
-            if out.pulled {
-                let _ = app.emit("history-changed", true);
-            }
-            Ok(out)
-        })();
-        CLOUD_SYNCING.store(false, std::sync::atomic::Ordering::SeqCst);
-        out
-    })
-    .await
-    .map_err(|e| Error::known("internal", e.to_string()))?
-}
-
-/// The sets in the cloud's map list that this library doesn't have (osu! set ids).
-#[tauri::command]
-async fn cloud_missing_sets(app: AppHandle) -> Result<Vec<i64>> {
-    tauri::async_runtime::spawn_blocking(move || {
-        online::ensure()?;
-        let state = app.state::<AppState>();
-        let list = cloud_scores::map_list(&state.data_dir, &osu_auth::Endpoints::default())?;
-        let conn = state.db();
-        let mut st = conn.prepare("SELECT DISTINCT online_id FROM sets WHERE online_id > 0")?;
-        let have: std::collections::HashSet<i64> = st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-        Ok(list.into_iter().filter(|id| !have.contains(id)).collect())
-    })
-    .await
-    .map_err(|e| Error::known("internal", e.to_string()))?
-}
-
-/// Deletes everything of this login's in the cloud: scores, replays, map list and collections.
-#[tauri::command]
-async fn cloud_delete_all(app: AppHandle) -> Result<()> {
-    tauri::async_runtime::spawn_blocking(move || {
-        online::ensure()?;
-        let state = app.state::<AppState>();
-        cloud_scores::delete_all(&state.data_dir, &osu_auth::Endpoints::default(), &state.db)?;
-        let _ = app.emit("history-changed", true);
-        Ok(())
-    })
-    .await
-    .map_err(|e| Error::known("internal", e.to_string()))?
-}
-
-/// Puts every collection of the library into the cloud, under the osu! login.
-#[tauri::command]
-async fn cloud_push_collections(app: AppHandle) -> Result<cloud::PushSummary> {
-    tauri::async_runtime::spawn_blocking(move || {
-        online::ensure()?;
-        let state = app.state::<AppState>();
-        let cols = cloud::gather(&state.db())?;
-        cloud::push(&state.data_dir, &osu_auth::Endpoints::default(), cols)
-    })
-    .await
-    .map_err(|e| Error::known("internal", e.to_string()))?
-}
-
-/// Merges the collections saved in the cloud into this library; says which sets they want that
-/// it doesn't have.
-#[tauri::command]
-async fn cloud_pull_collections(app: AppHandle) -> Result<cloud::PullSummary> {
-    tauri::async_runtime::spawn_blocking(move || {
-        online::ensure()?;
-        let state = app.state::<AppState>();
-        let saved = cloud::fetch(&state.data_dir, &osu_auth::Endpoints::default())?;
-        let mut conn = state.db();
-        let summary = cloud::apply(&mut conn, &saved);
-        summary
     })
     .await
     .map_err(|e| Error::known("internal", e.to_string()))?
@@ -1480,13 +1368,13 @@ fn heart_connect(app: AppHandle, id: String, name: String) {
     );
 }
 
-/// Fumen's status in Discord (discord.rs): the activity the window built, or none.
+/// osu!mate's status in Discord (discord.rs): the activity the window built, or none.
 #[tauri::command]
 fn discord_set(activity: Option<serde_json::Value>) {
     discord::set(activity);
 }
 
-/// Whether Fumen has a Discord application to show itself as, and whether Discord is there.
+/// Whether osu!mate has a Discord application to show itself as, and whether Discord is there.
 #[tauri::command]
 fn discord_status() -> serde_json::Value {
     serde_json::json!({ "configured": discord::configured(), "connected": discord::connected() })
@@ -1593,8 +1481,8 @@ struct LazerCollectionsPut {
     updated: usize,
 }
 
-/// Puts Fumen collections into lazer's (when that's safe, see `lazer_import.rs`), then updates
-/// Fumen's library so lazer's collections show them.
+/// Puts osu!mate collections into lazer's (when that's safe, see `lazer_import.rs`), then updates
+/// osu!mate's library so lazer's collections show them.
 #[tauri::command]
 async fn put_collections_into_lazer(app: AppHandle, picks: Vec<collections::Pick>) -> Result<LazerCollectionsPut> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -1636,7 +1524,7 @@ struct LazerSetsDeleted {
 }
 
 /// Deletes lazer sets the way lazer's own Delete does (when that's safe, see `lazer_import.rs`),
-/// then updates Fumen's library without them. osu!stable's sets are never touched.
+/// then updates osu!mate's library without them. osu!stable's sets are never touched.
 #[tauri::command]
 async fn delete_sets_in_lazer(app: AppHandle, ids: Vec<String>) -> Result<LazerSetsDeleted> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -1648,7 +1536,7 @@ async fn delete_sets_in_lazer(app: AppHandle, ids: Vec<String>) -> Result<LazerS
             let storage = state
                 .storage()
                 .ok_or_else(|| Error::known("lazer-not-found", "osu!lazer's data folder wasn't found. Pick it in Settings."))?;
-            // only lazer's sets, as Fumen knows them
+            // only lazer's sets, as osu!mate knows them
             let ids: Vec<String> = {
                 let conn = state.db();
                 let mut q = conn.prepare("SELECT 1 FROM sets WHERE id = ?1 AND source = 'lazer'")?;
@@ -1675,8 +1563,7 @@ async fn delete_sets_in_lazer(app: AppHandle, ids: Vec<String>) -> Result<LazerS
 /// Writes the picked collections as a stable `collection.db` where the user picks in the save
 /// dialog, opened from here: the page never names a path to write to. None: the dialog was
 /// cancelled. `title` and `filter` are the dialog's words in the app's language.
-/// The start ping (`ping.rs`), once per start and only while Settings allow it. The window asks
-/// for it after the one-time notice about it, so nothing is sent before the player knew.
+/// Writes a stable collection database to a file selected by the user.
 #[tauri::command]
 async fn save_collection_db(app: AppHandle, title: String, filter: String, picks: Vec<collections::Pick>) -> Result<Option<usize>> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -1750,7 +1637,7 @@ async fn save_file(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<O
     .map_err(|e| Error::known("internal", e.to_string()))?
 }
 
-/// A Fumen copy of one of lazer's collections (Fumen's can be changed).
+/// A osu!mate copy of one of lazer's collections (osu!mate's can be changed).
 #[tauri::command]
 fn copy_lazer_collection(state: State<AppState>, id: String, name: String) -> Result<String> {
     collections::copy_lazer(&mut state.db(), &id, &name)
@@ -1798,7 +1685,7 @@ async fn sync_osu_scores(app: AppHandle) -> Result<osu_scores::SyncSummary> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         if state.syncing.swap(true, Ordering::SeqCst) {
-            return Err(Error::known("busy", "Fumen is already reading your scores from osu!."));
+            return Err(Error::known("busy", "osu!mate is already reading your scores from osu!."));
         }
         let result = (|| {
             let account = osu_auth::account(&state.data_dir).ok_or_else(|| Error::known("osu-logged-out", "You're not logged in to osu!."))?;
@@ -1904,7 +1791,7 @@ async fn osu_running() -> Result<launch::Running> {
 }
 
 /// lazer sets in the library that lazer's importer left without details (no star rating, or
-/// objects but no length and BPM): the ones an older Fumen imported. The importer decides for
+/// objects but no length and BPM): the ones an older osu!mate imported. The importer decides for
 /// itself which to finish; this is for showing.
 fn unfinished_sets(conn: &rusqlite::Connection) -> Result<usize> {
     Ok(conn.query_row(
@@ -1922,8 +1809,8 @@ struct RepairSummary {
     failed: usize,
 }
 
-/// Finishes the sets an older Fumen imported into lazer without their details (see
-/// `lazer_import.rs`), then updates Fumen's library.
+/// Finishes the sets an older osu!mate imported into lazer without their details (see
+/// `lazer_import.rs`), then updates osu!mate's library.
 #[tauri::command]
 async fn repair_lazer_sets(app: AppHandle) -> Result<RepairSummary> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -2170,7 +2057,7 @@ async fn search_skin_catalog(query: String, mode: Option<String>) -> Result<Vec<
 }
 
 /// Downloads the sets behind pasted osu! links and imports them into lazer (see
-/// `lazer_import.rs` for when that's allowed), then updates Fumen's library. With `target`
+/// `lazer_import.rs` for when that's allowed), then updates osu!mate's library. With `target`
 /// "stable" they go into osu!stable's Songs folder instead (`stable_import.rs`, only while that's
 /// turned on). Emits `import-progress` per line along the way.
 #[tauri::command]
@@ -2431,7 +2318,7 @@ fn run_import(app: &AppHandle, state: &AppState, links: &[String], into_stable: 
                     continue;
                 }
                 let paths: Vec<PathBuf> = batch.iter().map(|(_, _, p)| p.clone()).collect();
-                // the run's first batch also finishes sets an older Fumen imported without details
+                // the run's first batch also finishes sets an older osu!mate imported without details
                 let results = lazer_import::import(&storage, &state.cache_dir, &state.data_dir.join("lazer-backups"), &paths, !repaired, &compat);
                 repaired = true;
                 for p in &paths {
@@ -2487,7 +2374,7 @@ fn run_import(app: &AppHandle, state: &AppState, links: &[String], into_stable: 
         summary.cancelled += 1;
     }
 
-    // Fumen's library catches up, then every set imported gets its title
+    // osu!mate's library catches up, then every set imported gets its title
     if !imported.is_empty() {
         if let Err(e) = run_scan(app, state) {
             eprintln!("[import] library update after import: {e}");
@@ -2571,7 +2458,7 @@ async fn get_library(app: AppHandle) -> Result<tauri::ipc::Response> {
 // ── App ─────────────────────────────────────────────────────────────────────
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
-/// Fumen's own page: the bundled app (tauri://localhost, http(s)://tauri.localhost on Windows)
+/// osu!mate's own page: the bundled app (tauri://localhost, http(s)://tauri.localhost on Windows)
 /// or the dev server on localhost.
 fn own_page(url: &tauri::Url) -> bool {
     match url.scheme() {
@@ -2587,10 +2474,10 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        // the window only ever shows Fumen's own page: links out go to the browser (opener), and
+        // the window only ever shows osu!mate's own page: links out go to the browser (opener), and
         // anything that tried to navigate the window elsewhere is stopped
         .plugin(tauri::plugin::Builder::<tauri::Wry>::new("navigation-guard").on_navigation(|_, url| own_page(url)).build())
-        .register_asynchronous_uri_scheme_protocol("fumen", |ctx, request, responder| {
+        .register_asynchronous_uri_scheme_protocol("osumate", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
             std::thread::spawn(move || responder.respond(protocol::handle(&app, &request)));
         })
@@ -2611,8 +2498,6 @@ pub fn run() {
             let settings = Settings::load(&settings_path);
             lazer_import::set_picked(settings.lazer_app_override());
             online::set(settings.online);
-            // a block noted last time holds until a check finds it lifted (also offline)
-        online::set_block(None);
             let conn = db::open(&data_dir.join("library.db"))?;
 
             let state = AppState {
@@ -2718,11 +2603,6 @@ pub fn run() {
             show_main,
             online_replays_for_map,
             get_online_replay,
-            cloud_push_collections,
-            cloud_scores_sync,
-            cloud_missing_sets,
-            cloud_delete_all,
-            cloud_pull_collections,
             osu_account,
             osu_login,
             osu_login_cancel,
@@ -2766,8 +2646,6 @@ pub fn run() {
             save_collection_db,
             save_file,
             set_online,
-            check_block,
-            noted_block,
             copy_lazer_collection,
             rename_collection,
             delete_collection,
@@ -2783,7 +2661,7 @@ pub fn run() {
             sync_map_scores,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Fumen");
+        .expect("error while running osu!mate");
 }
 
 #[cfg(test)]

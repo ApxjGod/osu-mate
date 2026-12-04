@@ -1,4 +1,4 @@
-/* spectrum.ts — the song's levels for an OBS page. The page can't hear Fumen, so it loads the
+/* spectrum.ts — the song's levels for an OBS page. The page can't hear osu!mate, so it loads the
  * song that plays (the overlay server hands out that one only), decodes it once to mono, and
  * reads the moment it's at like the window's two analysers would (lib/eq: 4096 and 2048 samples). */
 import type { AnalyserSet, FreqSource } from "../lib/vis/analysis";

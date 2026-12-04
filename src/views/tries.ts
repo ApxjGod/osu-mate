@@ -178,7 +178,7 @@ export class TriesView {
   }
 
   private actions(a: Attempt, map: MapRow | null): string {
-    if (!map) return `<p class="chart-note">${t("This difficulty isn't in Fumen's library yet, so there's nothing to practise on. It turns up after the next import.")}</p>`;
+    if (!map) return `<p class="chart-note">${t("This difficulty isn't in osu!mate's library yet, so there's nothing to practise on. It turns up after the next import.")}</p>`;
     const spot = troubleSpot(a);
     const most = this.mostSpot();
     const same = spot && most && Math.abs(spot.a - most.section.a) < 2000 && Math.abs(spot.b - most.section.b) < 2000;

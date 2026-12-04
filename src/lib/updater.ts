@@ -1,7 +1,5 @@
-/* updater.ts — Fumen's own updates. Releases are signed; the update itself (download, signature
- * check, Windows installer) is Tauri's updater plugin, which asks fumen.dertesti.dev for the
- * latest version. Fumen looks a little after it starts and then every few hours, never in a
- * development build unless asked; installing is always the player's call. */
+/* osu!mate's signed updates come from the GitHub Releases endpoint in tauri.conf.json. The
+ * updater checks after startup and every few hours; installing is always the player's choice. */
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { asApiError, isLinux, isMac } from "./api";
 import { t } from "./i18n";
@@ -24,7 +22,7 @@ export const updateEvents = new Emitter<{ change: UpdateState }>();
 
 let state: UpdateState = { phase: "idle" };
 let pending: Update | null = null;
-// the installer closes Fumen: not while beatmaps are going into lazer
+// the installer closes osu!mate: not while beatmaps are going into lazer
 let importing = false;
 events.on("importing", (v) => (importing = v));
 
@@ -37,10 +35,10 @@ function set(next: UpdateState): void {
 
 const busy = () => state.phase === "checking" || state.phase === "downloading" || state.phase === "installing";
 
-/** Updating from within Fumen: Windows for now (the macOS and Linux builds aren't signed for it yet). */
+/** Updating from within osu!mate: Windows for now (the macOS and Linux builds aren't signed for it yet). */
 export const canUpdate = !isMac && !isLinux;
 
-/** Asks whether there's a newer Fumen. Quiet about failures unless `manual`. */
+/** Asks whether there's a newer osu!mate. Quiet about failures unless `manual`. */
 export async function checkForUpdate(manual = false): Promise<void> {
   if (busy() || !canUpdate) return;
   const before = state;
@@ -56,7 +54,7 @@ export async function checkForUpdate(manual = false): Promise<void> {
   }
 }
 
-/** Downloads the pending update and runs its installer; Fumen closes for it and opens again. */
+/** Downloads the pending update and runs its installer; osu!mate closes for it and opens again. */
 export async function installUpdate(): Promise<void> {
   const update = pending;
   if (!update || busy()) return;
@@ -76,7 +74,7 @@ export async function installUpdate(): Promise<void> {
         set({ phase: "downloading", version, done, total });
       } else set({ phase: "installing", version });
     });
-    // Windows closes Fumen for the installer before this; elsewhere it's installed now
+    // Windows closes osu!mate for the installer before this; elsewhere it's installed now
     set({ phase: "installing", version });
   } catch (e) {
     console.warn("[update] install", e);

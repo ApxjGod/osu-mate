@@ -17,6 +17,5 @@ export const osuStandard: Record<string, string> = {
   "Couldn't set the goal: {error}": "Ziel konnte nicht gesetzt werden: {error}",
   "Reading osu!'s ranked maps…": "Lese osu!s Ranked-Maps…",
   "Find practice maps": "Übungs-Maps finden",
-  "No practice maps found right now.": "Gerade keine Übungs-Maps gefunden.",
-  "Nothing found for this skillset right now.": "Für diesen Skill gerade nichts gefunden.",
+    "Nothing found for this skillset right now.": "Für diesen Skill gerade nichts gefunden.",
 };

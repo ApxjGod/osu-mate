@@ -37,7 +37,7 @@ export const chart: Record<string, string> = {
   "One more {judgement}: {pp} pp": "Ein {judgement} mehr: {pp} pp",
   "Hide this line": "Linie ausblenden",
   "Show this line": "Linie einblenden",
-  "Star rating at {rate}×, calculated by Fumen": "Sternebewertung bei {rate}×, von Fumen berechnet",
+  "Star rating at {rate}×, calculated by osu!mate": "Sternebewertung bei {rate}×, von osu!mate berechnet",
   "Scroll speed changes for {s} s of the chart": "Scrollgeschwindigkeit wechselt über {s} s des Charts",
   Patterns: "Patterns",
   "Light throughout: no pattern stands out.": "Durchgehend leicht: Kein Pattern sticht heraus.",

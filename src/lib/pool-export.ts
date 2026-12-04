@@ -1,4 +1,4 @@
-/* pool-export.ts — a pool out of Fumen: one row per slot (empty ones too) with what a sheet
+/* pool-export.ts — a pool out of osu!mate: one row per slot (empty ones too) with what a sheet
  * needs, as CSV (a file, Excel's way: UTF-8 with a BOM), as tab-separated text (copied, pastes
  * into Google Sheets and Excel as columns), and as JSON (everything, for tools and bots). The
  * numbers are the pool page's: star rating and most pp at the slot's mods from pp.rs, length and

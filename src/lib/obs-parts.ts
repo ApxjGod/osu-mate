@@ -1,4 +1,4 @@
-/* obs-parts.ts — what Fumen's window tells the OBS pages (docs/OBS.md), part by part: sent with
+/* obs-parts.ts — what osu!mate's window tells the OBS pages (docs/OBS.md), part by part: sent with
  * `obs_part` (src-tauri/src/overlay.rs), heard by the pages as server-sent events (src/obs/link.ts).
  * Each part is replaced whole when it changes. */
 import type { Attempt } from "./attempts";
@@ -13,7 +13,7 @@ export interface ObsConfig {
   /** tosu's websocket */
   tosu: string;
   lang: "en" | "de";
-  /** Fumen's accent, for a page without a cover */
+  /** osu!mate's accent, for a page without a cover */
   accent: string;
   vis: VisPrefs;
   reduceMotion: boolean;
@@ -21,7 +21,7 @@ export interface ObsConfig {
   hud: HudPrefs;
 }
 
-/** A best on a map, from the plays Fumen knows. */
+/** A best on a map, from the plays osu!mate knows. */
 export interface ObsBest {
   accuracy: number;
   rank: string | null;
@@ -81,7 +81,7 @@ export interface ObsTries {
   best: ObsBest | null;
 }
 
-/** Fumen's own player (followed when osu! isn't playing anything: music in a BRB scene). */
+/** osu!mate's own player (followed when osu! isn't playing anything: music in a BRB scene). */
 export interface ObsPlayer {
   playing: boolean;
   /** when `pos` was true, unix ms */
@@ -142,7 +142,7 @@ export interface ObsCue {
   kind: "card" | "session";
 }
 
-/** lazer's key bindings as the key overlay reads them (src-tauri/src/keys.rs). Sent by Fumen
+/** lazer's key bindings as the key overlay reads them (src-tauri/src/keys.rs). Sent by osu!mate
  * itself, not the window. */
 export interface ObsKeymap {
   /** "ruleset/variant" ("mania/4", "taiko/0", "fruits/0", "osu/0") → per action (a column) the
@@ -158,7 +158,7 @@ export interface ObsKeys {
   count: Record<string, number>;
 }
 
-/** The pulse from a heart rate monitor (src-tauri/src/heart.rs), sent by Fumen itself with each
+/** The pulse from a heart rate monitor (src-tauri/src/heart.rs), sent by osu!mate itself with each
  * reading; null while there's none. */
 export interface ObsHeart {
   bpm: number;

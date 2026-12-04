@@ -3,7 +3,7 @@
  * line up with it).
  *
  * The audio element is routed through Web Audio once, on first use (it must start from a user
- * gesture). The element loads with CORS ("anonymous"; fumen:// answers with
+ * gesture). The element loads with CORS ("anonymous"; osumate:// answers with
  * Access-Control-Allow-Origin), otherwise the analysers would only ever see silence. From then on
  * the player's volume is a gain after the analysers, so they hear the song at full level however
  * loud it's played.

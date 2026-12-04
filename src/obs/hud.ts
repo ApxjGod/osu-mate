@@ -1,12 +1,12 @@
 /* hud.ts — the live overlay (/obs/hud): over the game, no panels, every part on its own where the
- * skin leaves room for it (lib/hud-layout, arranged in Fumen: views/hud-editor.ts). At first the
+ * skin leaves room for it (lib/hud-layout, arranged in osu!mate: views/hud-editor.ts). At first the
  * map's progress runs along the top edge, the title and the stars sit in the corners above, the
  * combo with its health on the left, accuracy and pp on the right, the lamps along the floor.
  *
- * What only Fumen knows is on the progress line, not in sentences: a notch where each earlier try
+ * What only osu!mate knows is on the progress line, not in sentences: a notch where each earlier try
  * ended, the part where most of them did (with a flag and how many), the furthest any got. Coming
  * up to that part it lights up; getting through it alive ticks it off; getting past the furthest
- * says so at the head of the line. The end says what it means against the tries before (Fumen's
+ * says so at the head of the line. The end says what it means against the tries before (osu!mate's
  * lines): a first pass after N, a new best and what it gained, the same place again.
  *
  * Under it the lamps answer like Stage's do (it is Stage, see-through, without words and without
@@ -142,7 +142,7 @@ function starsAt(rate: number): number | null {
 export function start(): void {
   injectIconSprite();
   const root = document.getElementById("obs")!;
-  // being arranged: Fumen's lines are only there at the end, so something stands in for them
+  // being arranged: osu!mate's lines are only there at the end, so something stands in for them
   const ghost = editing
     ? `<div class="hud-ghost"><div class="hud-endname">${spelled(t("Full combo").toLocaleUpperCase())}</div><div class="hud-say">${said({ text: t("New best, +{pp} pp", { pp: 14 }), icon: "star", tone: "accent" })}</div></div>`
     : "";
@@ -501,7 +501,7 @@ export function start(): void {
     accentFrom(m?.bg ? artUrl(m.bg, 320) : null);
   };
 
-  // ── what only Fumen knows, on the progress line ──
+  // ── what only osu!mate knows, on the progress line ──
   let marksKey = "";
   const marks = (tr: ObsTries | null): void => {
     const now = live.now;

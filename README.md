@@ -1,16 +1,18 @@
 # osu!mate
 
-osu!mate is a Windows desktop beatmap library and practice app based on [Fumen](https://github.com/DerTesti/fumen), distributed under the upstream GPL-3.0-or-later license. osu!mate does not use Fumen's hosted services.
+osu!mate is a Windows desktop app for managing an osu! library, reviewing plays, practicing skills, browsing beatmaps and skins, and tracking play sessions. It reads osu!lazer and osu!stable data locally. Its own collections, settings, and play history remain on this PC.
 
-## osu! sign-in
+## Sign in with osu!
 
-osu!mate has a shared OAuth application. Its client secret stays in osu!mate's Cloudflare Worker and is never shipped in the desktop app. The Worker handles osu!'s authorization-code exchange and token refresh; osu!mate stores tokens locally, encrypted for the current Windows user, and sends osu! API requests directly to `osu.ppy.sh`.
+The app opens osu!'s sign-in page. osu!mate's Cloudflare Worker keeps the OAuth client secret and exchanges the authorization code; the desktop build contains no client secret. osu! profile and score requests go directly to osu!. The app stores its tokens encrypted for the current Windows user.
 
-For deployment, follow [oauth-worker/README.md](oauth-worker/README.md). Set the osu! OAuth callback to the deployed Worker URL plus `/oauth/callback`, then add the Worker base URL as the GitHub Actions variable `OSU_MATE_OAUTH_API_URL`. Once configured, users choose **Log in with osu!** and approve osu!mate in osu!'s browser page. They do not enter OAuth credentials in app Settings.
+For deployment, see [oauth-worker/README.md](oauth-worker/README.md). Set the osu! OAuth callback to the deployed Worker URL plus `/oauth/callback`, then add its base URL as the GitHub Actions variable `OSU_MATE_OAUTH_API_URL`. Users then choose **Log in with osu!** and approve osu!mate in the browser.
 
 If the OAuth secret has been pasted or published, reset it in osu! account settings before deploying the Worker.
 
-Cloud score and collection sync are disabled because they require a server. Local collections, scores, map search, and downloads continue to work. Beatmap downloads use community mirror services directly.
+## Online sources
+
+Beatmap search and downloads use public community mirrors. Skin browsing uses osuskins.org's public catalog and links to creator download pages. PP Maps reads the public osu! PP Calculator catalog. Updates come from signed GitHub releases. Scores and collections are stored locally; osu!mate does not offer cloud sync.
 
 ## Build on Windows
 
@@ -29,10 +31,8 @@ The installer is written under `src-tauri/target/release/bundle/nsis/`.
 
 The Settings update check reads the latest signed release from this repository. Releases are built by `.github/workflows/release.yml` when a `v*` tag is pushed.
 
-Before publishing, add a GitHub Actions repository secret named `TAURI_SIGNING_PRIVATE_KEY` containing the private key generated for this app. Keep the matching key file private and backed up; it is not included in this repository. The public verification key is in `src-tauri/tauri.conf.json`.
+Before publishing, add the GitHub Actions repository secret `TAURI_SIGNING_PRIVATE_KEY`. Keep the matching private key backed up and out of the repository; the public verification key is in `src-tauri/tauri.conf.json`.
 
-To publish a version, update the version in `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `src-tauri/tauri.conf.json`, then push a matching tag such as `v1.5.10`.
+## Legal
 
-## License and attribution
-
-The source is licensed under GPL-3.0-or-later. See `LICENSE`, `LICENSES/`, and `THIRD_PARTY.md`. `README-FUMEN.md` retains the upstream product overview for reference.
+The source is licensed under GPL-3.0-or-later. See `LICENSE`, `LICENSES/`, and `THIRD_PARTY.md`. [UPSTREAM.md](UPSTREAM.md) records source provenance and attribution. See [TERMS.md](TERMS.md) and [PRIVACY.md](PRIVACY.md) for the online features.

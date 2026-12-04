@@ -1,5 +1,5 @@
-/* window-host.ts — the window's visualizer plays from Fumen's player: its song through the
- * analysers (lib/eq), at the time you hear it, and answers osu! while Fumen plays along with it
+/* window-host.ts — the window's visualizer plays from osu!mate's player: its song through the
+ * analysers (lib/eq), at the time you hear it, and answers osu! while osu!mate plays along with it
  * (Follow osu!). */
 import { api, fileUrl, fumenUrl, mediaUrl, thumbUrl } from "../../lib/api";
 import { loadChart } from "../../lib/charts";

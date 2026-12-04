@@ -6,7 +6,7 @@
 //! Like collections, slots keep difficulties by MD5, so they survive rescans; they keep osu!'s
 //! beatmap id too, which exports need. A difficulty that isn't in the library comes as its chart
 //! off the mirrors (never osu!'s servers): the slot keeps what the chart says ([`Online`]), the
-//! file stays in Fumen's cache for its pp, and once the set is in the library the slot finds it by
+//! file stays in osu!mate's cache for its pp, and once the set is in the library the slot finds it by
 //! its MD5 like any other.
 use std::path::{Path, PathBuf};
 
@@ -74,7 +74,7 @@ pub struct Online {
     pub holds: u32,
     /// without mods (rosu-pp's, osu!'s within a hair)
     pub sr: f64,
-    /// osu!mania: Fumen's pattern category ("Jumpstream", "… SV")
+    /// osu!mania: osu!mate's pattern category ("Jumpstream", "… SV")
     #[serde(skip_serializing_if = "Option::is_none")]
     pub category: Option<String>,
 }
@@ -361,7 +361,7 @@ fn cache_path(dir: &Path, beatmap: i64) -> PathBuf {
     dir.join(format!("{beatmap}.osu"))
 }
 
-/// The chart of osu!'s difficulty `beatmap`: from `dir` (Fumen's cache), else from the mirrors
+/// The chart of osu!'s difficulty `beatmap`: from `dir` (osu!mate's cache), else from the mirrors
 /// (and kept there). With `md5`, a kept file that isn't that one is fetched again. Returns the
 /// text and its MD5.
 pub fn online_chart(dir: &Path, beatmap: i64, md5: Option<&str>) -> Result<(String, String)> {

@@ -1,11 +1,11 @@
-//! Fumen's own collections. Like lazer's and stable's, a collection holds difficulties by their
+//! osu!mate's own collections. Like lazer's and stable's, a collection holds difficulties by their
 //! MD5 (the .osu file's hash), so it survives rescans, outlives a map being deleted and goes into
 //! either game as it is. The UI works with the library's difficulty ids; this resolves them both ways.
 //!
 //! A smart collection holds a saved search instead (the UI's filters as JSON, opaque here) and
 //! fills itself from the library; nothing is added to or taken out of it by hand.
 //!
-//! Out of Fumen they go into lazer (lazer_import.rs, which writes them with lazer's own code) or
+//! Out of osu!mate they go into lazer (lazer_import.rs, which writes them with lazer's own code) or
 //! into a stable `collection.db` (written here; stable and Collection Manager read it).
 use std::io::Write;
 use std::path::Path;
@@ -41,7 +41,7 @@ pub struct Collection {
 
 fn clean_query(query: &str) -> Result<String> {
     if query.len() > MAX_QUERY || serde_json::from_str::<serde_json::Value>(query).map(|v| !v.is_object()).unwrap_or(true) {
-        return Err(Error::known("bad-query", "That isn't a search Fumen can keep."));
+        return Err(Error::known("bad-query", "That isn't a search osu!mate can keep."));
     }
     Ok(query.to_string())
 }
@@ -170,7 +170,7 @@ pub fn set_query(conn: &Connection, id: &str, query: &str) -> Result<()> {
     Ok(())
 }
 
-/// A Fumen copy of one of lazer's collections, missing difficulties included.
+/// A osu!mate copy of one of lazer's collections, missing difficulties included.
 pub fn copy_lazer(conn: &mut Connection, lazer_id: &str, name: &str) -> Result<String> {
     let tx = conn.transaction()?;
     let md5s: Vec<String> = {
@@ -229,9 +229,9 @@ pub fn remove(conn: &mut Connection, id: &str, map_ids: &[String]) -> Result<usi
     Ok(removed)
 }
 
-// ── out of Fumen ────────────────────────────────────────────────────────
+// ── out of osu!mate ────────────────────────────────────────────────────────
 
-/// A collection the UI wants out of Fumen; a smart one comes with its members (library ids).
+/// A collection the UI wants out of osu!mate; a smart one comes with its members (library ids).
 #[derive(Deserialize, Debug)]
 pub struct Pick {
     pub id: String,
@@ -242,7 +242,7 @@ pub struct Pick {
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Outgoing {
-    /// Fumen's id
+    /// osu!mate's id
     pub key: String,
     pub lazer_id: Option<String>,
     pub name: String,
@@ -272,7 +272,7 @@ pub fn outgoing(conn: &Connection, picks: &[Pick]) -> Result<Vec<Outgoing>> {
     Ok(out)
 }
 
-/// Remembers which lazer collection a Fumen one went into.
+/// Remembers which lazer collection a osu!mate one went into.
 pub fn set_lazer_id(conn: &Connection, id: &str, lazer_id: &str) -> Result<()> {
     conn.execute("UPDATE collections SET lazer_id = ?2 WHERE id = ?1", params![id, lazer_id])?;
     Ok(())

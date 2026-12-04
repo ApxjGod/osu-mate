@@ -18,7 +18,7 @@ const GREAT: Result = 1;
 const DROP: Result = 3;
 const SCORE = [0, 300, 0, 300, 0, 0];
 
-/** Mods that move the catcher or the objects in ways Fumen doesn't replay. */
+/** Mods that move the catcher or the objects in ways osu!mate doesn't replay. */
 const UNREPLAYED = new Set(["RX", "AP", "FF", "FR", "MF", "NS", "MG", "WU", "WD", "AS", "DA", "SG"]);
 
 /** The mods of an osu!catch score that keep it from being replayed here (empty: it can be). */

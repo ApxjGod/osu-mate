@@ -100,7 +100,7 @@ export function setMenu(
   openMenu(at, entries, { minWidth: 220 });
 }
 
-/** Which collection to put difficulties in: Fumen's, each marked when they're all in it already,
+/** Which collection to put difficulties in: osu!mate's, each marked when they're all in it already,
  * or a new one. */
 export function collectionPicker(at: Element | { x: number; y: number }, mapIdxs: number[]): void {
   const cols = fumenCollections().filter((c) => !isSmart(c));
@@ -132,8 +132,8 @@ export async function newCollection(mapIdxs: number[] = []): Promise<string | nu
   return name ? createCollection(name, mapIdxs) : null;
 }
 
-/** The menu of a collection (sidebar, collection page): Fumen's can be renamed and deleted; one of
- * lazer's can be copied into Fumen to change it. */
+/** The menu of a collection (sidebar, collection page): osu!mate's can be renamed and deleted; one of
+ * lazer's can be copied into osu!mate to change it. */
 export function collectionMenu(
   at: Element | { x: number; y: number },
   id: string,
@@ -178,12 +178,12 @@ export function collectionMenu(
   if (!lazer) return;
   openMenu(at, [
     {
-      label: t("Copy into Fumen"),
+      label: t("Copy into osu!mate"),
       icon: "copy",
       hint: t("to change it"),
       action: () => void (async () => {
-        const name = await uiPrompt(lazer.from === "stable" ? t("A Fumen collection you can add to and take from. stable's stays as it is.") : t("A Fumen collection you can add to and take from. lazer's stays as it is."), {
-          title: t("Copy into Fumen"),
+        const name = await uiPrompt(lazer.from === "stable" ? t("A osu!mate collection you can add to and take from. stable's stays as it is.") : t("A osu!mate collection you can add to and take from. lazer's stays as it is."), {
+          title: t("Copy into osu!mate"),
           value: lazer.name,
           confirmLabel: t("Copy"),
         });
