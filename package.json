@@ -2,7 +2,7 @@
   "name": "osu-mate",
   "private": true,
   "license": "GPL-3.0-or-later",
-  "version": "1.5.15",
+  "version": "1.5.16",
   "description": "A beatmap library for osu!",
   "type": "module",
   "scripts": {
