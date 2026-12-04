@@ -10,6 +10,7 @@ export type Route =
   | { name: "history" }
   | { name: "skills" }
   | { name: "browse" }
+  | { name: "pp-farm" }
   | { name: "care" }
   /** id: one pool (else the list), on a tab; match: one of its matches */
   | { name: "pools"; id?: string; tab?: "slots" | "matches" | "players"; match?: string }

@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.5.13",
+    "date": "2026-12-04",
+    "en": [
+      "New: Browse community skins with image previews, creator credits and original source links; save and share your own skin collection. Browse and PP Maps remember filters and recently viewed items; Surprise me and keyboard shortcuts make discovery quicker. Practice lists copy as linked maps. Discord Rich Presence puts live pp first and shows the map cover and play timer."
+    ],
+    "de": [
+      "Neu: Durchsuche Community-Skins mit Bildvorschau, Creator-Angaben und Links zur Originalquelle; speichere und teile deine eigene Skin-Sammlung. Browse und PP Maps merken Filter und zuletzt angesehene Inhalte; Surprise me und Tastenkürzel erleichtern die Suche. Übungslisten lassen sich als verlinkte Maps kopieren. Discord Rich Presence zeigt pp zuerst, dazu das Map-Cover und den Spieltimer."
+    ]
+  },
+  {
     "version": "1.5.12",
     "date": "2026-12-04",
     "en": [

@@ -122,6 +122,8 @@ export class SkillsView {
   private rec: { state: "idle" | "loading" | "error" | "done"; result?: OsuPractice; error?: string; token?: object } = { state: "idle" };
   /** practice: all skillsets, not just the weakest shown */
   private recAll = false;
+  private recSource: "all" | "library" | "new" = "all";
+  private recMods = "all";
 
   constructor() {
     this.el = document.createElement("section");
@@ -546,17 +548,27 @@ export class SkillsView {
     if (this.rec.state !== "done") {
       return `<section class="practice">${head(`<button class="btn btn-sm rec-load" type="button">${icon("compass")}<span>${t("Find practice maps")}</span></button>`)}</section>`;
     }
-    const groups = this.rec.result ?? [];
+    const groups = (this.rec.result ?? []).map((g) => ({ ...g, picks: g.picks.filter((r) => (this.recSource === "all" || (this.recSource === "library") === !!r.inLibrary) && (this.recMods === "all" || r.mods.join("") === this.recMods)) })).filter((g) => g.picks.length);
+    const filters = `<div class="rec-filters"><label>${t("Maps")} <select class="rec-source"><option value="all" ${this.recSource === "all" ? "selected" : ""}>${t("All maps")}</option><option value="library" ${this.recSource === "library" ? "selected" : ""}>${t("In your library")}</option><option value="new" ${this.recSource === "new" ? "selected" : ""}>${t("New maps")}</option></select></label><label>${t("Mods")} <select class="rec-mods">${["all", "", "DT", "HR", "HD", "HDDT", "HRDT", "HDHR"].map((m) => `<option value="${m}" ${this.recMods === m ? "selected" : ""}>${m === "all" ? t("Any mods") : m || t("No mod")}</option>`).join("")}</select></label></div>`;
+    const share = `<button class="btn btn-ghost btn-sm rec-share" type="button">${t("Share practice list")}</button>`;
     if (!groups.length) {
-      return `<section class="practice">${head(`<button class="btn btn-sm rec-load" type="button">${t("Refresh")}</button>`)}<div class="practice-none">${t("No practice maps found right now.")}</div></section>`;
+      return `<section class="practice">${head(`<button class="btn btn-sm rec-load" type="button">${t("Refresh")}</button>${share}`)}${filters}<div class="practice-none">${t("No practice maps found for these filters. Try another source or mod.")}</div></section>`;
     }
     const shown = this.recAll ? groups : groups.slice(0, PRACTICE_GROUPS);
     const toggle = groups.length > PRACTICE_GROUPS ? `<button class="btn btn-ghost btn-sm rec-all" type="button">${this.recAll ? t("Weakest only") : t("All {n} skillsets", { n: num(groups.length) })}</button>` : "";
     return `
       <section class="practice">
-        ${head(toggle)}
+        ${head(`${toggle}${share}`)}
+        ${filters}
         <div class="practice-groups">${shown.map((g) => stdPracticeGroup(g)).join("")}</div>
       </section>`;
+  }
+
+  private sharePractice(): void {
+    const rows = (this.rec.result ?? []).flatMap((g) => g.picks.filter((r) => (this.recSource === "all" || (this.recSource === "library") === !!r.inLibrary) && (this.recMods === "all" || r.mods.join("") === this.recMods))).slice(0, 40);
+    if (!rows.length) return void toast(t("No practice maps match those filters."));
+    const text = rows.map((r) => `- [${r.artist} — ${r.title} [${r.version}]](https://osu.ppy.sh/beatmapsets/${r.setId})`).join("\n");
+    void navigator.clipboard.writeText(`${t("osu! practice list")}\n${text}`).then(() => toast(t("Practice links copied"), { kind: "success" }), () => toast(t("Couldn't access the clipboard"), { kind: "danger" }));
   }
 
   /** The osu!standard tab: the same radar and skill list as osu!mania, from lib/osu-standard. */
@@ -1048,6 +1060,11 @@ export class SkillsView {
   }
 
   private bind(): void {
+    this.el.addEventListener("change", (e) => {
+      const target = e.target as HTMLSelectElement;
+      if (target.matches(".rec-source")) { this.recSource = target.value as typeof this.recSource; this.render(); }
+      else if (target.matches(".rec-mods")) { this.recMods = target.value; this.render(); }
+    });
     this.el.addEventListener("keydown", (e) => {
       if (this.mode === "standard" && e.key === "Enter" && (e.target as Element).closest(".cmp-field")) {
         e.preventDefault();
@@ -1080,6 +1097,7 @@ export class SkillsView {
           return openGoalDialog({ kind: "osu-skill", ruleset: "osu", stdSkills: this.std.result!.skills.map((s) => ({ id: s.id, label: s.label, value: s.value, confidence: s.confidence })) });
         }
         if (target.closest(".rec-load")) return this.startStdPractice();
+        if (target.closest(".rec-share")) return this.sharePractice();
         if (target.closest(".rec-all")) {
           this.recAll = !this.recAll;
           return this.render();

@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "osu!mate",
-  "version": "1.5.12",
+  "version": "1.5.13",
   "identifier": "dev.osumate.desktop",
   "build": {
     "frontendDist": "../dist",
@@ -28,11 +28,11 @@
     "security": {
       "csp": {
         "default-src": "'self' ipc: http://ipc.localhost",
-        "img-src": "'self' data: blob: fumen: http://fumen.localhost https://assets.ppy.sh https://a.ppy.sh",
+        "img-src": "'self' data: blob: fumen: http://fumen.localhost https://assets.ppy.sh https://a.ppy.sh https://cdn.osuskins.org",
         "media-src": "'self' blob: fumen: http://fumen.localhost http://127.0.0.1:* https://catboy.best https://osu.direct",
         "style-src": "'self' 'unsafe-inline'",
         "font-src": "'self' data:",
-        "connect-src": "'self' ipc: http://ipc.localhost fumen: http://fumen.localhost ws://127.0.0.1:24050 ws://localhost:24050 ws://127.0.0.1:* ws://localhost:*",
+        "connect-src": "'self' ipc: http://ipc.localhost fumen: http://fumen.localhost https://data.osu-pps.com ws://127.0.0.1:24050 ws://localhost:24050 ws://127.0.0.1:* ws://localhost:*",
         "object-src": "'none'",
         "frame-src": "'self'",
         "base-uri": "'none'",

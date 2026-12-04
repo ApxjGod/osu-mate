@@ -333,3 +333,4 @@
 }
 .skills-missing > span { flex: 1; min-width: 0; }
 .skills-missing > .ic:first-child { flex: none; color: var(--t3); }
+.rec-filters{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 14px}.rec-filters label{display:flex;align-items:center;gap:8px;color:var(--t3);font-size:12px}.rec-filters select{background:var(--surface-2);color:inherit;border:0;border-radius:8px;padding:8px 10px}

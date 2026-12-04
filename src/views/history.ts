@@ -871,7 +871,7 @@ function playTiles(plays: Play[], lifetimeCount?: number): string {
           : t("none yet"),
     ),
     tile(t("Difficulties"), num(maps.size), t("{n} in your library", { n: num(inLib) })),
-    tile(t("Days played"), num(days.length), tn(longestStreak(days), "longest streak {n} day", "longest streak {n} days")),
+    tile(t("Days in synced scores"), num(days.length), t("Based on {n} available score records", { n: num(plays.length) })),
     tile(t("Accuracy"), passes.length ? pct(acc) : "–", passes.length ? tn(passes.length, "average of the last {n} pass", "average of the last {n} passes") : t("no passes yet")),
   ].join("");
 }

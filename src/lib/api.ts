@@ -239,6 +239,7 @@ export const api = {
   /** reads the player's scores on one difficulty (osu!'s id) from osu!; how many were new */
   syncMapScores: (beatmapId: number, modes: number[]) => invoke<number>("sync_map_scores", { beatmapId, modes }),
   /** Fumen's own collections (lib/collections.ts); maps are library difficulty ids */
+  searchSkinCatalog: (query: string, mode: string | null) => invoke<{ slug: string; name: string; creator: string; preview?: string; uses?: number; modes: string[] }[]>("search_skin_catalog", { query, mode }),
   getCollections: () => invoke<FumenCollection[]>("get_collections"),
   createCollection: (name: string, maps: string[] = []) => invoke<string>("create_collection", { name, maps }),
   copyLazerCollection: (id: string, name: string) => invoke<string>("copy_lazer_collection", { id, name }),

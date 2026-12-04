@@ -74,10 +74,11 @@ function askTerms(later: boolean): Promise<boolean> {
     bd.innerHTML = `
       <div class="modal-panel dialog consent" role="dialog" aria-modal="true" aria-labelledby="consent-title">
         <div class="dialog-title" id="consent-title">${t("Online features and downloads")}</div>
-        <div class="dialog-msg">${t("osu!mate works on your computer, and your library, playing and everything else in it work without this. Searching and downloading maps, logging in with osu!, the cloud and comparing with other players go online, and they come with a few terms:")}</div>
+        <div class="dialog-msg">${t("osu!mate works on your computer, and your library, playing and everything else in it work without this. Searching and downloading maps and skins, logging in with osu!, the cloud and comparing with other players go online, and they come with a few terms:")}</div>
         <ul class="consent-terms">
           <li>${t("When you log in, osu!mate sends you to osu!'s own sign-in page. osu!mate's login service securely exchanges the authorization code; your osu! password is entered only on osu!'s website. Your osu! data requests go directly to osu!.")}</li>
           <li>${t("Searching and downloading beatmaps connects to community mirror services. Their availability and terms are controlled by those services.")}</li>
+          <li>${t("Skin previews use osuskins.org's public index and preview images. Downloads stay on the creator's linked page.")}</li>
           <li>${t("osu!mate does not contact Fumen servers. Cloud sync is unavailable in this build; your local library and scores stay on this PC.")}</li>
         </ul>
         <div class="consent-login" hidden>${t("You're logged in with osu!. Turning online features off logs you out of osu! on this PC.")}</div>

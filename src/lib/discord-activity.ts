@@ -28,7 +28,7 @@ export function chartWords(m: MapRow | null, rate: number): string {
 /** The play as it goes, e.g. "98.42% · 412x · 187 pp · ♥ 142". */
 export function playWords(now: TosuNow, pulse: number | null): string {
   const p = now.play;
-  const parts = p.hits > 0 ? [`${fixed(p.accuracy, 2)}%`, `${p.combo}x`, p.pp !== null ? `${Math.round(p.pp)} pp` : ""] : [];
+  const parts = p.hits > 0 ? [p.pp !== null ? `${Math.round(p.pp)} pp` : "", `${fixed(p.accuracy, 2)}%`, `${p.combo}x`] : [];
   if (pulse !== null) parts.push(`♥ ${Math.round(pulse)}`);
   return parts.filter(Boolean).join(" · ");
 }
@@ -55,7 +55,7 @@ export function osuActivity(now: TosuNow, m: MapRow | null, set: SetRow | null, 
   if (picking) state = ["Picking a map", chart].filter(Boolean).join(" · ");
   else if (results && now.results) {
     const r = now.results;
-    state = [`${r.rank}`, `${fixed(r.accuracy, 2)}%`, r.pp !== null ? `${Math.round(r.pp)} pp` : ""].filter(Boolean).join(" · ");
+    state = [r.pp !== null ? `${Math.round(r.pp)} pp` : "", `${r.rank}`, `${fixed(r.accuracy, 2)}%`].filter(Boolean).join(" · ");
   } else state = playWords(now, pulse) || chart || "Playing";
   const activity: Activity = {
     type: 0,

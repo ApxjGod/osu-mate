@@ -49,6 +49,7 @@ mod protocol;
 mod media_server;
 mod settings;
 mod skins;
+mod skin_catalog;
 mod stable;
 mod stable_import;
 mod stars;
@@ -2160,6 +2161,14 @@ async fn search_mirrors(query: mirror_search::Query) -> Result<mirror_search::Pa
         .map_err(|e| Error::known("internal", e.to_string()))?
 }
 
+/// A previewable community skin index. Downloads remain on the creator's page at osuskins.org.
+#[tauri::command]
+async fn search_skin_catalog(query: String, mode: Option<String>) -> Result<Vec<skin_catalog::Skin>> {
+    tauri::async_runtime::spawn_blocking(move || skin_catalog::search(&query, mode.as_deref()))
+        .await
+        .map_err(|e| Error::known("internal", e.to_string()))?
+}
+
 /// Downloads the sets behind pasted osu! links and imports them into lazer (see
 /// `lazer_import.rs` for when that's allowed), then updates Fumen's library. With `target`
 /// "stable" they go into osu!stable's Songs folder instead (`stable_import.rs`, only while that's
@@ -2686,6 +2695,7 @@ pub fn run() {
             cancel_import,
             find_played_sets,
             search_mirrors,
+            search_skin_catalog,
             replays_for_map,
             get_replay,
             live_plays,
