@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.5.18",
+    "date": "2026-12-04",
+    "en": [
+      "Fix: Discord Rich Presence now observes tosu independently of the Follow osu! audio-sync setting. Settings explain the Discord desktop and tosu requirements."
+    ],
+    "de": [
+      "Behoben: Discord Rich Presence liest tosu jetzt unabhängig von Follow osu!. Die Einstellungen erklären nun die Voraussetzungen für Discord Desktop und tosu."
+    ]
+  },
+  {
     "version": "1.5.17",
     "date": "2026-12-04",
     "en": [

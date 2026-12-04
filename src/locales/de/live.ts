@@ -96,8 +96,8 @@ export const live: Record<string, string> = {
   "When osu! runs and tosu doesn't, osu!mate starts it in the background.": "Läuft osu! ohne tosu, startet osu!mate tosu im Hintergrund.",
   "Song select on this screen": "Songauswahl auf diesem Bildschirm",
   "Discord status": "Discord-Status",
-  "Shows your friends the map you play in osu!, with its cover, your accuracy, combo and pp as you go, the chart's patterns and dan, and buttons to the map and to osu!mate. Without osu!, the song osu!mate plays. Turn osu!'s own Discord status off so there aren't two.":
-    "Zeigt deinen Freunden die Map, die du in osu! spielst, mit Cover, deiner Accuracy, Combo und pp während des Plays, den Patterns und dem Dan des Charts und Buttons zur Map und zu osu!mate. Ohne osu! den Song, den osu!mate abspielt. Schalte osu!s eigenen Discord-Status aus, damit es nicht zwei gibt.",
+  "Needs Discord desktop and tosu (tosu.app) running for osu! activity; Follow osu! can stay off. Shows your map with its cover, accuracy, combo, pp and timer as you play, plus chart patterns, dan and links. Without osu!, it shows osu!mate's music. Turn off osu!'s own Discord status to avoid duplicates.":
+    "Für die osu!-Aktivität müssen Discord Desktop und tosu (tosu.app) laufen; Follow osu! kann ausgeschaltet bleiben. Zeigt deine Map mit Cover, Accuracy, Combo, pp und Timer sowie Patterns, Dan und Links. Ohne osu! wird die Musik von osu!mate angezeigt. Schalte osu!s eigenen Discord-Status aus, um doppelte Einträge zu vermeiden.",
   "Pulse in Discord": "Puls in Discord",
   "Your pulse in the status too, while a heart rate monitor is connected.": "Auch deinen Puls im Status, solange ein Pulsmesser verbunden ist.",
   "Not in this build yet.": "In diesem Build noch nicht dabei.",

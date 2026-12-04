@@ -313,7 +313,7 @@ export class SettingsView {
           <div class="setting-row">
             <div class="setting-text">
               <div class="setting-title">${t("Discord status")}</div>
-              <div class="setting-desc">${t("Shows your friends the map you play in osu!, with its cover, your accuracy, combo and pp as you go, the chart's patterns and dan, and buttons to the map and to osu!mate. Without osu!, the song osu!mate plays. Turn osu!'s own Discord status off so there aren't two.")}<span class="s-discord-state"></span></div>
+              <div class="setting-desc">${t("Needs Discord desktop and tosu (tosu.app) running for osu! activity; Follow osu! can stay off. Shows your map with its cover, accuracy, combo, pp and timer as you play, plus chart patterns, dan and links. Without osu!, it shows osu!mate's music. Turn off osu!'s own Discord status to avoid duplicates.")}<span class="s-discord-state"></span></div>
             </div>
             <input type="checkbox" role="switch" data-pref="discord" aria-label="${t("Discord status")}" ${p.discord ? "checked" : ""} />
           </div>

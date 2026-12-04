@@ -1,5 +1,5 @@
 /* discord.ts — osu!mate's status in Discord (Rich Presence, 1.4 Live; src-tauri/src/discord.rs keeps
- * the connection and the pace). While osu! plays a map (tosu, lib/tosu-follow): the map with its
+ * the connection and the pace). While osu! plays a map (tosu, lib/tosu): the map with its
  * mods, accuracy, combo and pp as they go, the pulse (lib/heart), the chart's stars at the rate,
  * patterns and dan, its cover, and buttons to the map and to osu!mate's site. In song select, the map
  * being picked. Without osu!, the song osu!mate itself plays, as music. Nothing otherwise.
@@ -10,8 +10,8 @@ import { api, isTauri } from "./api";
 import { musicActivity, osuActivity, type Activity } from "./discord-activity";
 import { heart } from "./heart";
 import { events, store } from "./store";
-import { STATE, type TosuNow } from "./tosu";
-import { follow } from "./tosu-follow";
+import { readTosu, STATE, type TosuNow } from "./tosu";
+import { follow, TOSU_URL } from "./tosu-follow";
 import type { MapRow, SetRow } from "./types";
 import { player } from "../player";
 
@@ -22,6 +22,9 @@ const JUMP = 2500;
 
 class Presence {
   private timer = 0;
+  private retry = 0;
+  private ws: WebSocket | null = null;
+  private observed: TosuNow | null = null;
   private sent = "";
   private maps = new Map<string, string | null>();
   private playStart: number | null = null;
@@ -36,14 +39,48 @@ class Presence {
 
   private start(): void {
     if (this.timer) return;
+    this.connectTosu();
     this.timer = window.setInterval(() => void this.look(), EVERY);
     void this.look();
   }
 
   private stop(): void {
     clearInterval(this.timer);
+    clearTimeout(this.retry);
     this.timer = 0;
+    this.retry = 0;
+    const ws = this.ws;
+    this.ws = null;
+    this.observed = null;
+    ws?.close();
     this.send(null);
+  }
+
+  /** Watch tosu for presence even when the separate Follow osu! audio-sync feature is off. */
+  private connectTosu(): void {
+    if (!this.timer && !store.prefs.discord) return;
+    if (this.ws || this.retry) return;
+    try {
+      const ws = new WebSocket(TOSU_URL);
+      this.ws = ws;
+      ws.addEventListener("message", (event) => {
+        if (this.ws !== ws) return;
+        try { this.observed = readTosu(JSON.parse(String(event.data))); }
+        catch { this.observed = null; }
+      });
+      const reconnect = () => {
+        if (this.ws !== ws) return;
+        this.ws = null;
+        this.observed = null;
+        if (this.timer && store.prefs.discord) {
+          this.retry = window.setTimeout(() => { this.retry = 0; this.connectTosu(); }, 3000);
+        }
+      };
+      ws.addEventListener("close", reconnect, { once: true });
+      ws.addEventListener("error", () => ws.close(), { once: true });
+    } catch {
+      this.retry = window.setTimeout(() => { this.retry = 0; this.connectTosu(); }, 3000);
+    }
   }
 
   private send(a: Activity | null): void {
@@ -66,7 +103,8 @@ class Presence {
   }
 
   private async look(): Promise<void> {
-    const now = follow.connected ? follow.latest : null;
+    this.connectTosu();
+    const now = follow.latest ?? this.observed;
     if (now && now.md5 && now.state !== STATE.menu) {
       const found = await this.map(now.md5);
       if (!this.timer) return;
