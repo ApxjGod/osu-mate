@@ -32,4 +32,4 @@ pub fn ensure_table(conn: &Connection) -> Result<()> {
 
 /// Avoid counting older cloud snapshots as extra local plays when osu! already has that score.
 pub const NOT_LOCAL: &str = "NOT EXISTS (SELECT 1 FROM scores l WHERE l.map_md5 = c.md5 AND ABS(l.date - c.date) <= 2000)
-    AND NOT (c.id LIKE 'st-%' AND EXISTS (SELECT 1 FROM scores l WHERE l.id NOT LIKE 'st-%' AND l.map_md5 = c.md5 AND ABS(l.date - c.date) <= 2000))";
+    AND NOT (c.stable != 0 AND EXISTS (SELECT 1 FROM scores l WHERE l.id NOT LIKE 'st-%' AND l.map_md5 = c.md5 AND ABS(l.date - c.date) <= 2000))";

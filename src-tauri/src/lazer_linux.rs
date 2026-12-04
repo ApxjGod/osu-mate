@@ -46,7 +46,7 @@ fn appimage_dirs(home: &Path) -> Vec<PathBuf> {
 /// Whether a file name is lazer's AppImage ("osu.AppImage", "osu-lazer.AppImage", "osu!.AppImage" …).
 pub fn is_lazer_appimage(name: &str) -> bool {
     let n = name.to_lowercase();
-    n.starts_with("osu") && n.ends_with(".appimage")
+    n.starts_with("osu") && !n.starts_with("osu!mate") && n.ends_with(".appimage")
 }
 
 /// osu!mate's cache for unpacked AppImages: `$XDG_CACHE_HOME/dev.fumen.app/lazer-appimage`.

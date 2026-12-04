@@ -38,9 +38,11 @@ writeJson("package-lock.json", (json) => {
 });
 const cargoPath = join(root, "src-tauri", "Cargo.toml");
 writeFileSync(cargoPath, readFileSync(cargoPath, "utf8").replace(/^version = "[^"]+"/m, `version = "${version}"`));
+const cargoLockPath = join(root, "src-tauri", "Cargo.lock");
+writeFileSync(cargoLockPath, readFileSync(cargoLockPath, "utf8").replace(/(\[\[package\]\]\r?\nname = "osu-mate"\r?\nversion = ")[^"]+("\r?\n)/, `$1${version}$2`));
 conf.version = version;
 writeFileSync(confPath, `${JSON.stringify(conf, null, 2)}\n`);
-run(["add", "package.json", "package-lock.json", "src-tauri/Cargo.toml", "src-tauri/tauri.conf.json"]);
+run(["add", "package.json", "package-lock.json", "src-tauri/Cargo.toml", "src-tauri/Cargo.lock", "src-tauri/tauri.conf.json"]);
 run(["commit", "-m", `Release osu!mate ${version}`]);
 run(["tag", "-a", `v${version}`, "-m", `osu!mate ${version}`]);
 run(["push", "origin", "main", `v${version}`]);
