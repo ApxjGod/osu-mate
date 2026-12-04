@@ -43,6 +43,7 @@ mod secret;
 mod player;
 mod pools;
 mod pp;
+mod pp_catalog;
 mod protocol;
 mod media_server;
 mod settings;
@@ -2056,6 +2057,14 @@ async fn search_skin_catalog(query: String, mode: Option<String>) -> Result<Vec<
         .map_err(|e| Error::known("internal", e.to_string()))?
 }
 
+/// osu-pps allows browser CORS only from its own site, so fetch its public CSV catalog natively.
+#[tauri::command]
+async fn get_pp_map_data(mode: u8) -> Result<pp_catalog::MapData> {
+    tauri::async_runtime::spawn_blocking(move || pp_catalog::fetch(mode))
+        .await
+        .map_err(|e| Error::known("internal", e.to_string()))?
+}
+
 /// Downloads the sets behind pasted osu! links and imports them into lazer (see
 /// `lazer_import.rs` for when that's allowed), then updates osu!mate's library. With `target`
 /// "stable" they go into osu!stable's Songs folder instead (`stable_import.rs`, only while that's
@@ -2581,6 +2590,7 @@ pub fn run() {
             find_played_sets,
             search_mirrors,
             search_skin_catalog,
+            get_pp_map_data,
             replays_for_map,
             get_replay,
             live_plays,

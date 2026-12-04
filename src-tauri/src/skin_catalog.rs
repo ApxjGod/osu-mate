@@ -13,7 +13,7 @@ struct SourceSkin {
     #[serde(rename = "n")]
     name: String,
     #[serde(rename = "a")]
-    creator: String,
+    creator: Option<String>,
     #[serde(rename = "i")]
     preview: Option<String>,
     #[serde(rename = "u")]
@@ -32,6 +32,24 @@ pub struct Skin {
     pub preview: Option<String>,
     pub uses: Option<u64>,
     pub modes: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SourceSkin;
+
+    #[test]
+    fn catalog_entries_allow_missing_creator_preview_and_use_count() {
+        let skin: SourceSkin = serde_json::from_str(
+            r#"{"s":"example","n":"Example skin","a":null,"as":null,"i":null,"u":null,"m":["standard"]}"#,
+        )
+        .unwrap();
+
+        assert_eq!(skin.slug, "example");
+        assert!(skin.creator.is_none());
+        assert!(skin.preview.is_none());
+        assert!(skin.uses.is_none());
+    }
 }
 
 pub fn search(query: &str, mode: Option<&str>) -> Result<Vec<Skin>> {
@@ -76,7 +94,7 @@ pub fn search(query: &str, mode: Option<&str>) -> Result<Vec<Skin>> {
         .into_iter()
         .filter(|s| {
             (query.is_empty()
-                || format!("{} {}", s.name, s.creator)
+                || format!("{} {}", s.name, s.creator.as_deref().unwrap_or(""))
                     .to_lowercase()
                     .contains(&query))
                 && mode.map_or(true, |m| s.modes.iter().any(|x| x.eq_ignore_ascii_case(m)))
@@ -85,7 +103,7 @@ pub fn search(query: &str, mode: Option<&str>) -> Result<Vec<Skin>> {
         .map(|s| Skin {
             slug: s.slug,
             name: s.name,
-            creator: s.creator,
+            creator: s.creator.unwrap_or_else(|| "Unknown creator".to_owned()),
             preview: s.preview,
             uses: s.uses,
             modes: s.modes,

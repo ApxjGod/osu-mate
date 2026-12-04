@@ -1,4 +1,5 @@
 import { needOnline } from "../lib/consent";
+import { api } from "../lib/api";
 import { esc } from "../lib/format";
 import { t } from "../lib/i18n";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -11,7 +12,6 @@ type PpMap = { mods: number; beatmap: number; farm: number; pp: number; version:
 type PpData = { diffs: string; sets: string };
 const MODS = [["Any", null], ["NM", 0], ["HD", 8], ["HR", 16], ["DT", 64], ["HDDT", 72], ["HRDT", 80]] as const;
 const DATA = new Map<number, Promise<PpData>>();
-const ROOT = "https://data.osu-pps.com";
 
 function csv(text: string): string[][] {
   const rows: string[][] = [];
@@ -37,11 +37,7 @@ function records(text: string): Record<string, string>[] {
 function load(mode: number): Promise<PpData> {
   let p = DATA.get(mode);
   if (!p) {
-    p = Promise.all(["diffs", "mapsets"].map(async (kind) => {
-      const response = await fetch(`${ROOT}/maps/${mode}/${kind}.csv`);
-      if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
-      return response.text();
-    })).then(([diffs, sets]) => ({ diffs, sets }));
+    p = api.getPpMapData(mode);
     DATA.set(mode, p);
     p.catch(() => DATA.delete(mode));
   }

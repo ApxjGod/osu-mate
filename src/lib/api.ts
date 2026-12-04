@@ -230,6 +230,7 @@ export const api = {
   syncMapScores: (beatmapId: number, modes: number[]) => invoke<number>("sync_map_scores", { beatmapId, modes }),
   /** osu!mate's own collections (lib/collections.ts); maps are library difficulty ids */
   searchSkinCatalog: (query: string, mode: string | null) => invoke<{ slug: string; name: string; creator: string; preview?: string; uses?: number; modes: string[] }[]>("search_skin_catalog", { query, mode }),
+  getPpMapData: (mode: number) => invoke<{ diffs: string; sets: string }>("get_pp_map_data", { mode }),
   getCollections: () => invoke<FumenCollection[]>("get_collections"),
   createCollection: (name: string, maps: string[] = []) => invoke<string>("create_collection", { name, maps }),
   copyLazerCollection: (id: string, name: string) => invoke<string>("copy_lazer_collection", { id, name }),

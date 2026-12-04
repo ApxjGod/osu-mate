@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.5.17",
+    "date": "2026-12-04",
+    "en": [
+      "Fix: PP Maps now uses osu-pps' current ruleset data paths, and skin browsing handles catalog entries with no listed creator."
+    ],
+    "de": [
+      "Behoben: PP Maps verwendet jetzt die aktuellen Ruleset-Datenpfade von osu-pps, und die Skin-Suche verarbeitet Katalogeinträge ohne angegebenen Creator."
+    ]
+  },
+  {
     "version": "1.5.16",
     "date": "2026-12-04",
     "en": [
