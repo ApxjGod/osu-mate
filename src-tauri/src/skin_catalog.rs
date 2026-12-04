@@ -34,24 +34,6 @@ pub struct Skin {
     pub modes: Vec<String>,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::SourceSkin;
-
-    #[test]
-    fn catalog_entries_allow_missing_creator_preview_and_use_count() {
-        let skin: SourceSkin = serde_json::from_str(
-            r#"{"s":"example","n":"Example skin","a":null,"as":null,"i":null,"u":null,"m":["standard"]}"#,
-        )
-        .unwrap();
-
-        assert_eq!(skin.slug, "example");
-        assert!(skin.creator.is_none());
-        assert!(skin.preview.is_none());
-        assert!(skin.uses.is_none());
-    }
-}
-
 pub fn search(query: &str, mode: Option<&str>) -> Result<Vec<Skin>> {
     let cache = CATALOG.get_or_init(|| Mutex::new(None));
     let mut cached = cache.lock().unwrap_or_else(|e| e.into_inner());
@@ -109,4 +91,22 @@ pub fn search(query: &str, mode: Option<&str>) -> Result<Vec<Skin>> {
             modes: s.modes,
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SourceSkin;
+
+    #[test]
+    fn catalog_entries_allow_missing_creator_preview_and_use_count() {
+        let skin: SourceSkin = serde_json::from_str(
+            r#"{"s":"example","n":"Example skin","a":null,"as":null,"i":null,"u":null,"m":["standard"]}"#,
+        )
+        .unwrap();
+
+        assert_eq!(skin.slug, "example");
+        assert!(skin.creator.is_none());
+        assert!(skin.preview.is_none());
+        assert!(skin.uses.is_none());
+    }
 }
