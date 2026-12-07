@@ -76,6 +76,7 @@ import { HomeView } from "./views/home";
 import { SkillsView } from "./views/skills";
 import { LibraryView } from "./views/library";
 import { SetView } from "./views/set";
+import { OnlineSetView } from "./views/online-set";
 import { SettingsView } from "./views/settings";
 import { softArtByHand } from "./ui/soft-art";
 import { WelcomeView } from "./views/welcome";
@@ -402,6 +403,10 @@ function show(route: Route): void {
       break;
     case "set":
       view = new SetView(route.id, route.map, route.similar);
+      content.appendChild(view.el);
+      break;
+    case "online-set":
+      view = new OnlineSetView(route.set, route.map);
       content.appendChild(view.el);
       break;
     case "score":

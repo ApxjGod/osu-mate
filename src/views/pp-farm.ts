@@ -7,6 +7,8 @@ import { openImport } from "./import";
 import { icon } from "../ui/icons";
 import { toast } from "../ui/controls";
 import { ppFilters, recentMaps, rememberMap, savePpFilters } from "../lib/browse-memory";
+import { go } from "../lib/router";
+import { store } from "../lib/store";
 
 type PpMap = { mods: number; beatmap: number; farm: number; pp: number; version: string; set: number; length: number; stars: number; bpm: number; ar: number; cs: number; od: number; hp: number; title: string; artist: string };
 type PpData = { diffs: string; sets: string };
@@ -88,8 +90,8 @@ export class PpFarmView {
       const add = target.closest<HTMLElement>("[data-add-set]");
       if (add) openImport(`https://osu.ppy.sh/beatmapsets/${add.dataset.addSet}`);
       const view = target.closest<HTMLElement>("[data-view-map]");
-      if (view) { const r = this.filteredRows().find((x) => x.set === Number(view.dataset.viewMap)); if (r) rememberMap({ id: r.set, title: r.title, artist: r.artist, difficultyId: r.beatmap }); void openUrl(`https://osu.ppy.sh/beatmapsets/${view.dataset.viewMap}`); }
-      if (target.closest(".pp-surprise")) { const r = this.filteredRows()[Math.floor(Math.random() * this.filteredRows().length)]; if (r) { rememberMap({ id: r.set, title: r.title, artist: r.artist, difficultyId: r.beatmap }); void openUrl(`https://osu.ppy.sh/beatmapsets/${r.set}`); } }
+      if (view) { const r = this.filteredRows().find((x) => x.set === Number(view.dataset.viewMap)); if (r) this.openDetails(r); }
+      if (target.closest(".pp-surprise")) { const rows = this.filteredRows(); const r = rows[Math.floor(Math.random() * rows.length)]; if (r) this.openDetails(r); }
       if (target.closest(".pp-share")) this.shareFiltered();
       if (target.closest("[data-recent-view]")) void openUrl(`https://osu.ppy.sh/beatmapsets/${(target.closest<HTMLElement>("[data-recent-view]"))!.dataset.recentView}`);
       if (target.closest(".pp-source")) void needOnline().then((on) => { if (on) void openUrl("https://osu-pps.com/#/osu/maps"); });
@@ -184,6 +186,19 @@ export class PpFarmView {
         <div class="pp-card-foot"><div class="pp-card-stat"><span>${t("Farmability")}</span><b>${r.farm.toFixed(2)}</b></div><div class="pp-card-stat"><span>${t("Stars")}</span><b>${r.stars.toFixed(2)}★</b></div><div class="pp-card-stat"><span>${t("Length")}</span><b>${duration}</b></div><img class="pp-thumb" src="${cover}" alt="" loading="lazy"></div>
       </article>`;
     }).join("") : `<div class="panel pp-empty">${t("No maps match those filters.")}</div>`;
+  }
+  private openDetails(r: PpMap): void {
+    rememberMap({ id: r.set, title: r.title, artist: r.artist, difficultyId: r.beatmap });
+    const localSet = store.snap?.sets.find((s) => s.onlineId === r.set && s.maps.length);
+    if (localSet) {
+      const map = localSet.maps.map((i) => store.snap!.maps[i]).find((m) => m.onlineId === r.beatmap);
+      go({ name: "set", id: localSet.id, ...(map ? { map: map.id } : {}) });
+      return;
+    }
+    go({ name: "online-set", map: r.beatmap, set: {
+      id: r.set, title: r.title, artist: r.artist, creator: "", status: 1, plays: 0, favourites: 0, video: false,
+      maps: [{ id: r.beatmap, mode: this.mode, version: r.version, sr: r.stars, cs: r.cs, ar: r.ar, od: r.od, bpm: r.bpm, length: r.length, circles: 0, sliders: 0, matches: true }],
+    } });
   }
   destroy(): void {}
 }

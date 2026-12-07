@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.5.20",
+    "date": "2026-12-07",
+    "en": [
+      "Changed: Opening a map from Browse or PP Maps now opens an osu!mate detail page in the Library style. Maps already in your library open their full chart analysis directly."
+    ],
+    "de": [
+      "Geändert: Beim Öffnen einer Beatmap in Browse oder PP Maps erscheint jetzt eine osu!mate-Detailseite im Bibliotheksstil. Bereits vorhandene Beatmaps öffnen direkt ihre vollständige Chartanalyse."
+    ]
+  },
+  {
     "version": "1.5.19",
     "date": "2026-12-07",
     "en": [

@@ -16,6 +16,8 @@ export type Route =
   | { name: "pools"; id?: string; tab?: "slots" | "matches" | "players"; match?: string }
   /** similar: open the difficulty's similar maps */
   | { name: "set"; id: string; map?: string; similar?: boolean }
+  /** a beatmap set found online, opened in the Library-style detail view */
+  | { name: "online-set"; set: import("./types").FoundSet; map?: number }
   | { name: "collection"; id: string }
   /** a play that just happened (its replay file in lazer's files) */
   | { name: "score"; id: string }

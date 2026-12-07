@@ -10,7 +10,7 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, asApiError } from "../lib/api";
 import { bpm, date, duration, esc, num, pct, srChip, statusLabel } from "../lib/format";
-import { router } from "../lib/router";
+import { go, router } from "../lib/router";
 import { events, store } from "../lib/store";
 import type { FoundMap, FoundSet, LazerImportStatus, MirrorQuery, MirrorSort } from "../lib/types";
 import { player } from "../player";
@@ -811,7 +811,10 @@ export class BrowseView {
       if (target.closest(".br-add")) return this.add([s]);
       if (target.closest(".br-open")) return openLibrarySet(s.id);
       if (target.closest(".br-state")) return openImport();
-      if (target.closest(".br-row")) this.toggle(s.id);
+      if (target.closest(".br-row")) {
+        if (have(libraryIndex(), s.id)) openLibrarySet(s.id);
+        else go({ name: "online-set", set: s });
+      }
     });
     this.el.addEventListener("keydown", (e) => {
       const row = (e.target as Element).closest<HTMLElement>(".br-row");
@@ -819,7 +822,7 @@ export class BrowseView {
       e.preventDefault();
       const id = +row.closest<HTMLElement>(".br-set")!.dataset.set!;
       if (e.key === " ") { const s = this.sets.find((x) => x.id === id); if (s) playPreview(s); }
-      else this.toggle(id);
+      else { const s = this.sets.find((x) => x.id === id); if (s) { if (have(libraryIndex(), s.id)) openLibrarySet(s.id); else go({ name: "online-set", set: s }); } }
     });
     this.el.addEventListener("contextmenu", (e) => {
       const row = (e.target as Element).closest<HTMLElement>(".br-set");

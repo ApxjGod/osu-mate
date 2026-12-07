@@ -160,6 +160,21 @@ body:not(.ambient-off) .set-hero-scrim {
 
 .set-missing { padding-top: 120px; }
 
+/* Online results open with the same set hero and difficulty rows as Library. */
+.online-diff { width: 100%; color: inherit; text-align: left; cursor: pointer; border: 0; font: inherit; }
+.online-diff .diff-main { display: flex; flex-direction: column; min-width: 0; }
+.online-diff .diff-stats { display: block; }
+.online-diff .diff-stats > span { display: flex; flex-direction: column; }
+.online-diff .online-chevron { color: var(--t3); transition: transform .2s; }
+.online-diff.open .online-chevron { transform: rotate(180deg); }
+.online-map-detail { margin-top: 18px; padding: 22px; }
+.online-map-detail h2 { margin: 6px 0 16px; }
+.online-detail-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.online-detail-stats > div { display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: var(--r-lg); background: var(--surface-2); }
+.online-detail-stats span, .online-map-detail p { color: var(--t3); font-size: var(--fs-12); }
+.online-map-detail p { margin: 16px 0 0; }
+@media (max-width: 760px) { .online-detail-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
 @media (max-width: 1180px) {
   .diff { grid-template-columns: 80px minmax(0, 1fr) 140px 18px; }
   .diff-stats { display: none; }
