@@ -1,4 +1,7 @@
 export const browse: Record<string, string> = {
+  "Selected difficulty": "Ausgewählter Schwierigkeitsgrad",
+  "BPM": "BPM",
+  "Add this set to your library to open the full chart analysis, performance details, plays, and similar maps.": "Füge dieses Set deiner Bibliothek hinzu, um die vollständige Chartanalyse, Leistungsdetails, Spielverläufe und ähnliche Maps zu öffnen.",
   "Browse categories": "Entdecken-Kategorien",
   "Beatmaps": "Beatmaps",
   "Skins": "Skins",
