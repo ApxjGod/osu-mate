@@ -34,7 +34,7 @@
         "font-src": "'self' data:",
         "connect-src": "'self' ipc: http://ipc.localhost osumate: http://osumate.localhost https://data.osu-pps.com ws://127.0.0.1:24050 ws://localhost:24050 ws://127.0.0.1:* ws://localhost:*",
         "object-src": "'none'",
-        "frame-src": "'self'",
+        "frame-src": "'self' https://osuskins.org",
         "base-uri": "'none'",
         "form-action": "'none'"
       }

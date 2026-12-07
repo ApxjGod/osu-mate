@@ -516,7 +516,7 @@ export class BrowseView {
     ].filter(Boolean);
     const open = this.open.has(s.id);
     return `
-      <div class="br-set${open ? " open" : ""}" data-set="${s.id}">
+      <div class="br-set${open ? " open" : ""}" data-set="${s.id}" style="--br-cover:url('${cover(s.id)}')">
         <div class="br-row" role="button" tabindex="0" aria-expanded="${open}">
           <span class="br-art">
             <img src="${cover(s.id)}" alt="" loading="lazy" decoding="async" />
@@ -665,7 +665,25 @@ export class BrowseView {
   private openSkin(el: HTMLElement): void {
     const slug = el.dataset.skinSlug!, name = el.dataset.skinName ?? "osu! skin", creator = el.dataset.skinCreator ?? "", preview = el.dataset.skinPreview || undefined;
     rememberSkin({ slug, name, creator, preview }); this.renderSkins();
-    void openUrl(`https://osuskins.org/skin/${encodeURIComponent(slug)}`);
+    const url = `https://osuskins.org/skin/${encodeURIComponent(slug)}`;
+    void needOnline().then((on) => {
+      if (!on) return;
+      document.querySelector<HTMLElement>(".br-skin-detail-backdrop")?.remove();
+      const backdrop = document.createElement("div");
+      backdrop.className = "modal-backdrop dialog-backdrop br-skin-detail-backdrop";
+      backdrop.innerHTML = `<section class="modal-panel br-skin-detail" role="dialog" aria-modal="true" aria-label="${esc(name)}">
+        <header class="br-skin-detail-head"><div><b>${esc(name)}</b><span>${t("by {creator}", { creator: esc(creator) })}</span></div><div class="br-skin-detail-actions"><button class="btn btn-ghost btn-sm br-skin-test" type="button">${t("Test this skin")}</button><button class="icon-btn modal-close br-skin-detail-close" type="button" aria-label="${t("Close")}">${icon("x")}</button></div></header>
+        <p class="br-skin-detail-note">${t("Browse the skin images and use its playable preview below. The preview runs with the skin's own elements.")}</p>
+        <iframe class="br-skin-detail-frame" src="${url}" title="${t("Images and playable preview for {name}", { name: esc(name) })}" allow="autoplay; fullscreen" referrerpolicy="no-referrer"></iframe>
+      </section>`;
+      document.body.appendChild(backdrop);
+      const frame = backdrop.querySelector<HTMLIFrameElement>("iframe")!;
+      const close = () => { frame.src = "about:blank"; backdrop.remove(); document.removeEventListener("keydown", onKey); };
+      const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") close(); };
+      backdrop.addEventListener("click", (event) => { if (event.target === backdrop || (event.target as Element).closest(".br-skin-detail-close")) close(); });
+      backdrop.querySelector(".br-skin-test")!.addEventListener("click", () => void openUrl(url));
+      document.addEventListener("keydown", onKey);
+    });
   }
 
   private shareSkinCollection(): void {

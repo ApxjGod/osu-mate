@@ -1,5 +1,17 @@
 [
   {
+    "version": "1.5.19",
+    "date": "2026-12-07",
+    "en": [
+      "New: PP Maps has expanded filters for pp, length, BPM, stars, AR, CS, OD, and HP, with a cover-led map layout.",
+      "Changed: Browse uses richer library-style beatmap and skin cards. Skin details show the catalog's images and playable preview."
+    ],
+    "de": [
+      "Neu: PP Maps bietet erweiterte Filter für PP, Länge, BPM, Sterne, AR, CS, OD und HP sowie ein Cover-Layout.",
+      "Geändert: Browse zeigt Beatmaps und Skins jetzt in detailreicheren Karten wie in der Bibliothek. Skin-Details enthalten die Katalogbilder und eine spielbare Vorschau."
+    ]
+  },
+  {
     "version": "1.5.18",
     "date": "2026-12-04",
     "en": [

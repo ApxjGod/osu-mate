@@ -36,4 +36,8 @@ export const browse: Record<string, string> = {
   "Skin links copied": "Skin-Links kopiert",
   "Added to your skin collection": "Zur Skin-Sammlung hinzugefügt",
   "Removed from your skin collection": "Aus der Skin-Sammlung entfernt",
+  "by {creator}": "von {creator}",
+  "Test this skin": "Skin testen",
+  "Browse the skin images and use its playable preview below. The preview runs with the skin's own elements.": "Sieh dir die Skin-Bilder an und nutze unten die spielbare Vorschau mit den Elementen dieses Skins.",
+  "Images and playable preview for {name}": "Bilder und spielbare Vorschau für {name}",
 };
