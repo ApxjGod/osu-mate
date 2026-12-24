@@ -127,4 +127,12 @@ export const rust: Record<string, string> = {
   "That device doesn't share a heart rate.": "Dieses Gerät teilt keinen Puls.",
   "Kodou isn't open, or isn't sharing.": "Kodou ist nicht offen oder teilt gerade nicht.",
   "Kodou lost its heart rate monitor.": "Kodou hat die Verbindung zum Pulsmesser verloren.",
+
+  // osu!Collector and the profile
+  "Couldn't reach osu!Collector: {e}": "osu!Collector ist nicht erreichbar: {e}",
+  "That osu!Collector collection wasn't found.": "Diese osu!Collector-Sammlung wurde nicht gefunden.",
+  "osu!Collector returned HTTP {status}.": "osu!Collector antwortete mit HTTP {status}.",
+  "Couldn't read the osu!Collector response: {e}": "Die Antwort von osu!Collector ließ sich nicht lesen: {e}",
+  "osu!Collector returned an unexpected response: {e}": "osu!Collector hat unerwartet geantwortet: {e}",
+  "That osu! ruleset is not supported.": "Dieser osu!-Spielmodus wird nicht unterstützt.",
 };

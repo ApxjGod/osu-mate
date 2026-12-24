@@ -273,6 +273,81 @@ pub struct Fetched {
     pub modes: Vec<i64>,
 }
 
+/// Profile sections not needed by the local score database. Keep their API objects intact so the
+/// UI can display osu!'s medal artwork and the embedded beatmapset/score metadata.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileExtras {
+    pub pinned: Vec<Value>,
+    pub favourites: Vec<Value>,
+    pub favourites_total: u64,
+    pub cover_url: Option<String>,
+    pub achievements: Vec<Value>,
+}
+
+/// osu! only puts achievement ids in its API response. Its profile HTML includes the actual medal
+/// catalogue (names, descriptions and `/medals/web/` art URLs); join it to the earned ids here.
+fn profile_achievements(html: &str, earned: &[Value]) -> Vec<Value> {
+    let Some(start) = html.find("data-initial-data=\"{&quot;achievements&quot;:") else { return Vec::new() };
+    let attr = &html[start + "data-initial-data=\"".len()..];
+    let Some(end) = attr.find('"') else { return Vec::new() };
+    let decoded = attr[..end]
+        .replace("&quot;", "\"")
+        .replace("&#039;", "'")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&");
+    let Ok(data) = serde_json::from_str::<Value>(&decoded) else { return Vec::new() };
+    let by_id: HashMap<i64, &Value> = data["achievements"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|achievement| Some((achievement["id"].as_i64()?, achievement)))
+        .collect();
+    let earned_by_id: HashMap<i64, &Value> = earned
+        .iter()
+        .filter_map(|item| Some((item["achievement_id"].as_i64()?, item)))
+        .collect();
+    let mut unlocked: Vec<Value> = by_id
+        .iter()
+        .map(|(id, item)| {
+            let mut achievement = item.as_object().cloned().unwrap_or_default();
+            if let Some(earned) = earned_by_id.get(id) {
+                achievement.insert("achieved".into(), Value::Bool(true));
+                if let Some(at) = earned.get("achieved_at") { achievement.insert("achieved_at".into(), at.clone()); }
+            } else {
+                achievement.insert("achieved".into(), Value::Bool(false));
+            }
+            Value::Object(achievement)
+        })
+        .collect();
+    unlocked.sort_by(|a, b| {
+        a["grouping"].as_str().cmp(&b["grouping"].as_str())
+            .then_with(|| a["ordering"].as_i64().cmp(&b["ordering"].as_i64()))
+            .then_with(|| a["name"].as_str().cmp(&b["name"].as_str()))
+    });
+    unlocked
+}
+
+pub fn profile_extras(ep: &Endpoints, token: &str, account: &Account, mode: &str) -> Result<ProfileExtras> {
+    if !RULESETS.contains(&mode) {
+        return Err(crate::error::Error::known("invalid-mode", "That osu! ruleset is not supported."));
+    }
+    let id = account.id;
+    let user = api_get(ep, token, &format!("users/{id}/{mode}"))?;
+    let page = crate::osu_auth::page_get(ep, &format!("users/{id}/{mode}"))?;
+    let pinned = api_get(ep, token, &format!("users/{id}/scores/pinned?mode={mode}&limit=10")).ok();
+    let favourites = api_get(ep, token, &format!("users/{id}/beatmapsets/favourite?limit=50&offset=0")).ok();
+    Ok(ProfileExtras {
+        pinned: pinned.and_then(|v| v.as_array().cloned()).unwrap_or_default(),
+        favourites: favourites.and_then(|v| v.as_array().cloned()).unwrap_or_default(),
+        favourites_total: user["favourite_beatmapset_count"].as_u64().unwrap_or(0),
+        cover_url: user["cover"]["url"].as_str().or_else(|| user["cover_url"].as_str()).map(str::to_string),
+        achievements: profile_achievements(&page, user["user_achievements"].as_array().map(Vec::as_slice).unwrap_or_default()),
+    })
+}
+
 impl Fetched {
     fn add(&mut self, v: &Value, mode: i64, best_pos: Option<i64>) {
         let Some((score, beatmap)) = parse_score(v, mode, best_pos) else { return };

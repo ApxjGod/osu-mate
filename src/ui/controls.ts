@@ -12,8 +12,7 @@ import { t } from "../lib/i18n";
 import { icon, type IconName } from "./icons";
 
 export const reduceMotion = (): boolean =>
-  document.documentElement.classList.contains("reduce-motion") ||
-  matchMedia("(prefers-reduced-motion: reduce)").matches;
+  document.documentElement.classList.contains("reduce-motion");
 
 // ════════════════════════════════════════════════════════════════════════════
 // Tooltips

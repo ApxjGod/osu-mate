@@ -1,0 +1,274 @@
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { api, asApiError, osuCoverUrl, thumbUrl } from "../lib/api";
+import { esc, MODE_SHORT, num, pct, rankInfo } from "../lib/format";
+import { historyNow, loadHistory, syncHistory } from "../lib/history";
+import { go, goSection } from "../lib/router";
+import { store } from "../lib/store";
+import type { History, OsuAccount, Play, ProfileExtras } from "../lib/types";
+import { reduceMotion, toast } from "../ui/controls";
+import { icon } from "../ui/icons";
+import { t } from "../lib/i18n";
+import { loginWithOsu } from "./settings";
+
+const MODES = ["osu", "taiko", "fruits", "mania"] as const;
+type Mode = (typeof MODES)[number];
+/** the most best performances the page lists */
+const MAX_BEST = 50;
+
+/** osu!'s medal texts are HTML: only their words */
+const plain = (html: unknown): string => typeof html === "string"
+  ? (new DOMParser().parseFromString(html.replace(/<br\s*\/?>/gi, " "), "text/html").body.textContent ?? "").replace(/\s+/g, " ").trim()
+  : "";
+
+export class ProfileView {
+  readonly el: HTMLElement;
+  private account: OsuAccount | null = null;
+  private history: History | null = null;
+  private extras: ProfileExtras | null = null;
+  private extrasError = false;
+  private tab: "overview" | "medals" = "overview";
+  private showMoreBest = false;
+  private mode: Mode = "osu";
+  private busy = false;
+  private click = (event: Event) => void this.onClick(event);
+
+  constructor() {
+    this.el = document.createElement("section");
+    this.el.className = "view profile-view";
+    this.el.addEventListener("click", this.click);
+    void this.refresh();
+  }
+
+  shown(): void {
+    void this.refresh();
+  }
+
+  destroy(): void {
+    this.el.removeEventListener("click", this.click);
+  }
+
+  private async refresh(force = false): Promise<void> {
+    const [account, history] = await Promise.all([
+      api.osuAccount().catch(() => null),
+      loadHistory(force).catch(() => historyNow()),
+    ]);
+    this.account = account;
+    this.history = history;
+    if (account?.mode && MODES.includes(account.mode)) this.mode = account.mode;
+    await this.loadExtras();
+    this.render();
+  }
+
+  private async loadExtras(): Promise<void> {
+    if (!this.account) { this.extras = null; return; }
+    try { this.extras = await api.getProfileExtras(this.mode); this.extrasError = false; }
+    catch { this.extras = null; this.extrasError = true; }
+  }
+
+  private async onClick(event: Event): Promise<void> {
+    const target = (event.target as Element).closest<HTMLElement>("[data-profile-action]");
+    if (!target || this.busy) return;
+    const action = target.dataset.profileAction;
+    if (action === "mode") {
+      const mode = target.dataset.mode as Mode;
+      if (MODES.includes(mode)) { this.mode = mode; this.showMoreBest = false; await this.loadExtras(); this.render(); }
+    } else if (action === "tab") {
+      this.tab = target.dataset.tab === "medals" ? "medals" : "overview";
+      this.render();
+    } else if (action === "more-best") {
+      this.showMoreBest = !this.showMoreBest;
+      this.render();
+    } else if (action === "medal") {
+      this.toggleMedal(target);
+    } else if (action === "login") {
+      await loginWithOsu();
+      await this.refresh(true);
+    } else if (action === "refresh") {
+      this.busy = true;
+      target.setAttribute("aria-busy", "true");
+      try {
+        this.account = await api.osuRefreshAccount();
+        this.history = await loadHistory(true).catch(() => historyNow());
+        await this.loadExtras();
+        this.render();
+      } catch (error) {
+        toast(asApiError(error).message);
+      } finally { this.busy = false; }
+    } else if (action === "sync") {
+      this.busy = true;
+      target.setAttribute("aria-busy", "true");
+      const result = await syncHistory();
+      this.busy = false;
+      if (!result.ok) toast(result.error.message);
+      else {
+        toast(t("Synced {n} plays", { n: num(result.summary.added) }));
+        this.history = await loadHistory(true).catch(() => historyNow());
+        await this.loadExtras();
+      }
+      this.render();
+    } else if (action === "settings") {
+      goSection({ name: "settings", section: "osu" });
+    } else if (action === "osu-profile" && this.account) {
+      await openUrl(`https://osu.ppy.sh/users/${this.account.id}/${this.mode}`);
+    } else if (action === "map") {
+      const map = this.libraryMap(target.dataset.map ?? "");
+      const set = map && this.getSetFor(map.set);
+      if (set) go({ name: "set", id: set.id, map: map.id });
+    } else if (action === "open-set") {
+      const id = target.dataset.set;
+      if (id) await openUrl(`https://osu.ppy.sh/beatmapsets/${id}`);
+    } else if (action === "open-favourites" && this.account) {
+      await openUrl(`https://osu.ppy.sh/users/${this.account.id}/beatmapsets/favourite`);
+    }
+  }
+
+  private render(): void {
+    const account = this.account;
+    const mode = this.mode;
+    const stats = account ? this.history?.stats[mode] : undefined;
+    const name = account?.username ?? this.history?.player?.name ?? t("osu! player");
+    const plays = (this.history?.plays ?? []).filter((play) => play.mode === MODES.indexOf(mode)).slice(0, 6);
+    const allBest = (this.history?.plays ?? []).filter((play) => play.mode === MODES.indexOf(mode) && play.top !== undefined).sort((a, b) => (a.top ?? 999) - (b.top ?? 999)).slice(0, MAX_BEST);
+    const best = allBest.slice(0, this.showMoreBest ? MAX_BEST : 5);
+    const latest = plays[0];
+    const cover = this.extras?.coverUrl || (latest ? this.cover(latest) : "");
+    const avatar = account?.avatar || (account?.id ? `https://a.ppy.sh/${account.id}` : "");
+    this.el.innerHTML = `
+      <header class="view-head profile-head"><div><h1 class="view-title">${t("Profile")}</h1><p class="view-sub">${t("Your osu! account and play history")}</p></div>
+        ${account ? `<div class="profile-actions"><button class="btn" type="button" data-profile-action="refresh">${icon("refresh")} ${t("Refresh profile")}</button><button class="btn" type="button" data-profile-action="sync">${icon("download")} ${t("Sync scores")}</button></div>` : ""}</header>
+      ${account ? `<section class="profile-hero" style="--profile-cover:url('${esc(cover)}')">
+        <div class="profile-identity"><div class="profile-avatar">${avatar ? `<img src="${esc(avatar)}" alt="" />` : esc(name.slice(0, 1).toUpperCase())}</div>
+          <div class="profile-who"><h2>${esc(name)}</h2><div class="profile-tags"><span>${esc(account.country ?? t("osu! player"))}</span><span>${MODE_SHORT[MODES.indexOf(mode)]}</span></div></div>
+          <button class="btn profile-web" type="button" data-profile-action="osu-profile">${icon("external")} ${t("osu! profile")}</button>
+        </div>
+      </section>
+      <div class="profile-modes" role="tablist" aria-label="${t("Ruleset")}">${MODES.map((m, i) => `<button type="button" role="tab" aria-selected="${m === mode}" data-profile-action="mode" data-mode="${m}">${MODE_SHORT[i]}</button>`).join("")}</div>
+      <section class="profile-stats" aria-label="${t("Profile statistics")}">
+        ${this.stat(t("Performance points"), stats?.pp ?? account.pp, "pp")}
+        ${this.stat(t("Global rank"), stats?.rank ?? account.rank, "#")}
+        ${this.stat(t("Country rank"), stats?.countryRank ?? account.countryRank, "#")}
+        ${this.stat(t("Accuracy"), stats?.accuracy, "%", true)}
+        ${this.stat(t("Play count"), stats?.playCount, "")}
+        ${this.stat(t("Play time"), stats?.playTime, "time")}
+      </section>
+      <nav class="profile-tabs" aria-label="${t("Profile sections")}"><button type="button" data-profile-action="tab" data-tab="overview" aria-current="${this.tab === "overview" ? "page" : "false"}">${t("Overview")}</button><button type="button" data-profile-action="tab" data-tab="medals" aria-current="${this.tab === "medals" ? "page" : "false"}">${t("Medals")} ${this.extras ? `<span>${num(this.extras.achievements.filter((m) => m.achieved === true).length)}</span>` : ""}</button></nav>
+      ${this.tab === "medals" ? this.medals() : `<section class="profile-lower ${this.extras?.pinned.length ? "with-pinned" : "profile-best-only"}"><div class="profile-panel profile-recent"><div class="profile-panel-head"><h2>${t("Best performances")}</h2><div class="profile-best-actions">${allBest.length > 5 ? `<button class="text-btn" type="button" data-profile-action="more-best">${this.showMoreBest ? t("Show less") : t("Show more")}</button>` : ""}<button class="text-btn" type="button" data-profile-action="sync">${t("Sync scores")}</button></div></div>
+        ${best.length ? `<div class="profile-play-list">${best.map((play) => this.play(play, true)).join("")}</div>` : `<div class="profile-empty">${t("No best performances available yet. Sync scores from osu! to load your plays.")}</div>`}
+      </div>${this.extras?.pinned.length ? `<div class="profile-panel profile-overview"><div class="profile-panel-head"><h2>${t("Pinned scores")}</h2></div><div class="profile-play-list">${this.extras.pinned.slice(0, 5).map((score) => this.rawScore(score, true)).join("")}</div></div>` : ""}</section>
+      <section class="profile-panel profile-favourites"><div class="profile-panel-head"><h2>${t("Favourite beatmaps")}</h2><div class="profile-fav-actions"><span class="profile-fav-count">${this.extras ? t("{n} total", { n: num(this.extras.favouritesTotal) }) : ""}</span><button class="text-btn" type="button" data-profile-action="open-favourites">${t("View all")}</button></div></div>
+        ${this.extras?.favourites.length ? `<div class="profile-fav-grid">${this.extras.favourites.slice(0, 12).map((set) => this.favourite(set)).join("")}</div>` : `<div class="profile-empty compact">${this.extrasError ? t("Could not load favourite beatmaps. Try refreshing.") : t("No favourite beatmaps")}</div>`}
+      </section>
+      <section class="profile-lower profile-recent-lower"><div class="profile-panel"><div class="profile-panel-head"><h2>${t("Recent plays")}</h2></div>
+        ${plays.length ? `<div class="profile-play-list">${plays.map((play) => this.play(play)).join("")}</div>` : `<div class="profile-empty">${t("No plays found for this ruleset yet.")}</div>`}
+      </div><div class="profile-panel profile-overview"><div class="profile-panel-head"><h2>${t("osu! profile")}</h2></div>
+        <div class="profile-rankline"><span>${t("Global rank")}</span><strong>#${stats?.rank ? num(stats.rank) : "—"}</strong></div>
+        <div class="profile-rankline"><span>${t("Country rank")}</span><strong>#${stats?.countryRank ? num(stats.countryRank) : "—"}</strong></div>
+        <div class="profile-rankline"><span>${t("Maximum combo")}</span><strong>${stats?.maxCombo ? num(stats.maxCombo) : "—"}×</strong></div>
+        <p class="profile-note">${t("Profile stats come from osu!. Play history includes synced osu! scores and local lazer records.")}</p>
+      </div></section>`}</section>` : `<section class="profile-login card"><div class="profile-login-mark">${icon("radar")}</div><h2>${t("Log in with osu!")}</h2><p>${t("Connect your osu! account to see your profile, ranks and synced plays here.")}</p><button class="btn primary" type="button" data-profile-action="login">${t("Log in with osu!")}</button><button class="text-btn" type="button" data-profile-action="settings">${t("Account settings")}</button></section>`}`;
+  }
+
+  private stat(label: string, value: number | null | undefined, suffix: string, accuracy = false): string {
+    const displayed = value == null ? "—" : accuracy ? pct(value) : suffix === "time" ? this.duration(value) : `${suffix === "#" ? "#" : ""}${num(Math.round(value))}${suffix === "#" ? "" : suffix}`;
+    return `<article class="profile-stat"><span>${label}</span><strong class="num">${displayed}</strong></article>`;
+  }
+
+  private duration(seconds: number): string {
+    const h = Math.floor(seconds / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+    return h ? `${num(h)}h ${num(m)}m` : `${num(m)}m`;
+  }
+
+  private cover(play: Play): string {
+    const map = play.map ? this.libraryMap(play.map) : undefined;
+    if (map) {
+      const row = this.getSetFor(map.set);
+      const bg = map.bg ?? row?.bg;
+      if (bg) return thumbUrl(bg, 900);
+      if (row?.onlineId) return osuCoverUrl(row.onlineId);
+    }
+    const online = play.beatmap !== undefined ? this.history?.beatmaps[play.beatmap] : undefined;
+    if (online?.setId) return osuCoverUrl(online.setId);
+    return "";
+  }
+
+  private libraryMap(id: string) { return store.snap?.maps.find((map) => map.id === id); }
+  private getSetFor(index: number) { return store.snap?.sets[index]; }
+
+  private play(play: Play, best = false): string {
+    const map = play.map ? this.libraryMap(play.map) : undefined;
+    const set = map ? this.getSetFor(map.set) : undefined;
+    const online = play.beatmap !== undefined ? this.history?.beatmaps[play.beatmap] : undefined;
+    const title = set ? `${set.artist} — ${set.title}` : online ? `${online.artist} — ${online.title}` : t("Beatmap");
+    const version = map?.version ?? online?.version ?? "";
+    const grade = rankInfo(play.rank).label;
+    return `<button class="profile-play" type="button" ${play.map ? `data-profile-action="map" data-map="${esc(play.map)}"` : "disabled"}>
+      <span class="profile-play-cover">${this.cover(play) ? `<img loading="lazy" src="${esc(this.cover(play))}" alt="" />` : icon("music")}</span>
+      <span class="profile-play-info"><strong>${esc(title)}</strong><small>${esc(version)}${version ? " · " : ""}${MODE_SHORT[play.mode] ?? t("Custom")}</small></span>
+      <span class="profile-play-result"><strong>${best && play.top ? `#${num(play.top)} · ` : ""}${grade}</strong><small>${pct(play.acc)}${play.pp ? ` · ${num(Math.round(play.pp))}pp` : ""}</small></span>
+    </button>`;
+  }
+
+  private rawScore(score: Record<string, unknown>, pinned = false): string {
+    const beatmap = (score.beatmap ?? {}) as Record<string, unknown>;
+    const set = (score.beatmapset ?? {}) as Record<string, unknown>;
+    const covers = (set.covers ?? {}) as Record<string, unknown>;
+    const title = `${String(set.artist ?? "")} — ${String(set.title ?? t("Beatmap"))}`;
+    const version = String(beatmap.version ?? "");
+    const pp = typeof score.pp === "number" ? `${num(Math.round(score.pp))}pp` : "";
+    const acc = typeof score.accuracy === "number" ? pct(score.accuracy) : "";
+    const grade = String(score.rank ?? "");
+    const image = String(covers.card ?? covers.cover ?? "");
+    const setId = Number(set.id ?? beatmap.beatmapset_id ?? 0);
+    return `<button class="profile-play" type="button" ${setId ? `data-profile-action="open-set" data-set="${setId}"` : "disabled"}>
+      <span class="profile-play-cover">${image ? `<img loading="lazy" src="${esc(image)}" alt="" />` : icon("music")}</span>
+      <span class="profile-play-info"><strong>${esc(title)}</strong><small>${esc(version)}${version ? " · " : ""}${pinned ? t("Pinned") : ""}</small></span>
+      <span class="profile-play-result"><strong>${esc(grade)}</strong><small>${acc}${pp ? ` · ${pp}` : ""}</small></span>
+    </button>`;
+  }
+
+  private favourite(set: Record<string, unknown>): string {
+    const covers = (set.covers ?? {}) as Record<string, unknown>;
+    const image = String(covers.card ?? covers.cover ?? "");
+    const title = `${String(set.artist ?? "")} — ${String(set.title ?? t("Beatmap"))}`;
+    const id = Number(set.id ?? 0);
+    return `<button class="profile-fav" type="button" ${id ? `data-profile-action="open-set" data-set="${id}"` : "disabled"}>
+      <span class="profile-fav-cover">${image ? `<img loading="lazy" src="${esc(image)}" alt="" />` : icon("music")}</span><strong>${esc(title)}</strong><small>${esc(String(set.creator ?? ""))}</small>
+    </button>`;
+  }
+
+  /** every medal osu! has: the ones still to get first, then the player's own */
+  private medals(): string {
+    const all = this.extras?.achievements ?? [];
+    if (!all.length) return `<section class="profile-panel profile-medals"><h2>${t("Medals")}</h2><div class="profile-empty">${this.extrasError ? t("Could not load medals. Try refreshing.") : t("No medals found on this profile.")}</div></section>`;
+    const group = (title: string, list: Record<string, unknown>[], none: string) => `<section class="profile-panel profile-medals"><div class="profile-panel-head"><h2>${title}</h2><span>${num(list.length)}</span></div>
+      ${list.length ? `<div class="profile-medal-grid">${list.map((medal) => this.medal(medal)).join("")}</div>` : `<div class="profile-empty compact">${none}</div>`}</section>`;
+    return `<p class="profile-medal-hint">${t("Select a medal to see how to get it.")}</p>
+      ${group(t("Unobtained"), all.filter((m) => m.achieved !== true), t("You have every medal."))}
+      ${group(t("Obtained"), all.filter((m) => m.achieved === true), t("No medals obtained yet."))}`;
+  }
+
+  private medal(medal: Record<string, unknown>): string {
+    const image = String(medal.icon_url ?? "");
+    return `<button class="profile-medal${medal.achieved === true ? "" : " locked"}" type="button" aria-expanded="false" data-profile-action="medal" data-medal-id="${Number(medal.id)}"><span class="profile-medal-image">${image ? `<img loading="lazy" src="${esc(image)}" alt="" />` : icon("star")}</span><strong>${esc(plain(medal.name) || t("Medal"))}</strong></button>`;
+  }
+
+  /** opens a medal's details under it (closing the one open before), without redrawing the page */
+  private toggleMedal(card: HTMLElement): void {
+    const wasOpen = card.getAttribute("aria-expanded") === "true";
+    this.el.querySelector(".profile-medal-detail")?.remove();
+    this.el.querySelector('.profile-medal[aria-expanded="true"]')?.setAttribute("aria-expanded", "false");
+    if (wasOpen) return;
+    const medal = this.extras?.achievements.find((m) => Number(m.id) === Number(card.dataset.medalId));
+    if (!medal) return;
+    card.setAttribute("aria-expanded", "true");
+    const description = plain(medal.description);
+    const how = plain(medal.instructions);
+    const mode = MODES.indexOf(medal.mode as Mode);
+    const date = medal.achieved === true ? String(medal.achieved_at ?? "").slice(0, 10) : "";
+    const facts = [plain(medal.grouping), mode >= 0 ? MODE_SHORT[mode] : "", date ? t("Obtained on {date}", { date }) : ""].filter(Boolean);
+    card.insertAdjacentHTML("afterend", `<div class="profile-medal-detail" role="status"><strong>${esc(plain(medal.name) || t("Medal"))}</strong>${description ? `<p>${esc(description)}</p>` : ""}
+      <h3>${t("How to get it")}</h3><p>${how ? esc(how) : t("osu! doesn't say how to get this medal.")}</p>${facts.length ? `<small>${esc(facts.join(" · "))}</small>` : ""}</div>`);
+    this.el.querySelector(".profile-medal-detail")?.scrollIntoView({ block: "nearest", behavior: reduceMotion() ? "auto" : "smooth" });
+  }
+}

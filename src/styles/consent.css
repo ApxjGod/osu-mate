@@ -172,9 +172,7 @@ body.fumen-blocked > :not(.fumen-block) { visibility: hidden; }
   80% { transform: translateX(2px); }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .fumen-block *,
-  .fumen-block *::after { animation: none !important; }
-  .fumen-block-badge .ring,
-  .fumen-block-badge .slash { stroke-dashoffset: 0; }
-}
+:root.reduce-motion .fumen-block *,
+:root.reduce-motion .fumen-block *::after { animation: none !important; }
+:root.reduce-motion .fumen-block-badge .ring,
+:root.reduce-motion .fumen-block-badge .slash { stroke-dashoffset: 0; }

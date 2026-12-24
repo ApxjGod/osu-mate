@@ -785,6 +785,15 @@ export interface History {
   beatmaps: OnlineMap[];
 }
 
+/** Additional profile data returned by osu!'s user profile endpoints. */
+export interface ProfileExtras {
+  pinned: Record<string, unknown>[];
+  favourites: Record<string, unknown>[];
+  favouritesTotal: number;
+  coverUrl?: string | null;
+  achievements: Record<string, unknown>[];
+}
+
 export interface SyncSummary {
   added: number;
   total: number;
@@ -924,6 +933,18 @@ export interface FoundSet {
   video: boolean;
   /** the searched ruleset's difficulties (every one without), easiest first */
   maps: FoundMap[];
+}
+
+/** Public osu!Collector collection metadata, fetched by the native app. */
+export interface CollectorCollection {
+  id: number;
+  name: string;
+  description?: string;
+  uploader: string;
+  beatmapCount: number;
+  favourites: number;
+  setIds: number[];
+  beatmapIds: number[];
 }
 
 export interface MirrorPage {

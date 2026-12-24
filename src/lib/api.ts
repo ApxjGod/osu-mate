@@ -13,7 +13,7 @@ import type { Match, MatchPatch } from "./matches";
 import type { Pool, PoolKind } from "./pools";
 import type { SitTry } from "./sittings";
 import type {
-  CareReport, ApiError,
+  CareReport, ApiError, CollectorCollection,
   ChartData,
   ChartSounds,
   OnlineReplayEntry,
@@ -23,6 +23,7 @@ import type {
   PpHits, PpSheet,
   CollectionPick, FumenCollection,
   History,
+  ProfileExtras,
   ImportProgress,
   ImportSummary,
   PlayedFound,
@@ -224,6 +225,7 @@ export const api = {
     if (raw instanceof ArrayBuffer) return JSON.parse(new TextDecoder().decode(raw)) as History;
     return raw;
   },
+  getProfileExtras: (mode: string) => invoke<ProfileExtras>("get_profile_extras", { mode }),
   /** reads the player's scores, stats and play counts from osu! */
   syncOsuScores: () => invoke<SyncSummary>("sync_osu_scores"),
   /** reads the player's scores on one difficulty (osu!'s id) from osu!; how many were new */
@@ -231,6 +233,7 @@ export const api = {
   /** osu!mate's own collections (lib/collections.ts); maps are library difficulty ids */
   searchSkinCatalog: (query: string, mode: string | null) => invoke<{ slug: string; name: string; creator: string; preview?: string; uses?: number; modes: string[] }[]>("search_skin_catalog", { query, mode }),
   getPpMapData: (mode: number) => invoke<{ diffs: string; sets: string }>("get_pp_map_data", { mode }),
+  getCollectorCollection: (id: number) => invoke<CollectorCollection>("get_collector_collection", { id }),
   getCollections: () => invoke<FumenCollection[]>("get_collections"),
   createCollection: (name: string, maps: string[] = []) => invoke<string>("create_collection", { name, maps }),
   copyLazerCollection: (id: string, name: string) => invoke<string>("copy_lazer_collection", { id, name }),

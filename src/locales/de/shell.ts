@@ -11,8 +11,10 @@ export const shell: Record<string, string> = {
   Minimise: "Minimieren",
   Maximise: "Maximieren",
   Restore: "Verkleinern",
-  "Expand sidebar": "Seitenleiste ausklappen",
-  "Collapse sidebar": "Seitenleiste einklappen",
+  "Navigation": "Navigation",
+  "Explore osu!mate": "osu!mate entdecken",
+  "Open menu": "Menü öffnen",
+  "Close menu": "Menü schließen",
 
   // updates in the sidebar
   "Downloading {version}": "Lade {version} herunter",

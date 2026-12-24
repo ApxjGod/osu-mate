@@ -52,6 +52,21 @@ export interface PastedLinks {
   unknown: string[];
 }
 
+const collectorId = (token: string): number | null => {
+  const m = /^https?:\/\/(?:www\.)?osucollector\.com\/collections\/(\d+)(?:\/[^?#]*)?(?:[?#].*)?$/i.exec(token.trim().replace(/^[<>\"]+|[<>\"]+$/g, ""));
+  return m ? id(m[1]) : null;
+};
+
+/** osu!Collector collection IDs from pasted collection links, deduplicated in order. */
+export function readCollectorIds(text: string): number[] {
+  const seen = new Set<number>();
+  for (const token of text.trim().split(/\s+/)) {
+    const n = collectorId(token);
+    if (n) seen.add(n);
+  }
+  return [...seen];
+}
+
 /** Links out of pasted text: any number per line, between other words. */
 export function readLinks(text: string): PastedLinks {
   const links: string[] = [];
@@ -61,6 +76,7 @@ export function readLinks(text: string): PastedLinks {
     if (!line.trim()) continue;
     let found = false;
     for (const token of line.trim().split(/\s+/)) {
+      if (collectorId(token)) { found = true; continue; }
       const t = parseLink(token);
       if (!t) continue;
       found = true;

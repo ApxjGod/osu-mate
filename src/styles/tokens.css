@@ -181,16 +181,9 @@
   --stroke-med: rgba(0, 0, 0, .55);
 }
 
-/* reduced motion (setting or system) */
+/* App motion is controlled by the Reduce motion setting. */
 :root.reduce-motion *, :root.reduce-motion *::before, :root.reduce-motion *::after {
   animation-duration: .001ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: .001ms !important;
-}
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: .001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: .001ms !important;
-  }
 }

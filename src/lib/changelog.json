@@ -1,5 +1,25 @@
 [
   {
+    "version": "1.5.21",
+    "date": "2026-12-24",
+    "en": [
+      "New: A profile page with your osu! stats, up to 50 best performances, pinned scores, favourite beatmaps and recent plays.",
+      "New: Every osu! medal, split into unobtained and obtained. Select one to see how to get it.",
+      "New: Add beatmaps accepts osu!Collector collection links and makes the collection in osu!mate (osu!lazer only).",
+      "Changed: Navigation moved from the sidebar to a full-window menu.",
+      "Changed: PP Maps has catalog highlights and pages through every matching map.",
+      "Changed: Animations now follow only the Reduce motion setting in osu!mate, not the system's."
+    ],
+    "de": [
+      "Neu: Eine Profilseite mit deinen osu!-Statistiken, bis zu 50 besten Leistungen, angehefteten Scores, favorisierten Beatmaps und letzten Plays.",
+      "Neu: Alle osu!-Medaillen, aufgeteilt in noch nicht erhaltene und erhaltene. Wähle eine aus, um zu sehen, wie du sie bekommst.",
+      "Neu: Beim Hinzufügen von Beatmaps funktionieren jetzt Links zu osu!Collector-Sammlungen; osu!mate legt die Sammlung an (nur osu!lazer).",
+      "Geändert: Die Navigation ist von der Seitenleiste in ein fensterfüllendes Menü gewandert.",
+      "Geändert: PP Maps zeigt Katalog-Highlights und blättert durch alle passenden Maps.",
+      "Geändert: Animationen richten sich nur noch nach der Einstellung für reduzierte Bewegung in osu!mate, nicht mehr nach der des Systems."
+    ]
+  },
+  {
     "version": "1.5.20",
     "date": "2026-12-07",
     "en": [

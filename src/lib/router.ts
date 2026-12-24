@@ -6,6 +6,7 @@ export type SettingsSection = "osu" | "library" | "collections" | "appearance" |
 
 export type Route =
   | { name: "home" }
+  | { name: "profile" }
   | { name: "library" }
   | { name: "history" }
   | { name: "skills" }

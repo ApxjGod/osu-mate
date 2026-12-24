@@ -2,6 +2,7 @@ import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/components.css";
 import "./styles/shell.css";
+import "./styles/drawer.css";
 import "./styles/library.css";
 import "./styles/home.css";
 import "./styles/fullscreen.css";
@@ -22,6 +23,7 @@ import "./styles/pp-farm.css";
 import "./styles/hud-editor.css";
 import "./styles/score.css";
 import "./styles/consent.css";
+import "./styles/profile.css";
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
@@ -80,11 +82,13 @@ import { OnlineSetView } from "./views/online-set";
 import { SettingsView } from "./views/settings";
 import { softArtByHand } from "./ui/soft-art";
 import { WelcomeView } from "./views/welcome";
+import { ProfileView } from "./views/profile";
 
 interface View {
   el: HTMLElement;
   destroy(): void;
   shown?(): void;
+  hidden?(): void;
 }
 
 const MARK = `<svg class="side-mark" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="15" width="4" height="2.6" rx="1.3"/><rect x="8" y="11" width="4" height="2.6" rx="1.3"/><rect x="13" y="7" width="4" height="2.6" rx="1.3"/><rect x="18" y="3" width="4" height="6.6" rx="1.6" opacity=".45"/><rect x="18" y="7" width="4" height="2.6" rx="1.3"/><rect x="2" y="20" width="21" height="1.2" rx=".6" opacity=".35"/></svg>`;
@@ -95,10 +99,11 @@ document.documentElement.classList.toggle("mac", isMac);
 // WebKitGTK: no live blurs (soft-art.ts, the :root.linux rules)
 document.documentElement.classList.toggle("linux", softArtByHand);
 app.innerHTML = `
-  <nav class="sidebar">
-    <div class="side-head" data-tauri-drag-region>
-      <button class="icon-btn side-toggle" type="button">${icon("chevrons-left")}</button>
-      <div class="side-brand" data-tauri-drag-region>${MARK}<span class="side-name" data-tauri-drag-region>osu!mate</span></div>
+  <button class="drawer-backdrop" type="button" tabindex="-1" aria-label="${t("Close menu")}" hidden></button>
+  <aside class="sidebar" id="app-drawer" role="dialog" aria-modal="true" aria-label="${t("Navigation")}" aria-hidden="true" inert>
+    <div class="drawer-art" aria-hidden="true"></div>
+    <div class="side-head">
+      <div class="drawer-heading">${t("Explore osu!mate")}</div>
       <button class="icon-btn side-refresh" type="button" aria-label="${t("Update library")}">${icon("refresh")}</button>
     </div>
     <div class="side-search">
@@ -110,7 +115,6 @@ app.innerHTML = `
       <button class="nav-item side-search-btn reveal" type="button" data-tip="${t("Search")}" aria-label="${t("Search")}">${icon("search")}</button>
     </div>
     <div class="nav">
-      <button class="nav-item reveal" type="button" data-nav="home">${icon("home")}<span class="nav-label">${t("Home")}</span></button>
       <button class="nav-item reveal" type="button" data-nav="library">${icon("library")}<span class="nav-label">${t("Library")}</span></button>
       <button class="nav-item reveal" type="button" data-nav="history">${icon("clock")}<span class="nav-label">${t("History")}</span></button>
       <button class="nav-item reveal" type="button" data-nav="skills">${icon("radar")}<span class="nav-label">${t("Skills")}</span></button>
@@ -119,6 +123,7 @@ app.innerHTML = `
       <button class="nav-item reveal" type="button" data-nav="pools">${icon("flag")}<span class="nav-label">${t("Tournament")}</span></button>
       <button class="nav-item reveal" type="button" data-nav="care">${icon("drive")}<span class="nav-label">${t("Library care")}</span></button>
       <button class="nav-item reveal" type="button" data-act="import">${icon("download")}<span class="nav-label">${t("Add beatmaps")}</span></button>
+      <button class="nav-item reveal" type="button" data-nav="settings">${icon("settings")}<span class="nav-label">${t("Settings")}</span></button>
     </div>
     <div class="side-sep"></div>
     <section class="side-box" data-group="collections" hidden>
@@ -138,23 +143,29 @@ app.innerHTML = `
         <span class="side-update-text"><span class="side-update-title"></span><span class="side-update-sub"></span></span>
       </button>
       <div class="side-sep"></div>
-      <div class="profile">
+      <button class="profile profile-open" type="button" aria-label="${t("Open profile")}" data-tip="${t("Open profile")}">
         <div class="avatar"><span class="avatar-initial"></span><img alt="" hidden /></div>
         <div class="profile-text">
           <div class="profile-name"></div>
           <div class="profile-sub num"></div>
         </div>
-        <button class="icon-btn profile-settings" type="button" data-nav="settings" data-tip="${t("Settings")}" aria-label="${t("Settings")}">${icon("settings")}</button>
-      </div>
+        <span class="profile-open-arrow" aria-hidden="true">${icon("chevron-right")}</span>
+      </button>
     </div>
-  </nav>
+  </aside>
   <div class="main">
     <div class="topbar" data-tauri-drag-region>
+      <div class="topbar-start">
+        <button class="app-brand" type="button" aria-label="${t("Home")}">${MARK}<span>osu!mate</span></button>
+      </div>
+      <div class="topbar-end">
+        <button class="menu-trigger" type="button" aria-expanded="false" aria-controls="app-drawer" aria-label="${t("Open menu")}"><b></b><b></b><b></b></button>
       ${isMac ? "" : `<div class="win-controls">
         <button class="win-btn" id="win-min" type="button" aria-label="${t("Minimise")}">${icon("win-min")}</button>
         <button class="win-btn" id="win-max" type="button" aria-label="${t("Maximise")}">${icon("win-max", "ic-max")}${icon("win-restore", "ic-restore")}</button>
         <button class="win-btn win-close" id="win-close" type="button" aria-label="${t("Close")}">${icon("win-close")}</button>
       </div>`}
+      </div>
     </div>
     <main class="content"></main>
     <footer class="player-bar"></footer>
@@ -200,6 +211,7 @@ const searchClear = $<HTMLButtonElement>(".side-search .search-clear");
 const refreshBtn = $<HTMLButtonElement>(".side-refresh");
 
 let home: HomeView | null = null;
+let profileView: ProfileView | null = null;
 let library: LibraryView | null = null;
 let history: HistoryView | null = null;
 let skillsView: SkillsView | null = null;
@@ -218,6 +230,15 @@ function ensureHome(): HomeView {
     content.appendChild(home.el);
   }
   return home;
+}
+
+function ensureProfile(): ProfileView {
+  if (!profileView) {
+    profileView = new ProfileView();
+    profileView.el.hidden = true;
+    content.appendChild(profileView.el);
+  }
+  return profileView;
 }
 
 function ensureLibrary(): LibraryView {
@@ -362,9 +383,13 @@ collectionEvents.on("collections", () => {
 
 function show(route: Route): void {
   closeMenus(true);
+  closeDrawer();
   // persistent views just hide; ephemeral ones are destroyed
-  const persistent = new Set<View>([...(home ? [home] : []), ...(library ? [library] : []), ...(history ? [history] : []), ...(skillsView ? [skillsView] : []), ...(browseView ? [browseView] : []), ...(ppFarmView ? [ppFarmView] : []), ...(careView ? [careView] : []), ...collectionViews.values()]);
-  if (active && !persistent.has(active)) active.destroy();
+  const persistent = new Set<View>([...(home ? [home] : []), ...(profileView ? [profileView] : []), ...(library ? [library] : []), ...(history ? [history] : []), ...(skillsView ? [skillsView] : []), ...(browseView ? [browseView] : []), ...(ppFarmView ? [ppFarmView] : []), ...(careView ? [careView] : []), ...collectionViews.values()]);
+  if (active) {
+    active.hidden?.();
+    if (!persistent.has(active)) active.destroy();
+  }
   for (const v of persistent) v.el.hidden = true;
 
   let view: View;
@@ -375,6 +400,9 @@ function show(route: Route): void {
         view = new WelcomeView();
         content.appendChild(view.el);
       }
+      break;
+    case "profile":
+      view = ensureProfile();
       break;
     case "library":
       view = ensureLibrary();
@@ -473,7 +501,15 @@ function renderCollections(): void {
     ...stable.map((c) => item(c.id, c.name, c.maps, false)),
   ].join("");
   syncNav(current());
-  applySidebar();
+  renderLaunch(app);
+}
+
+/** Use real library covers as the drawer's decorative tiles. */
+function renderDrawerArt(): void {
+  const host = app.querySelector<HTMLElement>(".drawer-art");
+  if (!host) return;
+  const sets = (store.snap?.sets ?? []).filter((s) => s.bg).slice(0, 4);
+  host.innerHTML = sets.map((s, i) => `<div class="drawer-tile" style="--tile:${i}"><img src="${thumbUrl(s.bg!, 480)}" alt="" loading="lazy" decoding="async"></div>`).join("");
 }
 
 // right-clicks osu!mate has no menu for get none either (not the webview's Back / Refresh / Print);
@@ -533,13 +569,13 @@ sideBox.addEventListener("drop", (e) => {
 });
 
 app.querySelector(".nav")!.addEventListener("click", (e) => {
-  if ((e.target as Element).closest("[data-act=\"import\"]")) return openImport();
+  if ((e.target as Element).closest("[data-act=\"import\"]")) { closeDrawer(false); openImport(); return; }
   const b = (e.target as Element).closest<HTMLElement>("[data-nav]");
   if (!b) return;
   if (!store.snap) return goSection({ name: "welcome" });
-  goSection({ name: b.dataset.nav as "home" | "library" | "history" | "skills" | "browse" | "pp-farm" | "care" | "pools" });
+  goSection({ name: b.dataset.nav as "library" | "history" | "skills" | "browse" | "pp-farm" | "care" | "pools" | "settings" });
 });
-$(".profile-settings").addEventListener("click", () => goSection({ name: "settings" }));
+$(".profile-open").addEventListener("click", () => goSection({ name: "profile" }));
 sideList.addEventListener("click", (e) => {
   const b = (e.target as Element).closest<HTMLElement>(".side-item");
   if (b) goSection({ name: "collection", id: b.dataset.id! });
@@ -571,27 +607,59 @@ app.querySelectorAll<HTMLElement>(".side-box-head").forEach((head) =>
   }),
 );
 
-// ── sidebar collapse ───────────────────────────────────────────────────────
-
-function applySidebar(): void {
-  const collapsed = store.prefs.sidebarCollapsed;
-  document.body.classList.toggle("sidebar-collapsed", collapsed);
-  const btn = $<HTMLElement>(".side-toggle");
-  btn.dataset.tip = collapsed ? t("Expand sidebar") : t("Collapse sidebar");
-  btn.setAttribute("aria-label", btn.dataset.tip);
-  app.querySelectorAll<HTMLElement>(".sidebar .nav-item[data-nav], .sidebar .nav-item[data-act], .sidebar .side-item").forEach((el) => {
-    const label = el.querySelector(".nav-label, .side-label")?.textContent ?? "";
-    if (collapsed) el.dataset.tip = label;
-    else delete el.dataset.tip;
-  });
-  renderLaunch(app);
+// ── animated navigation drawer ──────────────────────────────────────────────
+const drawer = $<HTMLElement>("#app-drawer");
+const menuTrigger = $<HTMLButtonElement>(".menu-trigger");
+const backdrop = $<HTMLButtonElement>(".drawer-backdrop");
+let drawerOpen = false;
+let drawerFocusFrame = 0;
+function closeDrawer(restoreFocus = true): void {
+  if (!drawerOpen) return;
+  drawerOpen = false;
+  cancelAnimationFrame(drawerFocusFrame);
+  document.body.classList.remove("drawer-open");
+  drawer.setAttribute("aria-hidden", "true");
+  drawer.inert = true;
+  menuTrigger.setAttribute("aria-expanded", "false");
+  menuTrigger.setAttribute("aria-label", t("Open menu"));
+  backdrop.hidden = true;
+  content.inert = false;
+  $<HTMLElement>(".player-bar").inert = false;
+  $<HTMLElement>(".app-brand").inert = false;
+  const winControls = app.querySelector<HTMLElement>(".win-controls");
+  if (winControls) winControls.inert = false;
+  document.body.style.overflow = "";
+  if (restoreFocus) menuTrigger.focus();
 }
-function setSidebarCollapsed(collapsed: boolean): void {
-  if (collapsed === store.prefs.sidebarCollapsed) return;
-  setPrefs({ sidebarCollapsed: collapsed });
-  applySidebar();
+function openDrawer(autoFocus = true): void {
+  if (drawerOpen) return;
+  drawerOpen = true;
+  document.body.classList.add("drawer-open");
+  drawer.setAttribute("aria-hidden", "false");
+  drawer.inert = false;
+  menuTrigger.setAttribute("aria-expanded", "true");
+  menuTrigger.setAttribute("aria-label", t("Close menu"));
+  backdrop.hidden = false;
+  content.inert = true;
+  $<HTMLElement>(".player-bar").inert = true;
+  $<HTMLElement>(".app-brand").inert = true;
+  const winControls = app.querySelector<HTMLElement>(".win-controls");
+  if (winControls) winControls.inert = true;
+  document.body.style.overflow = "hidden";
+  if (autoFocus) drawerFocusFrame = requestAnimationFrame(() => drawer.querySelector<HTMLElement>(".nav-item:not([hidden])")?.focus());
 }
-$(".side-toggle").addEventListener("click", () => setSidebarCollapsed(!store.prefs.sidebarCollapsed));
+menuTrigger.addEventListener("click", () => drawerOpen ? closeDrawer(false) : openDrawer());
+backdrop.addEventListener("click", () => closeDrawer());
+drawer.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") { event.preventDefault(); closeDrawer(); return; }
+  if (event.key !== "Tab") return;
+  const focusable = [...drawer.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])')].filter((el) => !el.hidden && el.getClientRects().length);
+  if (!focusable.length) return;
+  const first = focusable[0], last = focusable[focusable.length - 1];
+  if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+});
+$(".app-brand").addEventListener("click", () => goSection({ name: store.snap ? "home" : "welcome" }));
 
 // ── search (lives in the sidebar, drives the library / collection on screen) ──
 
@@ -644,7 +712,7 @@ searchClear.addEventListener("click", () => {
 });
 
 function focusSearch(): void {
-  setSidebarCollapsed(false);
+  if (!drawerOpen) openDrawer(false);
   searchInput.focus();
   searchInput.select();
 }
@@ -871,6 +939,7 @@ events.on("library", () => {
   clearSkins();
   void loadSkinList().catch(() => {});
   renderCollections();
+  renderDrawerArt();
   renderProfile();
   // collections that vanished
   for (const [id, v] of collectionViews) {
@@ -932,7 +1001,7 @@ async function boot(): Promise<void> {
   // the language in osu!mate's settings wins over the copy the window started with
   if (adoptLang(store.prefs.lang)) return;
   applyAppearance();
-  applySidebar();
+  renderLaunch(app);
   applyGroups();
   renderProfile();
 

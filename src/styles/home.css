@@ -83,7 +83,7 @@
 .bento > :nth-child(4) { animation-delay: 120ms; }
 .bento > :nth-child(n + 5) { animation-delay: 160ms; }
 @keyframes bt-in { from { opacity: 0; transform: translateY(10px); } }
-@media (prefers-reduced-motion: reduce) { .bt { animation: none; } }
+:root.reduce-motion .bt { animation: none; }
 
 .bt-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 24px; margin-bottom: 10px; }
 .bt-head .section-title { margin: 0; }
@@ -475,7 +475,6 @@
   .home-hero { padding-top: 18px; }
   .bt-continue { min-height: 250px; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .home-view::before { display: none; }
-  .bt, .bt-art, .hero-icon, .hero-title, .hero-sub { animation: none; transition: none; }
-}
+:root.reduce-motion .home-view::before { display: none; }
+:root.reduce-motion .bt, :root.reduce-motion .bt-art, :root.reduce-motion .hero-icon,
+:root.reduce-motion .hero-title, :root.reduce-motion .hero-sub { animation: none; transition: none; }

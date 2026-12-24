@@ -20,12 +20,15 @@ import { icon } from "../ui/icons";
 import { closeLazerHtml, wireCloseLazer } from "../ui/osu-launch";
 import { fromRust, t, tn } from "../lib/i18n";
 import { needOnline } from "../lib/consent";
+import { readCollectorIds } from "../lib/links";
+import { createCollection } from "../lib/collections";
+import type { CollectorCollection } from "../lib/types";
 
 type Mode = "links" | "played";
 /** where the sets go */
 type Target = "lazer" | "stable";
 /** where an import's sets came from: a tab of the dialog, or Browse */
-type From = Mode | "search";
+type From = Mode | "search" | "collector";
 
 interface Line {
   link: string;
@@ -53,6 +56,7 @@ interface Job {
   /** Stop was pressed; the sets being imported right now still go in */
   stopping?: boolean;
   summary?: ImportSummary;
+  collectors?: CollectorCollection[];
   /** why the import stopped (or never started) */
   error?: string;
 }
@@ -205,6 +209,7 @@ class ImportDialog {
   private rowsOf: Job | null = null;
   /** the player scrolled the list (following the active sets pauses for a while) */
   private userScrolled = 0;
+  private resolvingCollector = false;
   private followAt = 0;
   private readonly onKey = (e: KeyboardEvent) => {
     if (e.key === "Escape") {
@@ -240,7 +245,7 @@ class ImportDialog {
         <div class="imp-lazer"></div>
         <div class="imp-repair" hidden></div>
         <textarea class="imp-input" rows="6" spellcheck="false" autocomplete="off" aria-label="${t("osu! links")}"
-          placeholder="https://osu.ppy.sh/beatmapsets/…&#10;https://osu.ppy.sh/beatmaps/…"></textarea>
+          placeholder="https://osu.ppy.sh/beatmapsets/…&#10;https://osu.ppy.sh/beatmaps/…&#10;https://osucollector.com/collections/123/…"></textarea>
         <div class="imp-played" hidden></div>
         <div class="imp-overall" hidden></div>
         <div class="imp-rows" hidden></div>
@@ -574,9 +579,11 @@ class ImportDialog {
       n.textContent = played.state === "found" && played.found?.missing.length ? t("The sets come from osu! download mirrors.") : "";
     } else {
       const { links, unknown } = readLinks(this.input.value);
-      if (!links.length && !unknown.length) n.textContent = t("Set or beatmap links, osu:// links or set IDs");
+      const collectorIds = readCollectorIds(this.input.value);
+      if (!links.length && !collectorIds.length && !unknown.length) n.textContent = t("Set or beatmap links, osu:// links or set IDs");
       else {
-        const list: [string, string?][] = [[links.length ? tn(links.length, "{n} link", "{n} links") : t("No links")]];
+        const total = links.length + collectorIds.length;
+        const list: [string, string?][] = [[total ? tn(total, "{n} link", "{n} links") : t("No links")]];
         if (unknown.length) list.push([tn(unknown.length, "{n} line isn't an osu! link", "{n} lines aren't an osu! link"), "warn"]);
         n.innerHTML = words(list);
       }
@@ -594,7 +601,10 @@ class ImportDialog {
     this.stopBtn.hidden = !running;
     this.stopBtn.disabled = !!job?.stopping;
     this.stopBtn.textContent = job?.stopping ? t("Stopping…") : t("Stop");
-    if (running) {
+    if (this.resolvingCollector) {
+      b.disabled = true;
+      b.textContent = t("Loading collection…");
+    } else if (running) {
       b.disabled = true;
       b.textContent = t("Importing…");
     } else if (repairing) {
@@ -612,8 +622,9 @@ class ImportDialog {
         b.disabled = played.state === "finding" || !this.account;
       }
     } else {
-      b.textContent = t("Import");
-      b.disabled = !this.ready() || readLinks(this.input.value).links.length === 0;
+      const collectorIds = readCollectorIds(this.input.value);
+      b.textContent = collectorIds.length ? t("Import collection") : t("Import");
+      b.disabled = !this.ready() || (readLinks(this.input.value).links.length === 0 && collectorIds.length === 0);
     }
   }
 
@@ -759,7 +770,37 @@ class ImportDialog {
       return;
     }
     const { links } = readLinks(this.input.value);
-    if (links.length && this.ready()) void runImport(links.map((link) => ({ link })), "links");
+    const collectorIds = readCollectorIds(this.input.value);
+    if (collectorIds.length && this.ready()) void this.importCollector(links, collectorIds);
+    else if (links.length && this.ready()) void runImport(links.map((link) => ({ link })), "links");
+  }
+
+  private async importCollector(links: string[], ids: number[]): Promise<void> {
+    if (this.resolvingCollector || job?.running) return;
+    if (goesTo() === "stable") {
+      toast(t("osu!Collector imports need osu!lazer selected so osu!mate can make the local collection."), { kind: "danger", timeout: 6000 });
+      return;
+    }
+    this.resolvingCollector = true;
+    this.renderActions();
+    try {
+      if (!(await needOnline())) return;
+      const collections = await Promise.all(ids.map((id) => api.getCollectorCollection(id)));
+      const lines: Line[] = links.map((link) => ({ link }));
+      const seen = new Set<number>();
+      for (const collection of collections) for (const id of collection.setIds) {
+        if (seen.has(id)) continue;
+        seen.add(id);
+        lines.push({ link: `https://osu.ppy.sh/beatmapsets/${id}`, set: id, title: collection.name });
+      }
+      if (!lines.length) { toast(t("This collection has no beatmap sets to import."), { kind: "danger" }); return; }
+      void runImport(lines, "collector", collections);
+    } catch (e) {
+      toast(t("Couldn't read the osu!Collector collection: {error}", { error: asApiError(e).message }), { kind: "danger", timeout: 6000 });
+    } finally {
+      this.resolvingCollector = false;
+      this.renderActions();
+    }
   }
 }
 
@@ -851,12 +892,12 @@ async function stopImport(): Promise<void> {
   }
 }
 
-async function runImport(lines: Line[], from: From): Promise<void> {
+async function runImport(lines: Line[], from: From, collectors?: CollectorCollection[]): Promise<void> {
   // downloading is one of the online features: their terms first, when they're off
   if (!(await needOnline())) return;
   const links = lines.map((l) => l.link);
   const to = goesTo();
-  const current: Job = { rows: lines.map((l) => ({ ...l, stage: "waiting", done: 0, total: 0 })), running: true, from, target: to };
+  const current: Job = { rows: lines.map((l) => ({ ...l, stage: "waiting", done: 0, total: 0 })), running: true, from, target: to, collectors };
   job = current;
   events.emit("importing", true);
   for (const r of current.rows) if (r.set) importEvents.emit("set", r.set);
@@ -886,7 +927,7 @@ async function runImport(lines: Line[], from: From): Promise<void> {
   try {
     const s = await api.importBeatmaps(links, to);
     current.summary = s;
-    if (from === "links") draft = "";
+    if (from === "links" || from === "collector") draft = "";
     // what went in isn't missing any more
     if (from === "played" && played.found) {
       const imported = new Set(current.rows.filter((r) => r.stage === "done" || (r.stage === "skipped" && r.message !== "Cancelled")).map((r) => r.set));
@@ -907,6 +948,14 @@ async function runImport(lines: Line[], from: From): Promise<void> {
     if (s.imported && to === "lazer") {
       await reloadLibrary().catch((e) => console.warn("[import] reload failed", e));
       await refreshStatus().catch(() => {});
+    }
+    if (collectors?.length && to === "lazer" && !s.stopped) {
+      const snap = store.snap;
+      for (const collection of collectors) {
+        const beatmaps = new Set(collection.beatmapIds);
+        const members = snap?.maps.map((m, i) => m.onlineId && beatmaps.has(m.onlineId) ? i : -1).filter((i) => i >= 0) ?? [];
+        if (members.length) await createCollection(collection.name, members);
+      }
     }
   } catch (e) {
     current.error = asApiError(e).message;

@@ -8,6 +8,7 @@ mod synced_scores;
 mod replay;
 mod charts;
 mod clips;
+mod collector;
 mod collections;
 mod db;
 mod downloads;
@@ -1190,6 +1191,19 @@ async fn get_history(app: AppHandle) -> Result<tauri::ipc::Response> {
     .map_err(|e| Error::known("internal", e.to_string()))?
 }
 
+/// Extra osu! profile data shown on the in-app profile screen.
+#[tauri::command]
+async fn get_profile_extras(app: AppHandle, mode: String) -> Result<osu_scores::ProfileExtras> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let account = osu_auth::account(&state.data_dir).ok_or_else(|| Error::known("osu-logged-out", "You're not logged in to osu!."))?;
+        let ep = osu_auth::Endpoints::default();
+        osu_auth::with_token(&state.data_dir, &ep, |token| osu_scores::profile_extras(&ep, token, &account, &mode))
+    })
+    .await
+    .map_err(|e| Error::known("internal", e.to_string()))?
+}
+
 #[tauri::command]
 fn get_collections(state: State<AppState>) -> Result<Vec<collections::Collection>> {
     collections::list(&state.db())
@@ -2065,6 +2079,15 @@ async fn get_pp_map_data(mode: u8) -> Result<pp_catalog::MapData> {
         .map_err(|e| Error::known("internal", e.to_string()))?
 }
 
+/// A public osu!Collector collection; importing its maps still uses osu!mate's own beatmap
+/// mirrors and normal osu!lazer import checks.
+#[tauri::command]
+async fn get_collector_collection(id: u32) -> Result<collector::Collection> {
+    tauri::async_runtime::spawn_blocking(move || collector::fetch(id))
+        .await
+        .map_err(|e| Error::known("internal", e.to_string()))?
+}
+
 /// Downloads the sets behind pasted osu! links and imports them into lazer (see
 /// `lazer_import.rs` for when that's allowed), then updates osu!mate's library. With `target`
 /// "stable" they go into osu!stable's Songs folder instead (`stable_import.rs`, only while that's
@@ -2591,6 +2614,7 @@ pub fn run() {
             search_mirrors,
             search_skin_catalog,
             get_pp_map_data,
+            get_collector_collection,
             replays_for_map,
             get_replay,
             live_plays,
@@ -2667,6 +2691,7 @@ pub fn run() {
             osu_refresh_account,
             osu_logout,
             get_history,
+            get_profile_extras,
             sync_osu_scores,
             sync_map_scores,
         ])

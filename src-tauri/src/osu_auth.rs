@@ -391,6 +391,22 @@ pub fn api_get(ep: &Endpoints, access: &str, path: &str) -> Result<serde_json::V
     serde_json::from_str(&text).map_err(|e| Error::known("osu-unreachable", format!("osu!'s answer wasn't readable ({e}).")))
 }
 
+/// A public osu! website page as HTML (used for the website's medal catalog and artwork URLs).
+pub fn page_get(ep: &Endpoints, path: &str) -> Result<String> {
+    let mut res = agent()
+        .get(&format!("{}/{path}", ep.osu))
+        .header("Accept", "text/html")
+        .call()
+        .map_err(|e| unreachable("osu-unreachable", "osu!", &ep.osu, &e))?;
+    match res.status().as_u16() {
+        200 => {}
+        404 => return Err(Error::known("osu-not-found", "osu! doesn't have this profile.")),
+        429 => return Err(Error::known("osu-busy", "osu! asked osu!mate to slow down. Try again in a minute.")),
+        s => return Err(Error::known("osu-unreachable", format!("osu! said {s}."))),
+    }
+    res.body_mut().read_to_string().map_err(|e| Error::known("osu-unreachable", format!("osu! didn't answer fully ({e}).")))
+}
+
 /// A file from osu!'s API (a replay), as bytes; the same answers as `api_get`.
 pub fn api_get_bytes(ep: &Endpoints, access: &str, path: &str) -> Result<Vec<u8>> {
     let mut res = agent()
