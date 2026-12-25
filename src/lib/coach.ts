@@ -203,11 +203,10 @@ async function loadTries(): Promise<void> {
   for (let i = 0; i < unknown.length; i += 8) await Promise.all(unknown.slice(i, i + 8).map(async (m) => byMd5.set(m, await api.mapByMd5(m).catch(() => null))));
 }
 
-/** once a sitting: a word when it's gone on long and the accuracy is dropping */
-let rested = 0;
-function watchBreaks(): void {
+/** Whether this sitting has gone on long and the accuracy is dropping. */
+export function tiredNow(): boolean {
   const c = current;
-  if (!c || store.prefs.breakReminder === false || Date.now() - rested < 90 * 60_000) return;
+  if (!c) return false;
   const diffs = versusUsual(c.rows);
   const sitting: { at: number; diff: number }[] = [];
   let last = Date.now();
@@ -216,7 +215,13 @@ function watchBreaks(): void {
     last = c.rows[i].play.date;
     sitting.unshift({ at: last, diff: diffs[i] });
   }
-  if (!tiring(sitting, Date.now())) return;
+  return tiring(sitting, Date.now());
+}
+
+/** once a sitting: a word when it's gone on long and the accuracy is dropping */
+let rested = 0;
+function watchBreaks(): void {
+  if (store.prefs.breakReminder === false || Date.now() - rested < 90 * 60_000 || !tiredNow()) return;
   rested = Date.now();
   toast(t("You've played for over an hour and your accuracy is dropping. A short break may help."), { timeout: 12_000 });
 }

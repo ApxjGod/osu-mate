@@ -1,5 +1,25 @@
 [
   {
+    "version": "1.7.0",
+    "date": "2026-12-25",
+    "en": [
+      "New: The companion window is rebuilt. It shows your last play with cover, pp and misses, your accuracy as a line, the pp and XP of the session, a goal for the day, today's challenge and a map to play next.",
+      "New: Settings has a page for the companion. Turn off the parts you don't need, choose one of three sizes and a corner, and set how see-through and how big it is.",
+      "New: The companion disappears while you play a map in osu! and comes back after it (Windows). You can turn that off.",
+      "New: The companion can remind you to take a break. This is off until you turn it on.",
+      "Changed: Practice maps in Skills fit better. They are hard because of the skill you practise, and maps from osu! no longer repeat a song.",
+      "Fixed: Choosing a mod for practice maps in Skills, or \"No mod\", now gives a full list instead of one or two maps."
+    ],
+    "de": [
+      "Neu: Das Begleitfenster ist neu gebaut. Es zeigt deinen letzten Play mit Cover, pp und Misses, deine Accuracy als Linie, pp und XP der Session, ein Ziel für den Tag, die Tagesaufgabe und eine Map als Nächstes.",
+      "Neu: Die Einstellungen haben eine Seite für das Begleitfenster. Schalte Teile aus, die du nicht brauchst, wähle eine von drei Größen und eine Ecke, und stell ein, wie durchsichtig und wie groß es ist.",
+      "Neu: Das Begleitfenster verschwindet, während du in osu! eine Map spielst, und kommt danach wieder (Windows). Das lässt sich ausschalten.",
+      "Neu: Das Begleitfenster kann dich an eine Pause erinnern. Das ist aus, bis du es einschaltest.",
+      "Geändert: Übungsmaps in Skills passen besser. Sie sind wegen der Fähigkeit schwer, die du übst, und bei Maps von osu! kommt kein Song mehr doppelt vor.",
+      "Behoben: Wählst du bei den Übungsmaps in Skills einen Mod oder „Keine Mods“, bekommst du jetzt eine volle Liste statt ein oder zwei Maps."
+    ]
+  },
+  {
     "version": "1.6.0",
     "date": "2026-12-25",
     "en": [

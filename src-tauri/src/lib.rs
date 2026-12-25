@@ -501,21 +501,71 @@ fn pool_rows(state: State<'_, AppState>, id: String, since: i64) -> Result<Vec<l
 
 const COMPANION: &str = "companion";
 
-/// The companion window's width; its height follows what it shows (`fit_companion`).
-const COMPANION_WIDTH: f64 = 248.0;
+/// The companion window's size to start with; then it follows what it shows (`fit_companion`).
+const COMPANION_SIZE: (f64, f64) = (264.0, 180.0);
+/// from the screen's edge, in a corner
+const COMPANION_MARGIN: f64 = 12.0;
+/// How the companion window behaves (`companion_options`): out of the way while a map is played,
+/// and letting clicks through. `TELL`: the page (re)started and wants to hear how things stand.
+static COMPANION_HIDE: AtomicBool = AtomicBool::new(true);
+static COMPANION_THROUGH: AtomicBool = AtomicBool::new(true);
+static COMPANION_TELL: AtomicBool = AtomicBool::new(false);
+/// The corner that stays put when its size changes.
+static COMPANION_RIGHT: AtomicBool = AtomicBool::new(true);
+static COMPANION_BOTTOM: AtomicBool = AtomicBool::new(true);
 
-/// The companion window: small, on top of the game (lazer in borderless or windowed mode), in the
-/// bottom right corner of the main screen. Opening it again just shows it. Async: a window made in
+/// Where the companion window is: the corner that stays put, in the screen's pixels.
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+struct CompanionAt {
+    right: bool,
+    bottom: bool,
+    x: i32,
+    y: i32,
+}
+
+/// Puts the window's corner at a place.
+fn put_companion(w: &tauri::WebviewWindow, at: CompanionAt, size: tauri::PhysicalSize<u32>) {
+    let x = if at.right { at.x - size.width as i32 } else { at.x };
+    let y = if at.bottom { at.y - size.height as i32 } else { at.y };
+    let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+}
+
+/// A corner of a screen, clear of its edge and the taskbar.
+fn corner_of(m: &tauri::Monitor, right: bool, bottom: bool) -> CompanionAt {
+    let area = m.work_area();
+    let gap = (COMPANION_MARGIN * m.scale_factor()).round() as i32;
+    CompanionAt {
+        right,
+        bottom,
+        x: if right { area.position.x + area.size.width as i32 - gap } else { area.position.x + gap },
+        y: if bottom { area.position.y + area.size.height as i32 - gap } else { area.position.y + gap },
+    }
+}
+
+/// Whether a place is still on a screen (one may have been unplugged).
+fn on_a_screen(app: &AppHandle, at: CompanionAt) -> bool {
+    // a little inside the window
+    let (x, y) = (if at.right { at.x - 24 } else { at.x + 24 }, if at.bottom { at.y - 24 } else { at.y + 24 });
+    app.available_monitors().is_ok_and(|all| {
+        all.iter().any(|m| {
+            let (p, s) = (m.position(), m.size());
+            x >= p.x && y >= p.y && x < p.x + s.width as i32 && y < p.y + s.height as i32
+        })
+    })
+}
+
+/// The companion window: small, on top of the game (lazer in borderless or windowed mode), where it
+/// was put last (`at`), else in a corner of the main screen. Opening it again just shows it. Async: a window made in
 /// a synchronous command deadlocks on Windows (it stays white).
 #[tauri::command]
-async fn open_companion(app: AppHandle) -> Result<()> {
+async fn open_companion(app: AppHandle, right: bool, bottom: bool, at: Option<CompanionAt>) -> Result<()> {
     use tauri::Manager;
     if let Some(w) = app.get_webview_window(COMPANION) {
         let _ = w.show();
         return Ok(());
     }
-    let (w, h) = (COMPANION_WIDTH, 180.0);
-    let mut b = tauri::WebviewWindowBuilder::new(&app, COMPANION, tauri::WebviewUrl::App("companion.html".into()))
+    let (w, h) = COMPANION_SIZE;
+    let b = tauri::WebviewWindowBuilder::new(&app, COMPANION, tauri::WebviewUrl::App("companion.html".into()))
         .title("osu!mate")
         .inner_size(w, h)
         .decorations(false)
@@ -525,14 +575,13 @@ async fn open_companion(app: AppHandle) -> Result<()> {
         .skip_taskbar(true)
         .focused(false)
         .resizable(false);
-    if let Ok(Some(m)) = app.primary_monitor() {
-        let area = m.work_area();
-        let scale = m.scale_factor();
-        let right = (area.position.x as f64 + area.size.width as f64) / scale;
-        let bottom = (area.position.y as f64 + area.size.height as f64) / scale;
-        b = b.position(right - w - 12.0, bottom - h - 12.0);
-    }
     let window = b.build().map_err(|e| Error::known("internal", e.to_string()))?;
+    let at = at.filter(|&at| on_a_screen(&app, at)).or_else(|| Some(corner_of(&app.primary_monitor().ok()??, right, bottom)));
+    if let (Some(at), Ok(size)) = (at, window.outer_size()) {
+        COMPANION_RIGHT.store(at.right, Ordering::SeqCst);
+        COMPANION_BOTTOM.store(at.bottom, Ordering::SeqCst);
+        put_companion(&window, at, size);
+    }
     #[cfg(windows)]
     see_through(window);
     #[cfg(not(windows))]
@@ -543,22 +592,36 @@ async fn open_companion(app: AppHandle) -> Result<()> {
 /// Lets clicks through the companion window while the cursor is over it, so it never stands in
 /// the game's way; holding Ctrl makes it clickable again. The page fades while it lets clicks
 /// through (event `companion-through`). A window that ignores the cursor gets no mouse events, so
-/// the cursor is looked at from here, until the window is gone.
+/// the cursor is looked at from here, until the window is gone. The same while a map is played and
+/// the window keeps out of the way (event `companion-playing`: the map, or null): the page turns
+/// invisible then, since showing a hidden window again could take the keyboard from the game.
 #[cfg(windows)]
 fn see_through(window: tauri::WebviewWindow) {
     use tauri::Emitter;
     std::thread::spawn(move || {
         let mut through = false;
+        let mut playing: Option<String> = None;
+        let mut round = 0u32;
         loop {
             std::thread::sleep(std::time::Duration::from_millis(50));
+            let tell = COMPANION_TELL.swap(false, Ordering::SeqCst);
+            if round % 8 == 0 || tell {
+                let now = launch::playing();
+                if now != playing || tell {
+                    playing = now;
+                    let _ = window.emit_to(COMPANION, "companion-playing", &playing);
+                }
+            }
+            round = round.wrapping_add(1);
             let (Ok(pos), Ok(size)) = (window.outer_position(), window.outer_size()) else { break };
             let Ok(cursor) = window.app_handle().cursor_position() else { continue };
             let over = cursor.x >= pos.x as f64
                 && cursor.y >= pos.y as f64
                 && cursor.x < pos.x as f64 + size.width as f64
                 && cursor.y < pos.y as f64 + size.height as f64;
-            let now = over && !ctrl_held();
-            if now != through {
+            let hidden = playing.is_some() && COMPANION_HIDE.load(Ordering::SeqCst);
+            let now = hidden || (over && COMPANION_THROUGH.load(Ordering::SeqCst) && !ctrl_held());
+            if now != through || tell {
                 through = now;
                 let _ = window.set_ignore_cursor_events(through);
                 let _ = window.emit_to(COMPANION, "companion-through", through);
@@ -574,19 +637,70 @@ fn ctrl_held() -> bool {
     unsafe { GetAsyncKeyState(VK_CONTROL as i32) as u16 & 0x8000 != 0 }
 }
 
-/// Fits the companion window's height to what it shows, keeping its bottom edge where it is.
+/// The corner of the companion window that stays put, where it is now.
+fn companion_now(w: &tauri::WebviewWindow) -> Option<CompanionAt> {
+    let (pos, size) = (w.outer_position().ok()?, w.outer_size().ok()?);
+    let (right, bottom) = (COMPANION_RIGHT.load(Ordering::SeqCst), COMPANION_BOTTOM.load(Ordering::SeqCst));
+    Some(CompanionAt {
+        right,
+        bottom,
+        x: if right { pos.x + size.width as i32 } else { pos.x },
+        y: if bottom { pos.y + size.height as i32 } else { pos.y },
+    })
+}
+
+/// Fits the companion window to what it shows (in the page's pixels, at `zoom`), keeping its corner
+/// where it is. Whether the bottom edge is the one that stays: the panel sits against it.
 #[tauri::command]
-fn fit_companion(app: AppHandle, height: f64) {
+fn fit_companion(app: AppHandle, width: f64, height: f64, zoom: f64) -> bool {
+    use tauri::Manager;
+    let bottom = COMPANION_BOTTOM.load(Ordering::SeqCst);
+    let Some(w) = app.get_webview_window(COMPANION) else { return bottom };
+    let zoom = zoom.clamp(0.5, 2.0);
+    let _ = w.set_zoom(zoom);
+    let (Some(at), Ok(old), Ok(scale)) = (companion_now(&w), w.outer_size(), w.scale_factor()) else { return bottom };
+    let most = w.current_monitor().ok().flatten().map_or(900, |m| m.work_area().size.height);
+    let px = |v: f64| (v * zoom * scale).ceil() as u32;
+    let size = tauri::PhysicalSize::new(px(width.clamp(120.0, 600.0)), px(height.clamp(24.0, 2000.0)).min(most));
+    if size != old {
+        let _ = w.set_size(size);
+        put_companion(&w, at, size);
+    }
+    bottom
+}
+
+/// After it was dragged: the corner nearest to the screen's stays put from now on. Where that is, to
+/// open it there again.
+#[tauri::command]
+fn companion_moved(app: AppHandle) -> Option<CompanionAt> {
+    use tauri::Manager;
+    let w = app.get_webview_window(COMPANION)?;
+    let (pos, size) = (w.outer_position().ok()?, w.outer_size().ok()?);
+    let m = w.current_monitor().ok()??;
+    let (mp, ms) = (m.position(), m.size());
+    COMPANION_RIGHT.store(pos.x + size.width as i32 / 2 > mp.x + ms.width as i32 / 2, Ordering::SeqCst);
+    COMPANION_BOTTOM.store(pos.y + size.height as i32 / 2 > mp.y + ms.height as i32 / 2, Ordering::SeqCst);
+    companion_now(&w)
+}
+
+/// Puts the companion window in a corner of the screen it's on.
+#[tauri::command]
+fn place_companion(app: AppHandle, right: bool, bottom: bool) {
     use tauri::Manager;
     let Some(w) = app.get_webview_window(COMPANION) else { return };
-    let (Ok(pos), Ok(size), Ok(scale)) = (w.outer_position(), w.outer_size(), w.scale_factor()) else { return };
-    let height = (height.clamp(120.0, 520.0) * scale).round() as u32;
-    if height == size.height {
-        return;
+    COMPANION_RIGHT.store(right, Ordering::SeqCst);
+    COMPANION_BOTTOM.store(bottom, Ordering::SeqCst);
+    if let (Ok(Some(m)), Ok(size)) = (w.current_monitor(), w.outer_size()) {
+        put_companion(&w, corner_of(&m, right, bottom), size);
     }
-    let bottom = pos.y + size.height as i32;
-    let _ = w.set_size(tauri::PhysicalSize::new(size.width, height));
-    let _ = w.set_position(tauri::PhysicalPosition::new(pos.x, bottom - height as i32));
+}
+
+/// How the companion window behaves; tells the page how things stand (see `see_through`).
+#[tauri::command]
+fn companion_options(hide: bool, through: bool) {
+    COMPANION_HIDE.store(hide, Ordering::SeqCst);
+    COMPANION_THROUGH.store(through, Ordering::SeqCst);
+    COMPANION_TELL.store(true, Ordering::SeqCst);
 }
 
 #[tauri::command]
@@ -2874,6 +2988,9 @@ pub fn run() {
             open_companion,
             close_companion,
             fit_companion,
+            companion_moved,
+            place_companion,
+            companion_options,
             show_main,
             online_replays_for_map,
             get_online_replay,

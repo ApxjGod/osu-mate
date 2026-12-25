@@ -547,6 +547,8 @@ export interface UiPrefs {
   twitch?: { on: boolean; channel: string; min: number; max: number; minutes: number };
   /** the companion window opens with osu!mate */
   companion: boolean;
+  /** the companion window's own settings (lib/companion companionPrefs fills in the rest) */
+  companionWindow?: Partial<import("./companion").CompanionPrefs>;
   /** the collection the companion window works through ("f:<id>" / "l:<id>") */
   companionPool: string | null;
   /** play along with osu! through tosu (lib/tosu-follow) */
@@ -673,6 +675,11 @@ export interface LivePlay {
   version: string | null;
   set: string | null;
   setOnline: number | null;
+  /** osu!'s id of the difficulty, and its status there */
+  beatmap: number | null;
+  status: number | null;
+  /** the background's key in lazer's files */
+  bg: string | null;
   stars: number | null;
   /** ms at 1× */
   length: number | null;

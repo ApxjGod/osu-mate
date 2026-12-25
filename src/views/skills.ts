@@ -22,7 +22,7 @@ import {
   type ComparedOsuPlay,
   type ComputedOsuStandard,
   type OsuCompareProgress,
-  type OsuPractice,
+  picksAt, type OsuPractice,
   type OsuPracticeGroup,
   type OsuRecommendation,
   type OsuSkill,
@@ -532,7 +532,10 @@ export class SkillsView {
     this.rec = { state: "loading", token };
     this.render();
     const played = [...new Set((historyNow()?.plays ?? []).map((p) => p.beatmapId).filter((id): id is number => !!id))];
-    osuRecommendations(this.std.result!, played).then(
+    osuRecommendations(this.std.result!, played, (done, total) => {
+      const el = this.rec.token === token ? this.el.querySelector(".rec-progress") : null;
+      if (el) el.textContent = `${num(done)} / ${num(total)}`;
+    }).then(
       (result) => {
         if (this.rec.token === token) {
           this.rec = { state: "done", result, token };
@@ -563,7 +566,7 @@ export class SkillsView {
         ${extra}
       </div>${sourceNote(webMaps(0).source)}`;
     if (this.rec.state === "loading") {
-      return `<section class="practice">${head()}<div class="practice-none">${onlyMine() ? t("Reading your maps…") : t("Reading maps from osu!. The first time takes a minute.")}</div></section>`;
+      return `<section class="practice">${head()}<div class="practice-none">${onlyMine() ? t("Reading your maps…") : t("Reading maps from osu!. The first time takes a minute.")} <span class="rec-progress num"></span></div></section>`;
     }
     if (this.rec.state === "error") {
       return `<section class="practice">${head(`<button class="btn btn-sm rec-load" type="button">${t("Try again")}</button>`)}<div class="practice-none">${esc(this.rec.error ?? "")}</div></section>`;
@@ -571,7 +574,7 @@ export class SkillsView {
     if (this.rec.state !== "done") {
       return `<section class="practice">${head(`<button class="btn btn-sm rec-load" type="button">${icon("compass")}<span>${t("Find practice maps")}</span></button>`)}</section>`;
     }
-    const groups = (this.rec.result ?? []).map((g) => ({ ...g, picks: g.picks.filter((r) => this.recMods === "all" || r.mods.join("") === this.recMods) })).filter((g) => g.picks.length);
+    const groups = (this.rec.result ?? []).map((g) => ({ ...g, picks: picksAt(g, this.recMods) })).filter((g) => g.picks.length);
     const filters = `<div class="rec-filters"><label>${t("Mods")} <select class="rec-mods">${["all", "", "DT", "HR", "HD", "HDDT", "HRDT", "HDHR"].map((m) => `<option value="${m}" ${this.recMods === m ? "selected" : ""}>${m === "all" ? t("Any mods") : m || t("No mod")}</option>`).join("")}</select></label></div>`;
     const others = `<button class="btn btn-sm rec-load" type="button">${icon("refresh")}<span>${t("Other maps")}</span></button>`;
     const share = `<button class="btn btn-ghost btn-sm rec-share" type="button">${t("Share practice list")}</button>`;
@@ -589,7 +592,7 @@ export class SkillsView {
   }
 
   private sharePractice(): void {
-    const rows = (this.rec.result ?? []).flatMap((g) => g.picks.filter((r) => this.recMods === "all" || r.mods.join("") === this.recMods)).slice(0, 40);
+    const rows = (this.rec.result ?? []).flatMap((g) => picksAt(g, this.recMods)).slice(0, 40);
     if (!rows.length) return void toast(t("No practice maps match those filters."));
     const text = rows.map((r) => `- [${r.artist} — ${r.title} [${r.version}]](https://osu.ppy.sh/beatmapsets/${r.setId})`).join("\n");
     void navigator.clipboard.writeText(`${t("osu! practice list")}\n${text}`).then(() => toast(t("Practice links copied"), { kind: "success" }), () => toast(t("Couldn't access the clipboard"), { kind: "danger" }));
@@ -1459,7 +1462,7 @@ function stdPracticeRow(r: OsuRecommendation, from: number | null): string {
   const unicode = store.prefs.unicode;
   const title = `${(unicode && r.artistUnicode) || r.artist} - ${(unicode && r.titleUnicode) || r.title}`;
   const cover = r.setId ? osuCoverUrl(r.setId) : "";
-  const mods = r.mods.join("") + (r.rate !== 1 ? ` ${fixed(r.rate, 2)}×` : "");
+  const mods = r.mods.join(""); // DT's speed is always 1.5
   const gain = Math.max(0, (from !== null ? r.after - from : r.after));
   // a library pick opens in the library; a discovery pick offers to add it
   const lib = ownedMap(r.beatmapId) ?? -1;

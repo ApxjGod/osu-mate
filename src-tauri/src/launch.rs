@@ -109,6 +109,53 @@ pub fn running(install: Option<&Path>) -> Running {
     }
 }
 
+/// The map in an osu! window's title. Both games put it there while you're in one ("osu! - Artist -
+/// Title [Difficulty]") and are plain "osu!" everywhere else.
+fn map_in_title(title: &str) -> Option<&str> {
+    let (game, map) = title.split_once(" - ")?;
+    (game.trim_end().starts_with("osu!") && !map.trim().is_empty()).then(|| map.trim())
+}
+
+/// The map being played in osu! right now, off its window's title; None in its menus, or when it
+/// isn't running (or not on Windows).
+#[cfg(windows)]
+pub fn playing() -> Option<String> {
+    use windows_sys::core::BOOL;
+    use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM};
+    use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible};
+
+    // SAFETY: `found` outlives the EnumWindows call it's passed to; buffers sized as documented
+    unsafe extern "system" fn look(hwnd: HWND, found: LPARAM) -> BOOL {
+        if IsWindowVisible(hwnd) == 0 {
+            return 1;
+        }
+        let mut buf = [0u16; 512];
+        let n = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+        let title = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+        let Some(map) = map_in_title(&title) else { return 1 };
+        // a browser tab can be called that too: only the game's own window counts
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if proc.is_null() {
+            return 1;
+        }
+        let mut path = [0u16; 1024];
+        let mut size = path.len() as u32;
+        let ok = QueryFullProcessImageNameW(proc, PROCESS_NAME_WIN32, path.as_mut_ptr(), &mut size) != 0;
+        CloseHandle(proc);
+        if ok && String::from_utf16_lossy(&path[..size as usize]).to_lowercase().ends_with("\\osu!.exe") {
+            *(found as *mut Option<String>) = Some(map.to_string());
+            return 0;
+        }
+        1
+    }
+    let mut found: Option<String> = None;
+    unsafe { EnumWindows(Some(look), &mut found as *mut Option<String> as LPARAM) };
+    found
+}
+
 /// how often closing is asked for at most, and how long it waits for the game to go each time
 const CLOSE_TRIES: usize = 4;
 const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_millis(900);
@@ -246,4 +293,19 @@ fn windows_close(pids: Vec<u32>) -> usize {
     // SAFETY: the callback only reads and writes `search`, which outlives the call
     unsafe { EnumWindows(Some(each), &mut search as *mut Search as LPARAM) };
     search.asked
+}
+
+#[cfg(test)]
+mod tests {
+    use super::map_in_title;
+
+    #[test]
+    fn the_map_is_in_the_title_only_while_playing() {
+        assert_eq!(map_in_title("osu! - xi - FREEDOM DiVE [FOUR DIMENSIONS]"), Some("xi - FREEDOM DiVE [FOUR DIMENSIONS]"));
+        // stable has two spaces
+        assert_eq!(map_in_title("osu!  - xi - Halcyon [Extra]"), Some("xi - Halcyon [Extra]"));
+        assert_eq!(map_in_title("osu!"), None);
+        assert_eq!(map_in_title("osu! - "), None);
+        assert_eq!(map_in_title("Notes - osu! - xi"), None);
+    }
 }

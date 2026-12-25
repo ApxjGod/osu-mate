@@ -5,14 +5,15 @@
 //! locally and reuse the pattern your own skills already worked out, so scoring them is nearly
 //! free. A smaller set of ranked maps you don't have is mixed in for discovery. Each is scored
 //! with the standard model (osu_skills) at a few mod variants, so the heavy computation stays in
-//! the backend. Per weak skillset we rank by how well a chart sits a little above where you are,
-//! weighted by how like your maps it is. The page can also send maps from the public catalog, which
+//! the backend. Per weak skillset we rank by how well a chart sits a little above where you are and
+//! whether it's that skillset that makes it hard for you, weighted by how like your maps it is. Each
+//! mod combination gets a list of its own beside the mixed one. The page can also send maps from the public catalog, which
 //! are read from the mirrors; only looking on osu! itself needs the login.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{mpsc, Mutex};
 
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,11 @@ use crate::player::Progress;
 /// weak skillsets picked, suggestions per skillset, ranked maps mixed in for discovery
 const WEAK: usize = 4;
 const PER_GROUP: usize = 6;
+/// charts read and scored at once
+const WORKERS: usize = 4;
+/// a little further out than practice should be: only to fill a list that would stay short
+const STRETCH: f64 = 1.25;
+const STRETCH_STARS: f64 = 0.6;
 const DISCOVERY_PAGES: usize = 3;
 const DISCOVERY_MAX: usize = 36;
 /// how like-your-maps a discovery pick counts as — below a typical library pick, so library leads
@@ -64,7 +70,7 @@ pub struct LibCandidate {
     pub similarity: f64,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Recommendation {
     set_id: i64,
@@ -90,7 +96,74 @@ struct Group {
     from: Option<f64>,
     lo: f64,
     hi: f64,
+    /// the best of every mod
     picks: Vec<Recommendation>,
+    /// by mods put together ("", "DT", "HDDT" …)
+    by_mods: BTreeMap<String, Vec<Recommendation>>,
+}
+
+/// A chart that would practise a skillset at some mods.
+struct Fit {
+    score: f64,
+    variant: usize,
+    /// in the band and under the star ceiling, not only near them
+    within: bool,
+    rec: Recommendation,
+}
+
+/// Deals each skillset its list, best first: at one variant, or rotating through all of them. A set
+/// shows up under one skillset only as long as there are enough; then a list is filled with sets
+/// others show too, then with charts just out of reach.
+fn deal(fits: &[Vec<Fit>], only: Option<usize>) -> Vec<Vec<Recommendation>> {
+    let mut lists: Vec<Vec<Recommendation>> = fits.iter().map(|_| Vec::new()).collect();
+    let mut used: HashSet<i64> = HashSet::new();
+    let variants: Vec<usize> = only.map_or_else(|| (0..VARIANTS.len()).collect(), |v| vec![v]);
+    for (within, unique) in [(true, true), (true, false), (false, false)] {
+        let mut queues: Vec<Vec<VecDeque<&Fit>>> = fits
+            .iter()
+            .map(|fits| {
+                let mut sorted: Vec<&Fit> = fits.iter().filter(|f| f.within == within).collect();
+                sorted.sort_by(|a, b| b.score.total_cmp(&a.score));
+                variants.iter().map(|v| sorted.iter().copied().filter(|f| f.variant == *v).collect()).collect()
+            })
+            .collect();
+        let mut turns = vec![0usize; fits.len()];
+        // one each at a time, so the first skillset doesn't take the best of everything
+        loop {
+            let mut dealt = false;
+            for (gi, list) in lists.iter_mut().enumerate() {
+                if list.len() >= PER_GROUP {
+                    continue;
+                }
+                'mods: for _ in 0..variants.len() {
+                    let queue = &mut queues[gi][turns[gi] % variants.len()];
+                    turns[gi] += 1;
+                    while let Some(f) = queue.pop_front() {
+                        let set = f.rec.set_id;
+                        if list.iter().any(|r| r.set_id == set) || (unique && used.contains(&set)) {
+                            continue;
+                        }
+                        used.insert(set);
+                        list.push(f.rec.clone());
+                        dealt = true;
+                        break 'mods;
+                    }
+                }
+            }
+            if !dealt {
+                break;
+            }
+        }
+    }
+    lists
+}
+
+/// 0–1: how much it's skillset `k` that makes a chart hard for this player, by what the chart asks
+/// against what they have in each (0: no footing there, not compared).
+fn focus(demand: &[f64], yours: &[f64], k: usize) -> f64 {
+    let over = |j: usize| if yours[j] > 0.0 { demand[j] / yours[j] } else { 0.0 };
+    let most = (0..demand.len()).map(over).fold(0.0, f64::max);
+    if most > 0.0 { over(k) / most } else { 0.0 }
 }
 
 /// A candidate to score: from your library (read locally, `notes_key` set) or a ranked map to
@@ -199,62 +272,93 @@ pub fn recommend(
         .map(|s| {
             let label = SKILLS.iter().find(|(id, ..)| *id == s.id).map(|(_, l, ..)| *l).unwrap_or(s.id.as_str());
             // a band a little above where the skillset stands now; picks are ranked within it
-            Group { skill: s.id.clone(), label: label.to_string(), from: Some(s.value), lo: s.value * 1.01, hi: s.value * 1.3 + 2.5, picks: Vec::new() }
+            Group { skill: s.id.clone(), label: label.to_string(), from: Some(s.value), lo: s.value * 1.01, hi: s.value * 1.3 + 2.5, picks: Vec::new(), by_mods: BTreeMap::new() }
         })
         .collect();
-    // the point in each band we aim for, and the (score, mod bucket, recommendation) seen per skill
+    let yours: Vec<f64> = SKILLS.iter().map(|(id, ..)| skills.iter().find(|s| s.id == *id).map_or(0.0, |s| s.value)).collect();
+    // the point in each band we aim for, and what fits it
     let targets: Vec<f64> = weak.iter().map(|s| s.value * 1.1 + 1.0).collect();
-    let mut scored: Vec<Vec<(f64, usize, Recommendation)>> = weak.iter().map(|_| Vec::new()).collect();
+    let mut fits: Vec<Vec<Fit>> = weak.iter().map(|_| Vec::new()).collect();
 
-    // 2. read/download and score each candidate at the mod variants
-    let agent = crate::downloads::chart_agent();
+    // 2. read/download each candidate and work it out at the mod variants, a few at once
     let total = cands.len();
-    for (i, c) in cands.iter().enumerate() {
-        if cancel.load(Ordering::SeqCst) {
-            return Err(Error::known("cancelled", "Cancelled"));
+    let next = AtomicUsize::new(0);
+    let mut worked: Vec<Vec<(usize, Vec<f64>, f64)>> = cands.iter().map(|_| Vec::new()).collect();
+    std::thread::scope(|scope| {
+        let (tx, rx) = mpsc::channel();
+        for _ in 0..WORKERS.min(total) {
+            let (tx, cands, next) = (tx.clone(), &cands, &next);
+            scope.spawn(move || {
+                let agent = crate::downloads::chart_agent();
+                loop {
+                    let i = next.fetch_add(1, Ordering::SeqCst);
+                    if i >= cands.len() || cancel.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    let c = &cands[i];
+                    let bytes = match &c.hash {
+                        Some(h) => files.read(h),
+                        None => crate::player::cached_chart(cache, c.beatmap_id, c.md5.as_deref(), || crate::downloads::download_chart(&agent, c.beatmap_id, i % 4))
+                            .ok()
+                            .flatten()
+                            .map(String::into_bytes),
+                    };
+                    let rated = bytes.map_or_else(Vec::new, |bytes| {
+                        let read = |_: &str| Some(bytes.clone());
+                        // library charts score off the pattern your own skills already cached (keyed by hash)
+                        let hash = c.hash.clone().unwrap_or_else(|| {
+                            use md5::Digest;
+                            format!("{:x}", md5::Md5::digest(&bytes))
+                        });
+                        VARIANTS
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(vi, variant)| {
+                                let mods: Vec<String> = variant.iter().map(|m| m.to_string()).collect();
+                                let (demand, stars) = osu_skills::rated_demand(&read, db, &hash, &mods)?;
+                                Some((vi, demand.to_vec(), stars))
+                            })
+                            .collect()
+                    });
+                    if tx.send((i, rated)).is_err() {
+                        break;
+                    }
+                }
+            });
         }
-        progress(Progress { stage: "charts", done: i + 1, total });
-        let bytes = match &c.hash {
-            Some(h) => match files.read(h) {
-                Some(b) => b,
-                None => continue,
-            },
-            None => match crate::player::cached_chart(cache, c.beatmap_id, c.md5.as_deref(), || {
-                crate::downloads::download_chart(&agent, c.beatmap_id, i % 4)
-            }) {
-                Ok(Some(t)) => t.into_bytes(),
-                _ => continue,
-            },
-        };
-        let read = |_: &str| Some(bytes.clone());
-        // library charts score off the pattern your own skills already cached (keyed by hash)
-        let hash = c.hash.clone().unwrap_or_else(|| {
-            use md5::Digest;
-            format!("{:x}", md5::Md5::digest(&bytes))
-        });
-        for (vi, variant) in VARIANTS.iter().enumerate() {
-            let mods: Vec<String> = variant.iter().map(|m| m.to_string()).collect();
-            let Some((demand, stars)) = osu_skills::rated_demand(&read, db, &hash, &mods) else { continue };
+        drop(tx);
+        for (done, (i, rated)) in rx.iter().enumerate() {
+            worked[i] = rated;
+            progress(Progress { stage: "charts", done: done + 1, total });
+        }
+    });
+    if cancel.load(Ordering::SeqCst) {
+        return Err(Error::known("cancelled", "Cancelled"));
+    }
+
+    // 3. what each would do for each weak skillset
+    for (c, rated) in cands.iter().zip(&worked) {
+        for (vi, demand, stars) in rated {
             // the mods, at their real difficulty, keep it within reach — else it isn't practice
-            if stars > star_ceiling {
+            if *stars > star_ceiling + STRETCH_STARS {
                 continue;
             }
             for (gi, g) in groups.iter().enumerate() {
                 let Some(k) = SKILLS.iter().position(|(id, ..)| *id == g.skill) else { continue };
                 let value = demand[k];
-                if value < g.lo || value > g.hi {
+                if value < g.lo || value > g.hi * STRETCH {
                     continue;
                 }
-                // mostly how well it sits at the band's aim; being like your maps only nudges it,
-                // so an easier map worth a mod (DT, less like your maps) isn't buried under nomod picks
+                // mostly how well it sits at the band's aim and that it's hard because of this
+                // skillset, not another; being like your maps only nudges it
                 let closeness = 1.0 / (1.0 + (value - targets[gi]).abs() / 2.5);
-                let score = closeness * (0.5 + 0.5 * c.similarity);
+                let score = closeness * (0.3 + 0.7 * focus(demand, &yours, k)) * (0.6 + 0.4 * c.similarity);
                 let from = g.from.unwrap_or(0.0);
-                let after = from + (value - from) * 0.3;
-                scored[gi].push((
+                fits[gi].push(Fit {
                     score,
-                    vi,
-                    Recommendation {
+                    variant: *vi,
+                    within: value <= g.hi && *stars <= star_ceiling,
+                    rec: Recommendation {
                         set_id: c.set_id,
                         beatmap_id: c.beatmap_id,
                         title: c.title.clone(),
@@ -263,47 +367,25 @@ pub fn recommend(
                         artist_unicode: c.artist_unicode.clone(),
                         version: c.version.clone(),
                         value: round2(value),
-                        mods: mods.clone(),
-                        rate: rate_of(variant),
-                        after: round2(after),
+                        mods: VARIANTS[*vi].iter().map(|m| m.to_string()).collect(),
+                        rate: rate_of(VARIANTS[*vi]),
+                        after: round2(from + (value - from) * 0.3),
                         in_library: c.hash.is_some(),
                     },
-                ));
+                });
             }
         }
     }
 
-    // per skillset, rotate through the mods (nomod, DT, HR, HD …) so the list shows the best of
-    // each rather than six of one — a mod only appears when a playable map actually fits it. A set
-    // shows up under one skillset only (weakest first), so the lists don't all repeat the same
-    // versatile maps.
-    let mut used: HashSet<i64> = HashSet::new();
-    for (gi, g) in groups.iter_mut().enumerate() {
-        let mut picks = std::mem::take(&mut scored[gi]);
-        picks.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
-        let mut buckets: Vec<VecDeque<Recommendation>> = (0..VARIANTS.len()).map(|_| VecDeque::new()).collect();
-        for (_, vi, r) in picks {
-            buckets[vi].push_back(r);
-        }
-        loop {
-            let before = g.picks.len();
-            for b in buckets.iter_mut() {
-                while let Some(r) = b.pop_front() {
-                    if used.insert(r.set_id) {
-                        g.picks.push(r);
-                        break;
-                    }
-                }
-                if g.picks.len() >= PER_GROUP {
-                    break;
-                }
-            }
-            if g.picks.len() >= PER_GROUP || g.picks.len() == before {
-                break;
-            }
-        }
+    for (g, picks) in groups.iter_mut().zip(deal(&fits, None)) {
+        g.picks = picks;
         g.lo = round2(g.lo);
         g.hi = round2(g.hi);
+    }
+    for (vi, variant) in VARIANTS.iter().enumerate() {
+        for (g, picks) in groups.iter_mut().zip(deal(&fits, Some(vi))) {
+            g.by_mods.insert(variant.concat(), picks);
+        }
     }
     Ok(serde_json::to_vec(&groups)?)
 }
@@ -368,4 +450,48 @@ fn discover(
     found.truncate(DISCOVERY_MAX);
     cands.extend(found);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fit(set: i64, variant: usize, score: f64, within: bool) -> Fit {
+        let s = String::new;
+        let mods = VARIANTS[variant].iter().map(|m| m.to_string()).collect();
+        Fit { score, variant, within, rec: Recommendation { set_id: set, beatmap_id: set, title: s(), title_unicode: s(), artist: s(), artist_unicode: s(), version: s(), value: 0.0, mods, rate: 1.0, after: 0.0, in_library: false } }
+    }
+    fn sets(list: &[Recommendation]) -> Vec<i64> {
+        list.iter().map(|r| r.set_id).collect()
+    }
+
+    #[test]
+    fn one_mod_fills_its_list() {
+        // twelve sets that fit both skillsets without mods, and DT ones that score better
+        let group = || (0..12).map(|i| fit(i, 0, 0.5 - i as f64 / 100.0, true)).chain((20..40).map(|i| fit(i, 1, 0.9, true))).collect::<Vec<_>>();
+        let lists = deal(&[group(), group()], Some(0));
+        assert!(lists.iter().all(|l| l.len() == PER_GROUP && l.iter().all(|r| r.mods.is_empty())));
+        // shared out: none under both
+        assert!(sets(&lists[0]).iter().all(|s| !sets(&lists[1]).contains(s)));
+        // mixed: more than one mod
+        let any = deal(&[group()], None);
+        assert!(any[0].iter().any(|r| r.mods.is_empty()) && any[0].iter().any(|r| r.mods == ["DT"]));
+    }
+
+    #[test]
+    fn short_lists_are_filled() {
+        let own = vec![fit(1, 0, 0.9, true), fit(2, 0, 0.8, true), fit(3, 0, 0.99, false)];
+        let other = vec![fit(1, 0, 0.9, true)];
+        let lists = deal(&[own, other], Some(0));
+        // the one out of reach last, however well it scores; the shared set under both rather than none
+        assert_eq!(sets(&lists[0]), [1, 2, 3]);
+        assert_eq!(sets(&lists[1]), [1]);
+    }
+
+    #[test]
+    fn focus_is_on_what_makes_it_hard() {
+        let yours = [20.0, 40.0, 0.0];
+        assert_eq!(focus(&[24.0, 40.0, 90.0], &yours, 0), 1.0);
+        assert_eq!(focus(&[20.0, 80.0, 0.0], &yours, 0), 0.5);
+    }
 }

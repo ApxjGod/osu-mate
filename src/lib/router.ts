@@ -2,7 +2,7 @@
 import { Emitter } from "./store";
 
 /** Settings' categories (views/settings) */
-export type SettingsSection = "osu" | "library" | "collections" | "appearance" | "listening" | "play" | "connect" | "stream" | "about";
+export type SettingsSection = "osu" | "library" | "collections" | "appearance" | "listening" | "play" | "companion" | "connect" | "stream" | "about";
 
 export type Route =
   | { name: "home" }

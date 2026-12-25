@@ -225,3 +225,7 @@
 .obs-clips { flex-wrap: wrap; }
 .obs-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .obs-chip-gap { width: 10px; }
+
+/* Companion */
+.cmp-set-num { width: 74px; text-align: right; }
+.setting-row[data-off] { opacity: .5; }

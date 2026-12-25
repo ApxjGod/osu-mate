@@ -5,6 +5,7 @@
  * osu! unless only the player's own maps are wanted (lib/web-maps); everything else from the local
  * library, the replays lazer saved (live.ts) and the play history.
  */
+import { openCompanionWindow } from "../lib/companion-feed";
 import { api, onLivePlay, thumbUrl } from "../lib/api";
 import type { Attempt } from "../lib/attempts";
 import { follow } from "../lib/tosu-follow";
@@ -598,7 +599,7 @@ export class HomeView {
       if (t.closest("[data-companion]")) {
         const on = !store.prefs.companion;
         setPrefs({ companion: on });
-        void (on ? api.openCompanion() : api.closeCompanion()).catch(() => {});
+        void (on ? openCompanionWindow() : api.closeCompanion()).catch(() => {});
         return;
       }
       const card = t.closest<HTMLElement>(".card[data-set]:not([data-web-row])");

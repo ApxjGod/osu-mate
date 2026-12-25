@@ -25,6 +25,7 @@ import { player } from "../player";
 import { openHudEditor } from "./hud-editor";
 import { cue, newSession } from "./obs-feed";
 import { mountConnect } from "./connect-settings";
+import { mountCompanion } from "./companion-settings";
 import { mountTwitch } from "./twitch-settings";
 import { openReport } from "./report-dialog";
 import { startTour } from "./tour";
@@ -47,6 +48,7 @@ const SECTIONS: { id: SettingsSection; icon: IconName; label: () => string }[] =
   { id: "appearance", icon: "sun", label: () => t("Appearance") },
   { id: "listening", icon: "music", label: () => t("Listening") },
   { id: "play", icon: "play", label: () => t("While you play") },
+  { id: "companion", icon: "rows", label: () => t("Companion") },
   { id: "connect", icon: "link", label: () => t("Phone and Discord") },
   { id: "stream", icon: "radar", label: () => t("Stream & OBS") },
   { id: "about", icon: "info", label: () => t("About") },
@@ -321,13 +323,6 @@ export class SettingsView {
           </div>
           <div class="setting-row">
             <div class="setting-text">
-              <div class="setting-title">${t("Companion window")}</div>
-              <div class="setting-desc">${t("A small window in the corner, on top of the game: this session, your last play and a pool to work through. It shows over osu!lazer in borderless or windowed mode. With the cursor over it, clicks go through to the game; hold Ctrl to click it.")}</div>
-            </div>
-            <input type="checkbox" role="switch" data-pref-companion aria-label="${t("Companion window")}" ${p.companion ? "checked" : ""} />
-          </div>
-          <div class="setting-row">
-            <div class="setting-text">
               <div class="setting-title">${t("Follow osu!")}</div>
               <div class="setting-desc">${t("With tosu (tosu.app) running next to osu!, osu!mate plays along with what osu! plays, without sound. The visualizer opens when you start a map, and a pass in osu!lazer opens its score.")}</div>
             </div>
@@ -384,6 +379,11 @@ export class SettingsView {
             </div>
             <input type="checkbox" role="switch" data-pref="discordPulse" aria-label="${t("Pulse in Discord")}" ${p.discordPulse ? "checked" : ""} />
           </div>
+        </section>
+
+        <section class="settings-section" data-section="companion" role="tabpanel">
+          ${head("companion")}
+          <div class="s-companion"></div>
         </section>
 
         <section class="settings-section" data-section="connect" role="tabpanel">
@@ -502,6 +502,7 @@ export class SettingsView {
     const link = this.el.querySelector<HTMLElement>('[data-row="obs-link"]');
     if (link) this.offs.push(mountObsSettings(link));
     mountConnect(this.el.querySelector<HTMLElement>(".s-connect")!);
+    this.offs.push(mountCompanion(this.el.querySelector<HTMLElement>(".s-companion")!));
     this.offs.push(mountTwitch(this.el.querySelector<HTMLElement>(".s-twitch")!));
   }
 
@@ -1216,10 +1217,6 @@ export class SettingsView {
     } else if (input.dataset.obs === "keys") {
       setPrefs({ obs: { ...store.prefs.obs, keys: input.checked } });
       void syncKeys();
-    } else if ("prefCompanion" in input.dataset) {
-      setPrefs({ companion: input.checked });
-      void (input.checked ? api.openCompanion() : api.closeCompanion()).catch((err) => toast(asApiError(err).message, { kind: "danger" }));
-
     } else if (input.dataset.setting === "online") {
       void this.setOnline(input);
     } else if (input.dataset.setting === "autoRescan") {

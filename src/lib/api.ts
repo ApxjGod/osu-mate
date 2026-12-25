@@ -2,6 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { Attempt } from "./attempts";
+import type { CompanionAt } from "./companion";
 import type { LibCandidate, OsuPractice, OsuStandardComparison, OsuStandardPlay, OsuStandardResult } from "./osu-standard";
 import type { HeartDevice } from "./heart";
 import type { HeartTry } from "./heart-stats";
@@ -164,13 +165,17 @@ export const api = {
   liveReplay: (id: string) => invoke<ReplayData>("live_replay", { id }),
   poolChoices: () => invoke<PoolChoice[]>("pool_choices"),
   poolRows: (id: string, since: number) => invoke<PoolRow[]>("pool_rows", { id, since }),
-  openCompanion: () => invoke<void>("open_companion"),
+  openCompanion: (right: boolean, bottom: boolean, at: CompanionAt | null) => invoke<void>("open_companion", { right, bottom, at }),
   /** Linux: WebKit's inspector */
   openInspector: () => invoke<void>("open_inspector"),
   /** Linux: the system for a performance report, as label and value pairs (empty elsewhere) */
   systemInfo: () => invoke<[string, string][]>("system_info"),
   closeCompanion: () => invoke<void>("close_companion"),
-  fitCompanion: (height: number) => invoke<void>("fit_companion", { height }),
+  /** its size in its own pixels, at a zoom; whether its bottom edge is the one that stays */
+  fitCompanion: (width: number, height: number, zoom: number) => invoke<boolean>("fit_companion", { width, height, zoom }),
+  companionMoved: () => invoke<CompanionAt | null>("companion_moved"),
+  placeCompanion: (right: boolean, bottom: boolean) => invoke<void>("place_companion", { right, bottom }),
+  companionOptions: (hide: boolean, through: boolean) => invoke<void>("companion_options", { hide, through }),
   showMain: () => invoke<void>("show_main"),
   /** the player's scores on osu! for a difficulty (one API request, when asked) */
   onlineReplaysForMap: (id: string) => invoke<OnlineReplayEntry[]>("online_replays_for_map", { id }),

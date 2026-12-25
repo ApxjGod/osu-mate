@@ -97,6 +97,7 @@ import { SkillsView } from "./views/skills";
 import { LibraryView } from "./views/library";
 import { SetView } from "./views/set";
 import { OnlineSetView } from "./views/online-set";
+import { initCompanion } from "./lib/companion-feed";
 import { SettingsView } from "./views/settings";
 import { softArtByHand } from "./ui/soft-art";
 import { WelcomeView } from "./views/welcome";
@@ -1193,7 +1194,7 @@ function initLivePlays(): void {
   // from the companion window: a play to show, or it was closed
   void listen<string>("show-score", (e) => go({ name: "score", id: e.payload }));
   void listen("companion-closed", () => setPrefs({ companion: false }));
-  if (store.prefs.companion) void api.openCompanion().catch((e) => console.warn("[companion]", asApiError(e).message));
+  initCompanion();
 }
 
 /** Follow osu! (prefs followOsu): runs in the background; a map started in osu! opens the visualizer,

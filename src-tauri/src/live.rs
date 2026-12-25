@@ -60,6 +60,11 @@ pub struct LivePlay {
     pub set: Option<String>,
     /// osu!'s id of the set
     pub set_online: Option<i64>,
+    /// osu!'s id of the difficulty, and its status there (1 ranked, 2 approved …)
+    pub beatmap: Option<i64>,
+    pub status: Option<i64>,
+    /// the background's key in lazer's files
+    pub bg: Option<String>,
     pub stars: Option<f64>,
     /// ms, at 1×
     pub length: Option<f64>,
@@ -192,6 +197,9 @@ pub fn play_of(id: &str, h: &Header) -> LivePlay {
         version: None,
         set: None,
         set_online: None,
+        beatmap: None,
+        status: None,
+        bg: None,
         stars: None,
         length: None,
         best_before: None,
@@ -231,7 +239,7 @@ fn legacy_accuracy(h: &Header) -> f64 {
 pub fn with_library(conn: &Connection, mut p: LivePlay) -> Result<LivePlay> {
     let found = conn
         .query_row(
-            "SELECT m.id, s.title, s.artist, m.version, s.id, s.online_id, m.sr, m.length
+            "SELECT m.id, s.title, s.artist, m.version, s.id, s.online_id, m.sr, m.length, m.online_id, m.status, m.bg
              FROM maps m JOIN sets s ON s.id = m.set_id WHERE m.md5 = ?1 ORDER BY s.source = 'stable' LIMIT 1",
             [&p.md5],
             |r| {
@@ -244,11 +252,15 @@ pub fn with_library(conn: &Connection, mut p: LivePlay) -> Result<LivePlay> {
                     r.get::<_, Option<i64>>(5)?,
                     r.get::<_, Option<f64>>(6)?,
                     r.get::<_, Option<f64>>(7)?,
+                    (r.get::<_, Option<i64>>(8)?, r.get::<_, Option<i64>>(9)?, r.get::<_, Option<String>>(10)?),
                 ))
             },
         )
         .optional()?;
-    if let Some((map, title, artist, version, set, set_online, stars, length)) = found {
+    if let Some((map, title, artist, version, set, set_online, stars, length, (beatmap, status, bg))) = found {
+        p.beatmap = beatmap.filter(|&v| v > 0);
+        p.status = status;
+        p.bg = bg;
         p.map = Some(map);
         p.title = title;
         p.artist = artist;
@@ -333,6 +345,9 @@ pub fn since(conn: &Connection, since: i64) -> Result<Vec<LivePlay>> {
                 version: None,
                 set: None,
                 set_online: None,
+                beatmap: None,
+                status: None,
+                bg: None,
                 stars: None,
                 length: None,
                 best_before: None,
