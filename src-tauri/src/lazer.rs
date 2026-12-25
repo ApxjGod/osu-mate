@@ -580,7 +580,7 @@ mod tests {
         assert_eq!(v["sets"].as_array().unwrap().len(), counts.sets);
         assert_eq!(v["maps"].as_array().unwrap().len(), counts.maps);
         assert_eq!(v["collections"].as_array().unwrap().len(), counts.collections);
-        // feeds the browser preview (tools/browser-preview)
+        // feeds the browser preview (scripts/browser-preview)
         if let Some(out) = std::env::var_os("FUMEN_SNAPSHOT_OUT") {
             std::fs::write(out, &snap).unwrap();
         }

@@ -1,8 +1,8 @@
 /* Browser preview: runs the UI in a normal browser with the Tauri APIs shimmed.
  *
- *   npx vite --config tools/browser-preview/vite.config.ts
+ *   npx vite --config scripts/browser-preview/vite.config.ts
  *
- * Library data comes from tools/browser-preview/.cache/snapshot.json (generate with
+ * Library data comes from scripts/browser-preview/.cache/snapshot.json (generate with
  * `FUMEN_TEST_EXPORT=<export.json> FUMEN_SNAPSHOT_OUT=<that path> cargo test -- --ignored`; add
  * FUMEN_TEST_STORAGE=<lazer folder> for the chart analysis). Chart panels need
  * .cache/charts/<map id>.json, written by the `preview_charts` test in src-tauri/src/charts.rs.
@@ -43,7 +43,7 @@ function fumenFiles(): Plugin {
           const p = join(here, ".cache", "snapshot.json");
           if (!existsSync(p)) {
             res.statusCode = 404;
-            return res.end("no snapshot; see tools/browser-preview/vite.config.ts");
+            return res.end("no snapshot; see scripts/browser-preview/vite.config.ts");
           }
           res.setHeader("Content-Type", "application/json");
           return createReadStream(p).pipe(res);

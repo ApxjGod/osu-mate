@@ -18,7 +18,7 @@ import { Feel } from "./vis/feel";
 import { readTosu, StartHold, STATE, TosuClock, type TosuNow } from "./tosu";
 import { player } from "../player";
 
-/** tosu's address; the browser preview can point it at tools/browser-preview/fake-tosu.mjs */
+/** tosu's address; the browser preview can point it at scripts/browser-preview/fake-tosu.mjs */
 export const TOSU_URL = (() => {
   const own = isTauri ? null : safeGet("fumen-preview-tosu");
   return own ?? "ws://127.0.0.1:24050/websocket/v2";

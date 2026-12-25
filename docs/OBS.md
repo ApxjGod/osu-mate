@@ -1,6 +1,6 @@
 # OBS (1.4 Live)
 
-Fumen as part of a stream: four browser sources for OBS and a connection to OBS itself. Planned
+osu!mate as part of a stream: four browser sources for OBS and a connection to OBS itself. Planned
 2026-11-11, built on branch `1.4`, ships with 1.4.0 (nothing of it as a patch before).
 
 ## The pieces
@@ -8,7 +8,7 @@ Fumen as part of a stream: four browser sources for OBS and a connection to OBS 
 | # | What | Where |
 |---|------|-------|
 | 1 | The visualizer as a browser source (Stage with its reactions, all six styles; see-through over gameplay) | `/obs/stage` |
-| 2 | Live overlay: combo, accuracy, pp, health, with what only Fumen knows (try N, where tries ended, further than ever, new best) | `/obs/hud` |
+| 2 | Live overlay: combo, accuracy, pp, health, with what only osu!mate knows (try N, where tries ended, further than ever, new best) | `/obs/hud` |
 | 3 | Scenes switched by what osu! shows (song select, playing, results, osu! closed) | obs-websocket |
 | 4 | Song card when a map starts: cover, title, mapper, stars, BPM, length, dan, patterns, your best | `/obs/card` |
 | 5 | Highlight clips: the replay buffer saved after a full combo, a new best or a close pass; a chapter marker | obs-websocket |
@@ -20,26 +20,26 @@ bigger tournament overlay (the one in Pools stays as it is).
 ## How it fits together
 
 - **One server.** The stream overlay's server (`src-tauri/src/overlay.rs`, 127.0.0.1:24180–24189,
-  this computer only, host checked) also serves the OBS pages. It starts with Fumen once switched on.
-- **Real Fumen code.** The pages are a Vite entry of their own (`obs.html`, like the companion
+  this computer only, host checked) also serves the OBS pages. It starts with osu!mate once switched on.
+- **Real osu!mate code.** The pages are a Vite entry of their own (`obs.html`, like the companion
   window), so Stage, Feel and the palette are the same code as in the window. The packaged app
   serves them from its embedded files; a dev build points the page at Vite and lets it talk back.
 - **Live numbers straight from tosu.** Each page opens its own tosu connection and runs its own
-  `Feel`. Fumen's window is throttled when it's in the background (1–4 fps seen in testing); OBS's
+  `Feel`. osu!mate's window is throttled when it's in the background (1–4 fps seen in testing); OBS's
   sources aren't, so the moments land on time.
-- **What only Fumen knows** (tries on this map and where they ended, your best, patterns and dan,
+- **What only osu!mate knows** (tries on this map and where they ended, your best, patterns and dan,
   beats and kiai, the session) is pushed by the window to the server and handed to the pages at
   once as server-sent events (`/obs/events`), no polling.
-- **Sound for the visualizer.** A source can't hear Fumen. It loads the song that's playing (only
+- **Sound for the visualizer.** A source can't hear osu!mate. It loads the song that's playing (only
   that one is served) and works out the spectrum itself at tosu's song time, so it's in step with
-  osu! at any rate and doesn't need Fumen to play along. With osu! closed it follows Fumen's own
+  osu! at any rate and doesn't need osu!mate to play along. With osu! closed it follows osu!mate's own
   player (music in a BRB scene).
 - **OBS** is reached over obs-websocket v5 (built into OBS 28+) from the window: address, password
   (sealed like the osu! login), status in words. OBS on this computer for now.
 
 ## Look
 
-Kodama as Fumen has it, adjusted for OBS:
+Kodama as osu!mate has it, adjusted for OBS:
 
 - Dark surfaces without outlines, text by white's opacity (t1–t4), small uppercase labels in t3,
   Instrument Sans, tabular numbers with a slightly tight spacing.
@@ -53,7 +53,7 @@ Kodama as Fumen has it, adjusted for OBS:
 
 ## 1. Visualizer source (`/obs/stage`)
 
-- Parameters: `style` (default: the one set in Fumen), `bg=none` (see-through: only the lamp strip
+- Parameters: `style` (default: the one set in osu!mate), `bg=none` (see-through: only the lamp strip
   and the title over gameplay), `title=0`, `stats=0`.
 - Stage reacts as in the window: misses, breaks, milestones, full combo, pass, fail, low health,
   the lamps ringing out.
@@ -62,7 +62,7 @@ Kodama as Fumen has it, adjusted for OBS:
 
 - Combo large (rolling digits), accuracy, pp, health as a thin bar, the song's progress below with
   small ticks where your earlier tries on this map ended.
-- One Fumen line at a time, rolling on a change: "Try 7 on this map"; a few seconds before the part
+- One osu!mate line at a time, rolling on a change: "Try 7 on this map"; a few seconds before the part
   where most tries ended, "3 tries ended here"; past your furthest point, "Further than ever";
   after a pass, "New best, +14 pp" or "First pass after 9 tries".
 - Moments: a miss drops the combo away in red and the lost combo rises briefly; a milestone pops;
@@ -73,7 +73,7 @@ Kodama as Fumen has it, adjusted for OBS:
 
 - Four states, each mapped to an OBS scene or to "don't switch": song select, playing, results,
   osu! closed.
-- Fumen only switches while one of those scenes is on: a scene you picked yourself (BRB, starting
+- osu!mate only switches while one of those scenes is on: a scene you picked yourself (BRB, starting
   soon) is left alone. A retry doesn't switch; a state has to hold a moment before it counts.
 
 ## 4. Song card (`/obs/card`)
@@ -90,7 +90,7 @@ Kodama as Fumen has it, adjusted for OBS:
   the first pass after 3 or more fails).
 - About 3 s after the end (so the moment is in it) the replay buffer is saved; one clip per play.
 - Optional: the clip named after the map, a chapter marker in the recording (OBS 30.2+, Hybrid MP4).
-- "Clip saved" with "Show in folder". If the replay buffer is off, Fumen says so and can start it.
+- "Clip saved" with "Show in folder". If the replay buffer is off, osu!mate says so and can start it.
 
 ## 6. Session card (`/obs/session`)
 
@@ -110,7 +110,7 @@ Kodama as Fumen has it, adjusted for OBS:
 
 Tests for the logic (obs-websocket's handshake and password hash, scene rules, clip triggers, the
 spectrum, the session summary), Rust tests for the server, and a fake OBS next to the fake tosu in
-`tools/browser-preview/` to try scenes and clips without OBS.
+`scripts/browser-preview/` to try scenes and clips without OBS.
 
 ## Status (2026-11-11)
 
@@ -121,7 +121,7 @@ real OBS and osu!.
 How they turned out, where it differs from the plan above:
 
 - **Live overlay.** Every part (progress, title, stars, combo, health, accuracy, pp, the lines, the
-  lamps) is pinned on its own and placed in Fumen: Settings, Stream & OBS, Arrange, over a pasted
+  lamps) is pinned on its own and placed in osu!mate: Settings, Stream & OBS, Arrange, over a pasted
   screenshot of the skin while a made-up try plays. The part where most tries ended is a flag on
   the progress line with how many ended there; it lights up 6 s before, gets a tick when you're
   through, and counts one more on a fail there. "Further than ever" rides along the line. After
@@ -132,7 +132,7 @@ How they turned out, where it differs from the plan above:
   stars, the line and the health go; nothing across the whole screen any more (no sweeps, no
   closing dark: Stage keeps them); the lamps only while a map runs or just ended.
 - **Visualizer source.** Shows while a map runs and on its results only; `?idle=1` keeps it on in
-  song select and for Fumen's player (music in a BRB scene).
+  song select and for osu!mate's player (music in a BRB scene).
 - **Song card.** Comes 1 s after the map really runs. The window sends the map before reading its
   chart, and the card waits for it as long as the map runs (after 4 s it goes with osu!'s words).
   The same map again within 10 s of leaving it counts as a retry: no card.
@@ -145,12 +145,12 @@ How they turned out, where it differs from the plan above:
   the folder OBS wrote them to (`src-tauri/src/clips.rs`).
 - **Session card.** "Show now" sends the session as it is that moment. A map the library doesn't
   know (played in stable, downloaded since the last look at lazer) goes by the name osu! gave it
-  while Fumen ran, or stays off the card.
+  while osu!mate ran, or stays off the card.
 - **Tests.** The obs-websocket client is TypeScript (`src/lib/obs-ws.ts`), so its handshake and
   password hash are tested there (`src/lib/obs-rules.test.ts`), with the scene rules and clip
   triggers; tries, bests and the session start in `src/lib/obs-parts.test.ts`; the spectrum in
   `src/obs/fft.test.ts`; the server in `overlay.rs`; clip files in `clips.rs`. The fake OBS:
-  `node tools/browser-preview/fake-obs.mjs 4466 --password hunter2 [--no-replay]`.
+  `node scripts/browser-preview/fake-obs.mjs 4466 --password hunter2 [--no-replay]`.
 
 ## After the dev build's feedback (2026-11-13)
 
@@ -161,7 +161,7 @@ like the title.
   played (osu!mania: Max, 300, 200, 100, 50, Miss). A miss pops briefly, the rest just count.
 - **Keys** (`keys`): a cap per key with its presses in this try, lit while held, a trail rising for
   each press, and keys per second. tosu knows osu!'s K1/K2/M1/M2 only, not osu!mania's columns, so
-  Fumen reads the keyboard itself (`src-tauri/src/keys.rs`): off until switched on in Settings,
+  osu!mate reads the keyboard itself (`src-tauri/src/keys.rs`): off until switched on in Settings,
   Stream & OBS; only the keys lazer binds to play (from lazer's key bindings, exported by the
   sidecar with the library); only while osu! is the window in front; nothing kept. Keys are told
   apart by scan code like osu!framework does, and the caps are named in the keyboard's layout.
@@ -175,7 +175,7 @@ like the title.
 
 - **Pulse** (`heart`): a heart beating at the pulse's rate with the number beside it, under pp at
   first. Only there while a heart rate monitor is connected (Settings, While you play) and its
-  last reading is under 6 s old; gone without skin contact. Fumen sends it itself
+  last reading is under 6 s old; gone without skin contact. osu!mate sends it itself
   (`src-tauri/src/heart.rs`, part `heart`: `{ bpm, contact, at }`), about once a second, not the
   window. Any strap or watch with Bluetooth's standard Heart Rate Service works (Moofit, Polar,
   Garmin, Wahoo); a strap talks to one app at a time, so its phone app has to let go first.

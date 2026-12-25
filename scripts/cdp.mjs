@@ -1,8 +1,8 @@
 // Drives the running app's WebView2 over the Chrome DevTools Protocol (dev only).
 // Start the app with WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222, then:
 //
-//   node tools/cdp.mjs eval "<js expression>"   evaluate in the page (awaits promises)
-//   node tools/cdp.mjs shot <out.png>           screenshot of the page
+//   node scripts/cdp.mjs eval "<js expression>"   evaluate in the page (awaits promises)
+//   node scripts/cdp.mjs shot <out.png>           screenshot of the page
 import { writeFileSync } from "node:fs";
 
 const [cmd, arg] = process.argv.slice(2);

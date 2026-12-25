@@ -347,7 +347,7 @@ export function asApiError(e: unknown): ApiError {
 
 // ── osumate:// ───────────────────────────────────────────────────────────────
 // WebView2 (Windows) serves custom schemes as http://<scheme>.localhost. The browser preview
-// (tools/browser-preview) points this at its own dev-server routes.
+// (scripts/browser-preview) points this at its own dev-server routes.
 const BASE =
   (window as { __OSUMATE_BASE__?: string }).__OSUMATE_BASE__ ??
   (navigator.userAgent.includes("Windows") ? "http://osumate.localhost/" : "osumate://localhost/");

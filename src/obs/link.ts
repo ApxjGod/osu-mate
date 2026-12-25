@@ -7,7 +7,7 @@ import { Emitter } from "../lib/store";
 
 export const params = new URLSearchParams(location.search);
 const osumate = params.get("osumate");
-/** the browser preview (tools/browser-preview) */
+/** the browser preview (scripts/browser-preview) */
 export const preview = osumate === "preview";
 /** in osu!mate's own window, being arranged (views/hud-editor.ts): told everything by the window, a made-up try */
 export const editing = params.get("edit") === "1";

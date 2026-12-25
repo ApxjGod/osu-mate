@@ -1,38 +1,49 @@
+<div align="center">
+
+<img src=".github/assets/icon.png" width="112" alt="">
+
 # osu!mate
 
-osu!mate is a Windows desktop app for managing an osu! library, reviewing plays, practicing skills, browsing beatmaps and skins, and tracking play sessions. It reads osu!lazer and osu!stable data locally. Its own collections, settings, and play history remain on this PC.
+**Your osu! library, plays and practice in one Windows app.**
 
-## Sign in with osu!
+[Download](https://github.com/ApxjGod/osu-mate/releases/latest) · [What's new](https://github.com/ApxjGod/osu-mate/releases) · [Report a problem](https://github.com/ApxjGod/osu-mate/issues)
 
-The app opens osu!'s sign-in page. osu!mate's Cloudflare Worker keeps the OAuth client secret and exchanges the authorization code; the desktop build contains no client secret. osu! profile and score requests go directly to osu!. The app stores its tokens encrypted for the current Windows user.
+</div>
 
-For deployment, see [oauth-worker/README.md](oauth-worker/README.md). Set the osu! OAuth callback to the deployed Worker URL plus `/oauth/callback`, then add its base URL as the GitHub Actions variable `OSU_MATE_OAUTH_API_URL`. Users then choose **Log in with osu!** and approve osu!mate in the browser.
+## What it does
 
-If the OAuth secret has been pasted or published, reset it in osu! account settings before deploying the Worker.
+- **Library:** search, sort and collect your maps from osu!lazer and osu!stable.
+- **Browse:** find maps and skins online, listen to them, and add them to osu!. Links from osu!Collector become a collection.
+- **Skills and training:** see what you're good at and get maps that practise the rest.
+- **PP maps:** find maps that fit your level.
+- **History:** your plays, sessions, goals and yearly recap.
+- **Friends:** send challenges and keep a snipe list for each friend.
+- **Companion:** a small window with your last play and session, and overlays for OBS.
 
-## Online sources
+In English and German.
 
-Beatmap search and downloads use public community mirrors. Skin browsing uses osuskins.org's public catalog and links to creator download pages. PP Maps reads the public osu! PP Calculator catalog. Updates come from signed GitHub releases. Scores and collections are stored locally; osu!mate does not offer cloud sync.
+## Install
 
-## Build on Windows
+1. Download the `setup.exe` from the [latest release](https://github.com/ApxjGod/osu-mate/releases/latest).
+2. Run it and open osu!mate. It finds your osu! by itself.
 
-Requirements: Windows 10/11 x64, Node.js 22+, Rust stable with the MSVC target, Visual Studio C++ Build Tools and Windows SDK, and the .NET 8 SDK. WebView2 is needed to run the app.
+It needs Windows 10 or 11 (64-bit) and updates itself from inside the app.
 
-```powershell
-npm ci
-npm run sidecar
-$env:OSU_MATE_OAUTH_API_URL = "https://your-osu-mate-oauth-worker.workers.dev"
-npm run tauri -- build
-```
+## Your data
 
-The installer is written under `src-tauri/target/release/bundle/nsis/`.
+Your library, collections and history stay on your PC. Signing in to osu! is optional and happens on osu!'s own page. Maps come from public community mirrors. More in [Privacy](PRIVACY.md) and [Terms](TERMS.md).
 
-## In-app updates
+## Project layout
 
-The Settings update check reads the latest signed release from this repository. Releases are built by `.github/workflows/release.yml` when a `v*` tag is pushed.
+| Folder | What's in it |
+| --- | --- |
+| [`src`](src) | the interface (TypeScript) |
+| [`src-tauri`](src-tauri) | the app's core (Rust, Tauri) |
+| [`sidecar`](sidecar) | helpers that read and write osu!lazer's library (.NET) |
+| [`oauth-worker`](oauth-worker) | the osu! sign-in service |
+| [`scripts`](scripts) | build, release and test tools |
+| [`docs`](docs) | [building](docs/BUILDING.md), [OBS](docs/OBS.md), [tosu](docs/tosu.md), [credits](docs/CREDITS.md) |
 
-Before publishing, add the GitHub Actions repository secret `TAURI_SIGNING_PRIVATE_KEY`. Keep the matching private key backed up and out of the repository; the public verification key is in `src-tauri/tauri.conf.json`.
+## Licence
 
-## Legal
-
-The source is licensed under GPL-3.0-or-later. See `LICENSE`, `LICENSES/`, and `THIRD_PARTY.md`. [UPSTREAM.md](UPSTREAM.md) records source provenance and attribution. See [TERMS.md](TERMS.md) and [PRIVACY.md](PRIVACY.md) for the online features.
+[GPL-3.0-or-later](LICENSE). osu!mate is built on [fumen](https://github.com/DerTesti/fumen) by DerTesti; see [Credits](docs/CREDITS.md) and [third-party code](docs/THIRD_PARTY.md). It's a fan project and not affiliated with ppy or osu!.

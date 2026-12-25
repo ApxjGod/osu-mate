@@ -15,5 +15,5 @@
     "noFallthroughCasesInSwitch": true,
     "noImplicitOverride": true
   },
-  "include": ["src", "tools/browser-preview/shims"]
+  "include": ["src", "scripts/browser-preview/shims"]
 }

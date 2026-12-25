@@ -1,6 +1,6 @@
 // A stand-in for OBS's websocket server (obs-websocket 5) for trying Fumen's scenes and clips in
 // the browser preview without OBS (views/obs-control.ts):
-//   node tools/browser-preview/fake-obs.mjs [port] [--password <pw>] [--no-replay]
+//   node scripts/browser-preview/fake-obs.mjs [port] [--password <pw>] [--no-replay]
 // It has five scenes (Song select, Gameplay, Results, Just chatting, BRB), switches between them
 // when asked and says so, runs a replay buffer (off with --no-replay until Fumen starts it) and
 // answers "save" with a made-up file a moment later. Every request is printed.

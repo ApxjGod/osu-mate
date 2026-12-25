@@ -15,7 +15,7 @@ src-tauri/binaries/
 
 
 # local preview data (contains the developer's library)
-tools/browser-preview/.cache/
+scripts/browser-preview/.cache/
 
 # editors / OS
 .vscode/*
@@ -25,7 +25,7 @@ tools/browser-preview/.cache/
 Thumbs.db
 *.log
 
-# kept on this PC only, not part of the app's repository: the website (fumen.dertesti.dev, with
+# kept on this PC only, not part of the app's repository: the website (with
 # its deploy script) and Claude Code's local settings
 site/
 .claude/

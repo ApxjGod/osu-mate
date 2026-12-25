@@ -497,13 +497,13 @@ mod tests {
         assert_eq!(out.len(), hashes.len());
     }
 
-    /// Chart files for the browser preview (tools/browser-preview), for every difficulty whose
+    /// Chart files for the browser preview (scripts/browser-preview), for every difficulty whose
     /// title contains one of the comma-separated `FUMEN_PREVIEW_TITLES` (and every one already
     /// there, refreshed). osu!mania charts also get `dans`: the dan at every rate the panel offers,
     /// for the preview's `get_dan`, and `msds` the same for `get_msd`; every chart also comes with the mods that change it, as
     /// `<id>+HR.json` and so on:
     /// `FUMEN_TEST_STORAGE=… FUMEN_TEST_EXPORT=… FUMEN_PREVIEW_TITLES="FREEDOM DiVE,Ready Steady"
-    ///  FUMEN_PREVIEW_CHARTS=../tools/browser-preview/.cache/charts cargo test preview_charts -- --ignored`
+    ///  FUMEN_PREVIEW_CHARTS=../scripts/browser-preview/.cache/charts cargo test preview_charts -- --ignored`
     #[test]
     #[ignore = "writes chart files for the browser preview"]
     fn preview_charts() {

@@ -1756,7 +1756,7 @@ mod tests {
     /// Syncs osu!mate's real library (a copy) with osu! and prints what came back. Uses the stored
     /// login only while its token is fresh: renewing it would rotate the refresh token and log the
     /// real app out. `FUMEN_HISTORY_OUT` / `FUMEN_SNAPSHOT_OUT`: also write the history / library
-    /// snapshot JSON there (the browser preview's tools/browser-preview/.cache/history.json and
+    /// snapshot JSON there (the browser preview's scripts/browser-preview/.cache/history.json and
     /// snapshot.json).
     ///   cargo test --lib osu_scores::tests::real_library -- --ignored --nocapture
     #[test]

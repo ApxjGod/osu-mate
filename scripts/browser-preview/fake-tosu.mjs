@@ -1,5 +1,5 @@
 // A stand-in for tosu (lib/tosu) on its port, for "Follow osu!" in the browser preview:
-//   node tools/browser-preview/fake-tosu.mjs [port]
+//   node scripts/browser-preview/fake-tosu.mjs [port]
 // On another port than 24050 (when the real tosu runs), point the preview at it:
 //   localStorage["fumen-preview-tosu"] = "ws://127.0.0.1:<port>/websocket/v2"
 // It plays a script like a round of osu!lazer (the MD5 is the preview map's index in hex, which
@@ -7,7 +7,7 @@
 // on for a moment before the lead-in; a pause; the results; back to song select; map 5 started
 // and quit; a map that isn't in the library; map 13 failed, misses piling up before the fail;
 // then over again.
-//   node tools/browser-preview/fake-tosu.mjs [port] --show [fc|fail|pass]
+//   node scripts/browser-preview/fake-tosu.mjs [port] --show [fc|fail|pass]
 // plays whole tries at map 13 instead, with the combo, misses, health and results the visualizer
 // answers (lib/vis/feel): a full combo, a fail on low health, a pass with a break; one of them
 // over and over, or all three in turn.

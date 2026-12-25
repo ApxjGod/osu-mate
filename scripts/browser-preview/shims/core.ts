@@ -119,7 +119,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {},
       obsParts.set(String(args.part), args.value);
       obsChannel?.postMessage({ part: args.part, value: args.value });
       return null as T;
-    // OBS itself (views/obs-control.ts; tools/browser-preview/fake-obs.mjs): the password kept here
+    // OBS itself (views/obs-control.ts; scripts/browser-preview/fake-obs.mjs): the password kept here
     case "obs_password_set":
       if (args.password) localStorage.setItem("fumen-preview-obs-pw", String(args.password));
       else localStorage.removeItem("fumen-preview-obs-pw");
@@ -602,7 +602,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {},
       return summary as T;
     }
     case "map_by_md5": {
-      // the fake tosu (tools/browser-preview/fake-tosu.mjs) sends the map's index in hex, padded
+      // the fake tosu (scripts/browser-preview/fake-tosu.mjs) sends the map's index in hex, padded
       // to an MD5's 32 characters with zeros in front
       // (the preview's plays, previewPlays, have the map's own id as theirs)
       const md5 = String(args.md5);
