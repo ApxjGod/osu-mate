@@ -76,13 +76,14 @@
   border-radius: var(--r-2xl);
   background: color-mix(in srgb, var(--bg-surface) 55%, transparent);
   box-shadow: inset 0 0 0 1px var(--stroke-dim);
-  animation: bt-in .45s var(--ease-out) both;
+  animation: bt-in .55s var(--ease-out) both;
 }
-.bento > :nth-child(2) { animation-delay: 40ms; }
-.bento > :nth-child(3) { animation-delay: 80ms; }
-.bento > :nth-child(4) { animation-delay: 120ms; }
-.bento > :nth-child(n + 5) { animation-delay: 160ms; }
-@keyframes bt-in { from { opacity: 0; transform: translateY(10px); } }
+.bento > :nth-child(1) { animation-delay: 60ms; }
+.bento > :nth-child(2) { animation-delay: 110ms; }
+.bento > :nth-child(3) { animation-delay: 160ms; }
+.bento > :nth-child(4) { animation-delay: 210ms; }
+.bento > :nth-child(n + 5) { animation-delay: 260ms; }
+@keyframes bt-in { from { opacity: 0; transform: translateY(22px) scale(.985); } }
 :root.reduce-motion .bt { animation: none; }
 
 .bt-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 24px; margin-bottom: 10px; }
@@ -361,7 +362,7 @@
 .tile-play .ic-play { margin-left: 2px; }
 .tile-play .ic-pause { display: none; }
 .tile:hover .tile-play, .tile.playing .tile-play { opacity: 1; }
-.tile:hover .tile-play::before, .tile.playing .tile-play::before { transform: none; }
+.tile:hover .tile-play::before, .tile.playing .tile-play::before { transform: none; transition: transform .34s var(--ease-spring); }
 .tile:hover img { transform: scale(1.05); }
 .tile.playing:not(.paused) .tile-play .ic-pause { display: block; }
 .tile.playing:not(.paused) .tile-play .ic-play { display: none; }

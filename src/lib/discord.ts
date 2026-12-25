@@ -9,6 +9,7 @@
 import { api, isTauri } from "./api";
 import { musicActivity, osuActivity, type Activity } from "./discord-activity";
 import { heart } from "./heart";
+import { mapIndexOf } from "./history";
 import { events, store } from "./store";
 import { readTosu, STATE, type TosuNow } from "./tosu";
 import { follow, TOSU_URL } from "./tosu-follow";
@@ -98,7 +99,8 @@ class Presence {
       this.maps.set(md5, id);
     }
     const snap = store.snap;
-    const m = id && snap ? snap.maps.find((x) => x.id === id) : undefined;
+    const i = mapIndexOf(id ?? undefined);
+    const m = i === undefined ? undefined : snap?.maps[i];
     return m && snap ? { m, set: snap.sets[m.set] } : null;
   }
 

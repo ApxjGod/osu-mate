@@ -60,6 +60,13 @@ export class HomeView {
   /** sets per shelf and list, for playing them in order */
   private lists = new Map<string, number[]>();
 
+  /** the library changed while another page was open: drawn when this one is next shown */
+  private stale = false;
+  private redraw(): void {
+    if (this.el.hidden) this.stale = true;
+    else this.render();
+  }
+
   constructor() {
     this.el = document.createElement("section");
     this.el.className = "view home-view";
@@ -67,9 +74,9 @@ export class HomeView {
     this.bind();
     void this.loadLive();
     this.offs.push(
-      events.on("library", () => this.render()),
+      events.on("library", () => this.redraw()),
       events.on("prefs", (p) => {
-        if ("unicode" in p || "mode" in p) this.render();
+        if ("unicode" in p || "mode" in p) this.redraw();
         if ("companion" in p) this.renderSession();
       }),
       collectionEvents.on("collections", () => this.renderTile("collections")),
@@ -188,6 +195,7 @@ export class HomeView {
   private render(): void {
     const snap = store.snap;
     if (!snap) return;
+    this.stale = false;
     const pool = this.pool();
     const shelves = this.shelves(pool);
     this.picks = this.pickSets(pool);
@@ -614,6 +622,7 @@ export class HomeView {
   }
 
   shown(): void {
+    if (this.stale) return this.render();
     // the app may have stayed open since the morning
     if (this.greetIcon && greeting(new Date().getHours()).icon !== this.greetIcon) return this.render();
     this.el.querySelectorAll<HTMLElement>(".shelf-track").forEach((t) => this.syncFades(t));

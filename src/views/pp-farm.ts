@@ -8,53 +8,18 @@ import { icon } from "../ui/icons";
 import { toast } from "../ui/controls";
 import { ppFilters, recentMaps, rememberMap, savePpFilters } from "../lib/browse-memory";
 import { go } from "../lib/router";
+import { filterCatalog, RANGE_KEYS, readCatalog, type PpMap, type PpSort, type RangeFilters, type RangeKey } from "../lib/pp-catalog";
 import { store } from "../lib/store";
 
-type PpMap = { mods: number; beatmap: number; farm: number; pp: number; version: string; set: number; length: number; stars: number; bpm: number; ar: number; cs: number; od: number; hp: number; title: string; artist: string };
-type PpData = { diffs: string; sets: string };
 const MODS = [["Any", null], ["NM", 0], ["HD", 8], ["HR", 16], ["DT", 64], ["HDDT", 72], ["HRDT", 80], ["FL", 1024]] as const;
-const RANGE_KEYS = ["pp", "length", "bpm", "stars", "ar", "cs", "od", "hp"] as const;
-type RangeKey = typeof RANGE_KEYS[number];
-type RangeFilters = Record<RangeKey, [string, string]>;
 const EMPTY_RANGES: RangeFilters = { pp: ["", ""], length: ["", ""], bpm: ["", ""], stars: ["", ""], ar: ["", ""], cs: ["", ""], od: ["", ""], hp: ["", ""] };
-const DATA = new Map<number, Promise<PpData>>();
+/** each mode's catalog, read once */
+const DATA = new Map<number, Promise<PpMap[]>>();
 
-function csv(text: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [], cell = "", quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (quoted) {
-      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
-      else if (c === '"') quoted = false;
-      else cell += c;
-    } else if (c === '"') quoted = true;
-    else if (c === ",") { row.push(cell); cell = ""; }
-    else if (c === "\n") { row.push(cell.replace(/\r$/, "")); rows.push(row); row = []; cell = ""; }
-    else cell += c;
-  }
-  if (cell || row.length) { row.push(cell.replace(/\r$/, "")); rows.push(row); }
-  return rows;
-}
-function records(text: string): Record<string, string>[] {
-  const [head, ...rows] = csv(text);
-  return rows.filter((r) => r.length === head.length).map((r) => Object.fromEntries(head.map((k, i) => [k, r[i]])));
-}
-function rangeNumber(key: RangeKey, raw: string): number | null {
-  const value = raw.trim();
-  if (!value) return null;
-  if (key === "length" && value.includes(":")) {
-    const [minutes, seconds] = value.split(":");
-    const parsed = Number(minutes) * 60 + Number(seconds);
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-function load(mode: number): Promise<PpData> {
+function load(mode: number): Promise<PpMap[]> {
   let p = DATA.get(mode);
   if (!p) {
-    p = api.getPpMapData(mode);
+    p = api.getPpMapData(mode).then(readCatalog);
     DATA.set(mode, p);
     p.catch(() => DATA.delete(mode));
   }
@@ -66,7 +31,7 @@ export class PpFarmView {
   private mode = 0;
   private mod: number | null = null;
   private query = "";
-  private sort: "farm" | "pp" | "stars" = "farm";
+  private sort: PpSort = "farm";
   private rows: PpMap[] = [];
   private loading = false;
   private error = "";
@@ -134,16 +99,7 @@ export class PpFarmView {
   destroy(): void { this.hidden(); }
   private persist(): void { savePpFilters({ mode: this.mode, mod: this.mod, query: this.query, sort: this.sort, filtersOpen: this.filtersOpen, ranges: this.ranges }); }
   private filteredRows(): PpMap[] {
-    const q = this.query.toLowerCase();
-    return this.rows.filter((r) => {
-      if (this.mod !== null && (r.mods & this.mod) !== this.mod) return false;
-      if (!`${r.title} ${r.artist} ${r.version}`.toLowerCase().includes(q)) return false;
-      const values: Record<RangeKey, number> = { pp: r.pp, length: r.length, bpm: r.bpm, stars: r.stars, ar: r.ar, cs: r.cs, od: r.od, hp: r.hp };
-      return RANGE_KEYS.every((key) => {
-        const [min, max] = this.ranges[key].map((x) => rangeNumber(key, x)) as [number | null, number | null];
-        return (min === null || values[key] >= min) && (max === null || values[key] <= max);
-      });
-    }).sort((a, b) => this.sort === "pp" ? b.pp - a.pp : this.sort === "stars" ? a.stars - b.stars : b.farm - a.farm);
+    return filterCatalog(this.rows, { mod: this.mod, query: this.query, ranges: this.ranges, sort: this.sort });
   }
   private shareFiltered(): void {
     const rows = this.filteredRows().slice(0, 20);
@@ -156,15 +112,9 @@ export class PpFarmView {
     if (!(await needOnline())) { this.error = "offline"; this.render(); return; }
     this.loading = true; this.error = ""; this.render();
     try {
-      const data = await load(requestedMode);
+      const rows = await load(requestedMode);
       if (requestedMode !== this.mode) return;
-      const sets = records(data.sets);
-      const byId = new Map(sets.map((x) => [x.s, x]));
-      this.rows = records(data.diffs).flatMap((d) => {
-        const s = byId.get(d.s);
-        if (!s) return [];
-        return [{ mods: Number(d.m), beatmap: Number(d.b), farm: Number(d.x), pp: Number(d.pp99), version: d.v, set: Number(d.s), length: Number(d.l), stars: Number(d.d), bpm: Number(s.bpm), ar: Number(d.ar), cs: Number(d.cs), od: Number(d.accuracy), hp: Number(d.drain), title: s.t, artist: s.art }];
-      });
+      this.rows = rows;
       this.error = "";
     } catch (e) { if (requestedMode !== this.mode) return; this.error = e instanceof Error ? e.message : String(e); }
     if (requestedMode !== this.mode) return;

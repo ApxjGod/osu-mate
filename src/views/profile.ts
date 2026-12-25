@@ -1,7 +1,7 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, asApiError, osuCoverUrl, thumbUrl } from "../lib/api";
 import { esc, MODE_SHORT, num, pct, rankInfo } from "../lib/format";
-import { historyNow, loadHistory, syncHistory } from "../lib/history";
+import { historyNow, loadHistory, mapIndexOf, syncHistory } from "../lib/history";
 import { go, goSection } from "../lib/router";
 import { store } from "../lib/store";
 import type { History, OsuAccount, Play, ProfileExtras } from "../lib/types";
@@ -20,6 +20,24 @@ const plain = (html: unknown): string => typeof html === "string"
   ? (new DOMParser().parseFromString(html.replace(/<br\s*\/?>/gi, " "), "text/html").body.textContent ?? "").replace(/\s+/g, " ").trim()
   : "";
 
+/** The pill under the open mode or tab, moved over from where it was. */
+function slidePill(to: Element | null, from: DOMRect | undefined): Promise<unknown> {
+  if (!to || !from?.width || reduceMotion()) return Promise.resolve();
+  const now = to.getBoundingClientRect();
+  if (!now.width || now.left === from.left) return Promise.resolve();
+  const pill = to.animate(
+    [{ transform: `translateX(${from.left - now.left}px)`, width: `${from.width}px` }, { transform: "none", width: `${now.width}px` }],
+    { duration: 280, easing: "cubic-bezier(.3, 1.25, .5, 1)", pseudoElement: "::before" },
+  );
+  return pill.finished.catch(() => undefined);
+}
+
+const OPEN_MODE = '.profile-modes [aria-selected="true"]';
+const OPEN_TAB = '.profile-tabs [aria-current="page"]';
+
+/** What render() just changed, for the page's entrances (data-motion in profile.css). */
+type Motion = "enter" | "mode" | "tab" | "";
+
 export class ProfileView {
   readonly el: HTMLElement;
   private account: OsuAccount | null = null;
@@ -30,6 +48,11 @@ export class ProfileView {
   private showMoreBest = false;
   private mode: Mode = "osu";
   private busy = false;
+  private html = "";
+  private refreshing: Promise<void> | null = null;
+  /** the statistics on screen, to count from one to the next */
+  private counts = new Map<string, { value: number; text: (v: number) => string }>();
+  private counting = 0;
   private click = (event: Event) => void this.onClick(event);
 
   constructor() {
@@ -47,7 +70,17 @@ export class ProfileView {
     this.el.removeEventListener("click", this.click);
   }
 
-  private async refresh(force = false): Promise<void> {
+  /** Asked twice at once (made, then shown), it loads and draws once. */
+  private refresh(force = false): Promise<void> {
+    if (this.refreshing && !force) return this.refreshing;
+    const run = this.load(force).finally(() => {
+      if (this.refreshing === run) this.refreshing = null;
+    });
+    this.refreshing = run;
+    return run;
+  }
+
+  private async load(force: boolean): Promise<void> {
     const [account, history] = await Promise.all([
       api.osuAccount().catch(() => null),
       loadHistory(force).catch(() => historyNow()),
@@ -56,7 +89,7 @@ export class ProfileView {
     this.history = history;
     if (account?.mode && MODES.includes(account.mode)) this.mode = account.mode;
     await this.loadExtras();
-    this.render();
+    this.render(this.html ? "" : "enter");
   }
 
   private async loadExtras(): Promise<void> {
@@ -71,10 +104,22 @@ export class ProfileView {
     const action = target.dataset.profileAction;
     if (action === "mode") {
       const mode = target.dataset.mode as Mode;
-      if (MODES.includes(mode)) { this.mode = mode; this.showMoreBest = false; await this.loadExtras(); this.render(); }
+      if (!MODES.includes(mode) || mode === this.mode) return;
+      const from = this.el.querySelector(OPEN_MODE)?.getBoundingClientRect();
+      this.mode = mode;
+      this.showMoreBest = false;
+      // the pill answers the click, the numbers follow once they're loaded
+      this.el.querySelector(OPEN_MODE)?.setAttribute("aria-selected", "false");
+      target.setAttribute("aria-selected", "true");
+      await Promise.all([this.loadExtras(), slidePill(target, from)]);
+      if (this.mode === mode) this.render("mode");
     } else if (action === "tab") {
-      this.tab = target.dataset.tab === "medals" ? "medals" : "overview";
-      this.render();
+      const tab = target.dataset.tab === "medals" ? "medals" : "overview";
+      if (tab === this.tab) return;
+      const from = this.el.querySelector(OPEN_TAB)?.getBoundingClientRect();
+      this.tab = tab;
+      this.render("tab");
+      void slidePill(this.el.querySelector(OPEN_TAB), from);
     } else if (action === "more-best") {
       this.showMoreBest = !this.showMoreBest;
       this.render();
@@ -122,7 +167,7 @@ export class ProfileView {
     }
   }
 
-  private render(): void {
+  private render(motion: Motion = ""): void {
     const account = this.account;
     const mode = this.mode;
     const stats = account ? this.history?.stats[mode] : undefined;
@@ -133,7 +178,9 @@ export class ProfileView {
     const latest = plays[0];
     const cover = this.extras?.coverUrl || (latest ? this.cover(latest) : "");
     const avatar = account?.avatar || (account?.id ? `https://a.ppy.sh/${account.id}` : "");
-    this.el.innerHTML = `
+    const before = this.counts;
+    this.counts = new Map();
+    const html = `
       <header class="view-head profile-head"><div><h1 class="view-title">${t("Profile")}</h1><p class="view-sub">${t("Your osu! account and play history")}</p></div>
         ${account ? `<div class="profile-actions"><button class="btn" type="button" data-profile-action="refresh">${icon("refresh")} ${t("Refresh profile")}</button><button class="btn" type="button" data-profile-action="sync">${icon("download")} ${t("Sync scores")}</button></div>` : ""}</header>
       ${account ? `<section class="profile-hero" style="--profile-cover:url('${esc(cover)}')">
@@ -166,11 +213,39 @@ export class ProfileView {
         <div class="profile-rankline"><span>${t("Maximum combo")}</span><strong>${stats?.maxCombo ? num(stats.maxCombo) : "—"}×</strong></div>
         <p class="profile-note">${t("Profile stats come from osu!. Play history includes synced osu! scores and local lazer records.")}</p>
       </div></section>`}</section>` : `<section class="profile-login card"><div class="profile-login-mark">${icon("radar")}</div><h2>${t("Log in with osu!")}</h2><p>${t("Connect your osu! account to see your profile, ranks and synced plays here.")}</p><button class="btn primary" type="button" data-profile-action="login">${t("Log in with osu!")}</button><button class="text-btn" type="button" data-profile-action="settings">${t("Account settings")}</button></section>`}`;
+    // nothing new: what's there stays, with its pictures and whatever is still moving
+    if (html === this.html) return void this.el.querySelectorAll("[aria-busy]").forEach((el) => el.removeAttribute("aria-busy"));
+    this.html = html;
+    this.el.dataset.motion = motion;
+    this.el.innerHTML = html;
+    if (motion === "enter" || motion === "mode") this.countUp(before);
+    else cancelAnimationFrame(this.counting);
+  }
+
+  /** The statistics run from what they were to what they are. */
+  private countUp(before: ProfileView["counts"]): void {
+    cancelAnimationFrame(this.counting);
+    if (reduceMotion()) return;
+    const runs = [...this.el.querySelectorAll<HTMLElement>("[data-count]")].flatMap((el) => {
+      const key = el.dataset.count!;
+      const to = this.counts.get(key);
+      const from = before.get(key)?.value ?? 0;
+      return to && to.value !== from ? [{ el, from, to }] : [];
+    });
+    const start = performance.now();
+    const step = (now: number) => {
+      const p = Math.min(1, Math.max(0, (now - start) / 750));
+      const eased = 1 - (1 - p) ** 4;
+      for (const { el, from, to } of runs) el.textContent = to.text(p === 1 ? to.value : from + (to.value - from) * eased);
+      if (p < 1) this.counting = requestAnimationFrame(step);
+    };
+    if (runs.length) step(start);
   }
 
   private stat(label: string, value: number | null | undefined, suffix: string, accuracy = false): string {
-    const displayed = value == null ? "—" : accuracy ? pct(value) : suffix === "time" ? this.duration(value) : `${suffix === "#" ? "#" : ""}${num(Math.round(value))}${suffix === "#" ? "" : suffix}`;
-    return `<article class="profile-stat"><span>${label}</span><strong class="num">${displayed}</strong></article>`;
+    const text = (v: number) => accuracy ? pct(v) : suffix === "time" ? this.duration(v) : `${suffix === "#" ? "#" : ""}${num(Math.round(v))}${suffix === "#" ? "" : suffix}`;
+    if (value != null) this.counts.set(label, { value, text });
+    return `<article class="profile-stat"><span>${label}</span><strong class="num"${value == null ? "" : ` data-count="${esc(label)}"`}>${value == null ? "—" : text(value)}</strong></article>`;
   }
 
   private duration(seconds: number): string {
@@ -192,7 +267,10 @@ export class ProfileView {
     return "";
   }
 
-  private libraryMap(id: string) { return store.snap?.maps.find((map) => map.id === id); }
+  private libraryMap(id: string) {
+    const i = mapIndexOf(id);
+    return i === undefined ? undefined : store.snap?.maps[i];
+  }
   private getSetFor(index: number) { return store.snap?.sets[index]; }
 
   private play(play: Play, best = false): string {

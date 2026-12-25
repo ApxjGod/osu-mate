@@ -406,8 +406,18 @@ body.sidebar-collapsed :is(.side-play-label, .side-play-pick) { display: none; }
   padding: 0 var(--pad-x) 48px;
   scrollbar-gutter: stable;
 }
-.view-enter { animation: view-in .42s var(--ease-out); }
-@keyframes view-in { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
+/* Pages: a section rises in, a page opened from another comes from the right, going back from the
+   left. The page left behind fades out ahead of it, the same way (leave() in main.ts) */
+.view-enter { --from-x: 0px; --from-y: 12px; animation: view-in .44s var(--ease-out); }
+.view-enter[data-travel="in"] { --from-x: 32px; --from-y: 0px; }
+.view-enter[data-travel="out"] { --from-x: -32px; --from-y: 0px; }
+@keyframes view-in { from { opacity: 0; transform: translate(var(--from-x), var(--from-y)); } to { opacity: 1; transform: none; } }
+.view-leave { --to-x: 0px; z-index: 1; pointer-events: none; animation: view-out .13s var(--ease-in) forwards; }
+.view-leave[data-travel="in"] { --to-x: -18px; }
+.view-leave[data-travel="out"] { --to-x: 18px; }
+@keyframes view-out { to { opacity: 0; transform: translateX(var(--to-x)); } }
+/* shown again only to leave: nothing on it starts over */
+.view-leave *, .view-leave *::before, .view-leave *::after { animation: none !important; transition: none !important; }
 
 @media (prefers-reduced-transparency: reduce) {
   .menu, .search { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--bg-surface); }
@@ -427,6 +437,6 @@ body.sidebar-collapsed :is(.side-play-label, .side-play-pick) { display: none; }
    seek bar steps with the song instead of gliding: a glide never stops while a song plays, so the
    whole window would be redrawn all the time */
 :root.linux .pb-seek-fill { transition: none; }
-:root.linux .pb-seek-head { transition: transform .2s var(--ease-spring); }
+:root.linux .pb-seek:hover .pb-seek-head { transition: transform .2s var(--ease-spring); }
 /* the playfield on plain dark: its cover background halved the frame rate there (frame meter) */
 :root.linux .fs[data-mode="field"] .fs-bg { display: none; }

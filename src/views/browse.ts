@@ -272,10 +272,10 @@ export class BrowseView {
       importEvents.on("set", (id) => this.renderAction(id)),
       importEvents.on("target", () => this.targetChanged()),
       events.on("status", () => this.renderTarget()),
-      events.on("library", () => this.renderList()),
+      events.on("library", () => this.redraw()),
       events.on("importing", () => void this.refreshStatus()),
       events.on("prefs", (p) => {
-        if ("unicode" in p) this.renderList();
+        if ("unicode" in p) this.redraw();
       }),
       router.on("change", (r) => {
         if (r.name !== "browse") stopPreview();
@@ -286,8 +286,16 @@ export class BrowseView {
     this.search();
   }
 
+  /** the library changed while another page was open: drawn when this one is next shown */
+  private stale = false;
+  private redraw(): void {
+    if (this.el.hidden) this.stale = true;
+    else this.renderList();
+  }
+
   /** The page came on screen: osu!lazer may have opened or closed meanwhile. */
   shown(): void {
+    if (this.stale) this.renderList();
     // imports into stable may have been turned on or off in Settings
     if (this.shownTarget !== importTarget()) this.targetChanged();
     else this.renderTarget();
@@ -467,10 +475,13 @@ export class BrowseView {
   }
 
   private renderList(): void {
+    this.stale = false;
     const list = this.el.querySelector<HTMLElement>(".br-list")!;
     this.renderSummary();
     // the first page's placeholders run to the bottom edge; the page doesn't scroll over them
     const first = !this.sets.length && this.loading === "first";
+    // results after placeholders come in one by one; drawing the same ones again doesn't move them
+    list.classList.toggle("arrive", !first && this.el.classList.contains("br-first"));
     this.el.classList.toggle("br-first", first);
     if (first) this.el.scrollTop = 0;
     if (!this.sets.length) {

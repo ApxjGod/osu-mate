@@ -7,6 +7,7 @@ import { api, isTauri } from "./api";
 import { t } from "./i18n";
 import { toast } from "../ui/controls";
 import { startAnalyser } from "./eq";
+import { mapIndexOf } from "./history";
 import { Emitter, store } from "./store";
 import { AttemptTracker, type Attempt } from "./attempts";
 import { heart } from "./heart";
@@ -319,7 +320,7 @@ class Follow {
       if (id) this.ids.set(now.md5, id);
     }
     if (job !== this.lookup || !this.connected || this.yielded) return;
-    const idx = id ? (store.snap?.maps.findIndex((m) => m.id === id) ?? -1) : -1;
+    const idx = mapIndexOf(id ?? undefined) ?? -1;
     if (idx < 0) {
       if (this.status.kind !== "missing" || this.status.title !== title) this.set({ kind: "missing", title });
       return;

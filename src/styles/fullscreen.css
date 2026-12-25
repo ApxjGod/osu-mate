@@ -341,6 +341,7 @@ body.fs-test-no-blur *, body.fs-test-no-blur *::before, body.fs-test-no-blur *::
 .fs-bar { padding: 0 28px 18px; }
 /* moved every frame here, so no easing behind the song */
 .fs-seek .pb-seek-fill { transition: none; }
+.fs-seek:hover .pb-seek-head { transition: transform .2s var(--ease-spring); }
 .fs-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);

@@ -33,6 +33,8 @@
 
 /* PP maps adapts the prototype's editorial stage with live catalog rows only. */
 .pp-farm-view { gap: 20px; }
+/* a column taller than the page: its parts scroll, they do not give way (the reel shrank to a strip) */
+.pp-farm-view > * { flex-shrink: 0; }
 .pp-farm-view > .view-head { align-items: end; padding-top: 12px; }
 .pp-farm-view > .view-head .view-title { font-size: clamp(2.6rem, 7vw, 6rem); font-weight: 780; letter-spacing: -.075em; line-height: .92; }
 .pp-farm-view > .view-head .view-sub { max-width: 62ch; }
@@ -41,14 +43,14 @@
 .pp-spotlight-card { position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1fr) minmax(210px, .7fr); align-items: center; gap: 24px; min-height: min(52vh, 440px); overflow: hidden; padding: clamp(24px, 5vw, 68px); border: 1px solid var(--stroke-dim); border-radius: 30px; background: var(--surface-1); box-shadow: var(--elevation-2); }
 .pp-spotlight-card::before { position: absolute; z-index: -2; inset: -18px; content: ""; background: var(--pp-cover) center 38% / cover; filter: blur(20px) saturate(.72); opacity: .43; transform: scale(1.08); }
 .pp-spotlight-card::after { position: absolute; z-index: -1; inset: 0; content: ""; background: linear-gradient(100deg, color-mix(in srgb, var(--bg-base) 94%, transparent), color-mix(in srgb, var(--bg-base) 67%, transparent) 55%, color-mix(in srgb, var(--bg-base) 40%, transparent)); }
-.pp-spot-copy { min-width: 0; animation: pp-copy-in .8s var(--ease-out) both; }
+.pp-spot-copy { min-width: 0; animation: pp-copy-in .6s var(--ease-out) both; }
 .pp-spot-kicker { color: var(--accent-ink); font-size: 11px; font-weight: 800; letter-spacing: .13em; text-transform: uppercase; }
 .pp-spot-copy h2 { max-width: 16ch; margin: 12px 0 7px; color: var(--t1); font-size: clamp(2.2rem, 5.3vw, 5.2rem); font-weight: 800; letter-spacing: -.075em; line-height: .97; }
 .pp-spot-copy p { margin: 0; color: var(--t2); font-size: clamp(14px, 1.6vw, 19px); font-weight: 600; }
 .pp-spot-tags { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 18px; }
 .pp-spot-tags span { padding: 5px 10px; border: 1px solid var(--stroke-dim); border-radius: var(--r-full); background: color-mix(in srgb, var(--surface-1) 76%, transparent); color: var(--t2); font-size: 12px; font-weight: 700; }
 .pp-spot-open { margin-top: 20px; }
-.pp-spot-art { position: relative; justify-self: center; width: min(100%, 300px); aspect-ratio: 1; animation: pp-art-bloom 1.2s var(--ease-out) both; }
+.pp-spot-art { position: relative; justify-self: center; width: min(100%, 300px); aspect-ratio: 1; animation: pp-art-bloom .9s var(--ease-out) .08s both; }
 .pp-spot-art > img { width: 100%; height: 100%; border: 8px solid color-mix(in srgb, var(--t1) 78%, transparent); border-radius: 50%; object-fit: cover; box-shadow: 0 20px 50px rgb(0 0 0 / .28); animation: pp-art-float 6s ease-in-out infinite; }
 .pp-spot-ring { position: absolute; inset: 4%; border: 3px solid var(--accent); border-radius: 50%; animation: pp-ring 2.8s cubic-bezier(.16, 1, .3, 1) infinite; pointer-events: none; }
 .pp-spot-score { position: absolute; right: -3%; bottom: 1%; display: grid; justify-items: center; min-width: 116px; padding: 15px 18px; border: 1px solid rgb(255 255 255 / .12); border-radius: 22px; background: color-mix(in srgb, var(--surface-1) 88%, transparent); color: var(--t1); box-shadow: var(--elevation-2); backdrop-filter: blur(14px); font-variant-numeric: tabular-nums; }
@@ -71,9 +73,15 @@
 .pp-pagination { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 14px 0 2px; color: var(--t3); font-size: 12px; }
 .pp-pagination button:disabled { opacity: .42; cursor: default; }
 .pp-row { opacity: 0; translate: 0 16px; transition: box-shadow .25s, translate .35s var(--ease-out), opacity .35s ease; }
+/* out of view, a row's blurred cover isn't painted and the spotlight's loops stand still */
+.pp-row { content-visibility: auto; contain-intrinsic-size: auto 246px; }
+.pp-spotlight-card { content-visibility: auto; contain-intrinsic-size: auto 440px; }
+body.drawer-open :is(.pp-spot-art > img, .pp-spot-ring) { animation-play-state: paused; }
+/* the page's rows are let go as it leaves (hidden()), but stay for its way out */
+.view-leave .pp-row { opacity: 1; translate: 0; }
 .pp-row.pp-visible { opacity: 1; translate: 0; animation: pp-row-in .55s var(--ease-out) both; }
 @keyframes pp-copy-in { from { opacity: 0; translate: 0 28px; } to { opacity: 1; translate: 0; } }
-@keyframes pp-art-bloom { from { opacity: 0; scale: .68; rotate: -22deg; } to { opacity: 1; scale: 1; rotate: 0deg; } }
+@keyframes pp-art-bloom { from { opacity: 0; scale: .8; rotate: -12deg; } to { opacity: 1; scale: 1; rotate: 0deg; } }
 @keyframes pp-art-float { 50% { translate: 0 -9px; rotate: 1.5deg; } }
 @keyframes pp-ring { from { scale: 1.3; opacity: 0; } 28% { opacity: .8; } to { scale: .98; opacity: .1; } }
 @keyframes pp-row-in { from { opacity: 0; translate: 0 18px; } to { opacity: 1; translate: 0; } }

@@ -8,6 +8,7 @@ import type { Attempt } from "../lib/attempts";
 import { loadChart } from "../lib/charts";
 import { shortDan } from "../lib/dan";
 import { holdRatio, patternWords, rankInfo } from "../lib/format";
+import { mapIndexOf } from "../lib/history";
 import { hudPrefs } from "../lib/hud-layout";
 import { lang } from "../lib/i18n";
 import { better, sessionStartOf, triesPart, type ObsBest, type ObsConfig, type ObsCue, type ObsMap, type ObsPlayer, type ObsSession, type ObsSessionPlay, type ObsTries, type PartName } from "../lib/obs-parts";
@@ -60,7 +61,8 @@ async function idOf(md5: string): Promise<string | null> {
 function rowOf(id: string | null): { m: MapRow; s: SetRow } | null {
   const snap = store.snap;
   if (!id || !snap) return null;
-  const m = snap.maps.find((x) => x.id === id);
+  const i = mapIndexOf(id);
+  const m = i === undefined ? undefined : snap.maps[i];
   return m ? { m, s: snap.sets[m.set] } : null;
 }
 

@@ -31,7 +31,7 @@ import { api, asApiError, isMac, isTauri, onAnalysis, onLivePlay, thumbUrl } fro
 import { playMods } from "./lib/live";
 import { adoptLang, t, tn } from "./lib/i18n";
 import { esc, num, pct } from "./lib/format";
-import { current, go, goSection, initRouterInput, router, sectionRoot, type Route } from "./lib/router";
+import { current, go, goSection, initRouterInput, lastTravel, router, sectionRoot, type Route } from "./lib/router";
 import { describeScan, isScanning, runScan } from "./lib/scan";
 import { clearSkins, loadSkinList } from "./lib/skin/skins";
 import { events, loadPrefs, refreshStatus, reloadLibrary, setPrefs, setSnapshot, store } from "./lib/store";
@@ -63,7 +63,7 @@ import { initMatches } from "./lib/matches";
 import { initPools } from "./lib/pools";
 import { importProgressText, isImporting, openImport } from "./views/import";
 import { readLinks } from "./lib/links";
-import { closeMenus, initControls, toast } from "./ui/controls";
+import { closeMenus, initControls, reduceMotion, toast } from "./ui/controls";
 import { icon, injectIconSprite } from "./ui/icons";
 import { applyAppearance } from "./ui/theme";
 import {
@@ -381,7 +381,39 @@ collectionEvents.on("collections", () => {
   renderCollections();
 });
 
+/** how long a page takes to leave (view-leave in shell.css) and its successor to settle in */
+const LEAVE_MS = 130;
+const ENTER_MS = 900;
+let finishLeaving: (() => void) | null = null;
+let enterTimer = 0;
+
+/** The page just left stays a moment, inert, and fades out over the new one. */
+function leave(view: View, keep: boolean, scroll: number): void {
+  const el = view.el;
+  if (keep) el.hidden = false;
+  else content.appendChild(el); // destroyed already: only its picture is left
+  el.classList.remove("view-enter");
+  el.classList.add("view-leave");
+  el.dataset.travel = lastTravel();
+  el.inert = true;
+  el.scrollTop = scroll;
+  const timer = setTimeout(() => finishLeaving?.(), LEAVE_MS);
+  finishLeaving = () => {
+    finishLeaving = null;
+    clearTimeout(timer);
+    if (!keep) return el.remove();
+    el.classList.remove("view-leave");
+    el.inert = false;
+    if (active !== view) el.hidden = true;
+  };
+}
+
 function show(route: Route): void {
+  finishLeaving?.();
+  // under the open menu nobody sees the page change
+  const covered = drawerOpen;
+  const left = active;
+  const scroll = left?.el.scrollTop ?? 0;
   closeMenus(true);
   closeDrawer();
   // persistent views just hide; ephemeral ones are destroyed
@@ -456,9 +488,14 @@ function show(route: Route): void {
   }
   active = view;
   view.el.hidden = false;
+  if (left && left !== view && !covered && !reduceMotion() && !softArtByHand) leave(left, persistent.has(left), scroll);
+  view.el.dataset.travel = lastTravel();
   view.el.classList.remove("view-enter");
   void view.el.offsetWidth;
   view.el.classList.add("view-enter");
+  // off again once settled, so what a list draws while scrolling doesn't enter too
+  clearTimeout(enterTimer);
+  enterTimer = window.setTimeout(() => view.el.classList.remove("view-enter"), ENTER_MS);
   view.shown?.();
   document.body.dataset.view = route.name;
   syncNav(route);

@@ -186,8 +186,24 @@
 /* Browse cards use the library's cover-led, layered treatment. */
 .br-list{gap:9px;margin:0}
 .br-set{position:relative;overflow:hidden;border-radius:var(--r-xl);background:var(--surface-1);box-shadow:inset 0 0 0 1px var(--stroke-dim);transition:transform .18s var(--ease-out),box-shadow .18s var(--ease-std)}
+/* rows out of view (each has a blurred cover) are neither laid out nor painted */
+.br-list>.br-set{content-visibility:auto;contain-intrinsic-size:auto 84px}
 .br-set:hover{transform:translateY(-1px);box-shadow:inset 0 0 0 1px var(--stroke-med),var(--elevation-1)}
 .br-set.open{background:var(--surface-1)}
+/* results taking the placeholders' place (renderList) */
+.br-list.arrive .br-set{animation:br-arrive .45s var(--ease-out) backwards}
+.br-list.arrive .br-set:nth-child(2){animation-delay:35ms}
+.br-list.arrive .br-set:nth-child(3){animation-delay:70ms}
+.br-list.arrive .br-set:nth-child(4){animation-delay:105ms}
+.br-list.arrive .br-set:nth-child(5){animation-delay:140ms}
+.br-list.arrive .br-set:nth-child(6){animation-delay:175ms}
+.br-list.arrive .br-set:nth-child(7){animation-delay:210ms}
+.br-list.arrive .br-set:nth-child(8){animation-delay:245ms}
+@keyframes br-arrive{from{opacity:0;translate:0 16px}}
+.br-set.open .br-diff{animation:rise-in .3s var(--ease-out) backwards}
+.br-set.open .br-diff:nth-child(2){animation-delay:25ms}
+.br-set.open .br-diff:nth-child(3){animation-delay:50ms}
+.br-set.open .br-diff:nth-child(n+4){animation-delay:75ms}
 .br-row{position:relative;isolation:isolate;min-height:84px;padding:10px 12px;transition:background .15s var(--ease-std)}
 .br-row::before{content:"";position:absolute;z-index:-2;inset:-12px;background:var(--br-cover) center 38%/cover;filter:blur(14px) saturate(.9);opacity:.28;transform:scale(1.04);transition:opacity .2s}
 .br-row::after{content:"";position:absolute;z-index:-1;inset:0;background:linear-gradient(90deg,color-mix(in srgb,var(--surface-1) 92%,transparent),color-mix(in srgb,var(--surface-1) 76%,transparent) 58%,color-mix(in srgb,var(--surface-1) 68%,transparent))}

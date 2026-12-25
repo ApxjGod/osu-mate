@@ -91,6 +91,8 @@
   --ease-out:    cubic-bezier(.22, 1, .36, 1);
   --ease-spring: cubic-bezier(.34, 1.56, .64, 1);
   --ease-switch: cubic-bezier(.32, .72, 0, 1);
+  --ease-in:     cubic-bezier(.5, 0, .9, .4);
+  --ease-soft:   cubic-bezier(.3, 1.25, .5, 1); /* a spring that barely overshoots: surfaces */
 
   /* type ladder: round(n × 14/13 × user scale) */
   --fs: 1;
@@ -184,6 +186,8 @@
 /* App motion is controlled by the Reduce motion setting. */
 :root.reduce-motion *, :root.reduce-motion *::before, :root.reduce-motion *::after {
   animation-duration: .001ms !important;
+  animation-delay: 0s !important;
   animation-iteration-count: 1 !important;
   transition-duration: .001ms !important;
+  transition-delay: 0s !important;
 }

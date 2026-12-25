@@ -31,6 +31,11 @@ export type Route =
 const stack: Route[] = [{ name: "home" }];
 let pos = 0;
 
+/** How the page on screen was reached: another section, deeper into one, or back out (its transition). */
+export type Travel = "section" | "in" | "out";
+let travel: Travel = "section";
+export const lastTravel = (): Travel => travel;
+
 export const router = new Emitter<{ change: Route }>();
 
 export const current = (): Route => stack[pos];
@@ -46,6 +51,7 @@ function same(a: Route, b: Route): boolean {
 
 export function go(route: Route, opts: { replace?: boolean } = {}): void {
   if (same(route, stack[pos])) return;
+  travel = opts.replace ? "section" : "in";
   if (opts.replace) {
     stack[pos] = route;
   } else {
@@ -61,18 +67,21 @@ export function go(route: Route, opts: { replace?: boolean } = {}): void {
 export function goSection(route: Route): void {
   stack.splice(0, stack.length, route);
   pos = 0;
+  travel = "section";
   router.emit("change", route);
 }
 
 export function back(): void {
   if (pos === 0) return;
   pos--;
+  travel = "out";
   router.emit("change", stack[pos]);
 }
 
 export function forward(): void {
   if (pos >= stack.length - 1) return;
   pos++;
+  travel = "in";
   router.emit("change", stack[pos]);
 }
 
