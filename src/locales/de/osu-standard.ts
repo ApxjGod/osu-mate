@@ -15,7 +15,6 @@ export const osuStandard: Record<string, string> = {
   "A skillset to work toward.": "Ein Skill, auf den du hinarbeitest.",
   "A positive skill rating.": "Ein positiver Skill-Wert.",
   "Couldn't set the goal: {error}": "Ziel konnte nicht gesetzt werden: {error}",
-  "Reading osu!'s ranked maps…": "Lese osu!s Ranked-Maps…",
   "Find practice maps": "Übungs-Maps finden",
     "Nothing found for this skillset right now.": "Für diesen Skill gerade nichts gefunden.",
 };

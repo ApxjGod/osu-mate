@@ -118,6 +118,11 @@
   --pad-x: 28px;
 }
 
+/* smaller all over: more maps on a small screen */
+:root.compact { --fs: .9; --pad-x: 20px; }
+:root.compact .map-grid { grid-template-columns: repeat(auto-fill, minmax(min(168px, 100%), 1fr)); gap: 16px 14px; }
+:root.compact .setting-row { padding-block: 10px; }
+
 /* OLED theme */
 :root[data-theme="oled"] {
   --bg-base: #000000; --bg-surface: #080808; --bg-elevated: #0f0f0f; --bg-hover: #141414;
@@ -191,3 +196,7 @@
   transition-duration: .001ms !important;
   transition-delay: 0s !important;
 }
+
+/* red and green are the two most people mix up: orange and blue instead */
+:root.color-blind { --danger: #ff9d2e; --success: #56b4ff; --warning: #f0e442; }
+:root.color-blind[data-theme="light"] { --danger: #b35900; --success: #0062b8; --warning: #7a6a00; }

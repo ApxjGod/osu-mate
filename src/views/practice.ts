@@ -16,6 +16,7 @@ import type { ChartData, PatternName } from "../lib/types";
 import { player, RATE_MIN, RATE_STEP } from "../player";
 import { icon } from "../ui/icons";
 import { t } from "../lib/i18n";
+import { count } from "../lib/kept";
 
 /** song ms played before A, to see the part coming */
 const LEAD = 1500;
@@ -41,6 +42,8 @@ export class PracticePanel {
   private climb: { from: number; to: number } | null = null;
   private clicks = false;
   private active = false;
+  /** looped but not counted yet, ms */
+  private spent = 0;
   private asked: PracticeAsk | null = null;
 
   constructor(
@@ -107,10 +110,20 @@ export class PracticePanel {
     const s = this.section;
     if (!s || !this.data || !player.playing || t < s.b) return;
     this.round++;
+    this.practised((s.b - this.start()) / player.rate);
     const c = this.climb;
     if (c && player.rate < c.to - 1e-6) player.setRate(Math.min(c.to, player.rate + RATE_STEP));
     player.audio.currentTime = this.start() / 1000;
     this.render();
+  }
+
+  /** Time spent looping counts towards the level in Training, a minute at a time. */
+  private practised(ms: number): void {
+    this.spent += ms;
+    const min = Math.floor(this.spent / 60_000);
+    if (!min) return;
+    this.spent -= min * 60_000;
+    count("practice", min);
   }
 
   /** Handles a click in the panel; true when it was one. */

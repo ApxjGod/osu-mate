@@ -5,7 +5,7 @@ import type { Attempt } from "./attempts";
 import type { LibCandidate, OsuPractice, OsuStandardComparison, OsuStandardPlay, OsuStandardResult } from "./osu-standard";
 import type { HeartDevice } from "./heart";
 import type { HeartTry } from "./heart-stats";
-import type { Comparison } from "./compare";
+import type { ComparedChart, Comparison } from "./compare";
 import type { Goal } from "./goals";
 import { fromRust } from "./i18n";
 import type { ChartMods } from "./mods";
@@ -24,6 +24,10 @@ import type {
   CollectionPick, FumenCollection,
   History,
   ProfileExtras,
+  Friend,
+  OtherScore,
+  Mapper,
+  MapInfo,
   ImportProgress,
   ImportSummary,
   PlayedFound,
@@ -84,8 +88,8 @@ export const api = {
     return raw instanceof ArrayBuffer ? (JSON.parse(new TextDecoder().decode(raw)) as OsuStandardComparison) : raw;
   },
   /** charts to practise your weak osu!standard skillsets on (lib/osu-standard, recommend.rs) */
-  async osuRecommendations(skills: { id: string; value: number }[], comfortStars: number, peakStars: number, library: LibCandidate[], played: number[]): Promise<OsuPractice> {
-    const raw = await invoke<ArrayBuffer | OsuPractice>("osu_recommendations", { skills, comfortStars, peakStars, library, played });
+  async osuRecommendations(skills: { id: string; value: number }[], comfortStars: number, peakStars: number, library: LibCandidate[], played: number[], discover: boolean): Promise<OsuPractice> {
+    const raw = await invoke<ArrayBuffer | OsuPractice>("osu_recommendations", { skills, comfortStars, peakStars, library, played, discover });
     return raw instanceof ArrayBuffer ? (JSON.parse(new TextDecoder().decode(raw)) as OsuPractice) : raw;
   },
   /** an osu!mania difficulty's dan at a clock rate */
@@ -208,6 +212,11 @@ export const api = {
     if (raw instanceof ArrayBuffer) return JSON.parse(new TextDecoder().decode(raw)) as Comparison;
     return raw;
   },
+  /** osu!mania difficulties by osu!'s id, rated like a compared player's charts */
+  rateCharts: async (beatmaps: number[]): Promise<ComparedChart[]> => {
+    const raw = await invoke<ArrayBuffer | ComparedChart[]>("rate_charts", { beatmaps });
+    return raw instanceof ArrayBuffer ? (JSON.parse(new TextDecoder().decode(raw)) as ComparedChart[]) : raw;
+  },
   cancelCompare: () => invoke<void>("cancel_compare"),
   /** every set the player has played that osu!lazer doesn't have (progress: onPlayedProgress) */
   findPlayedSets: () => invoke<PlayedFound>("find_played_sets"),
@@ -225,13 +234,27 @@ export const api = {
     if (raw instanceof ArrayBuffer) return JSON.parse(new TextDecoder().decode(raw)) as History;
     return raw;
   },
+  osuFriend: (who: string, mode: string) => invoke<Friend>("osu_friend", { who, mode }),
+  osuMapper: (who: string) => invoke<Mapper>("osu_mapper", { who }),
+  /** the player nearest to a pp total or a global rank, null past what osu! lists */
+  setTray: (on: boolean, open: string, quit: string) => invoke<void>("set_tray", { on, open, quit }),
+  notify: (title: string, body: string) => invoke<void>("notify", { title, body }),
+  phonePage: (on?: boolean) => invoke<{ url: string; qr: string } | null>("phone_page", { on: on ?? null }),
+  setPhone: (state: unknown) => invoke<void>("set_phone", { state }),
+  discordPost: (url: string, post: { title: string; text: string; url?: string; image?: string }) => invoke<void>("discord_post", { url, post }),
+  saveSkin: (title: string, filter: string, name: string, files: [string, string][], ini: string) => invoke<string | null>("save_skin", { title, filter, name, files, ini }),
+  osuBeatmap: (id: number) => invoke<MapInfo>("osu_beatmap", { id }),
+  osuUserScore: (beatmap: number, user: number, mode: string) => invoke<OtherScore | null>("osu_user_score", { beatmap, user, mode }),
+  osuPlace: (mode: string, at: { pp?: number; rank?: number }) => invoke<{ pp: number; rank: number } | null>("osu_place", { mode, ...at }),
   getProfileExtras: (mode: string) => invoke<ProfileExtras>("get_profile_extras", { mode }),
   /** reads the player's scores, stats and play counts from osu! */
   syncOsuScores: () => invoke<SyncSummary>("sync_osu_scores"),
   /** reads the player's scores on one difficulty (osu!'s id) from osu!; how many were new */
   syncMapScores: (beatmapId: number, modes: number[]) => invoke<number>("sync_map_scores", { beatmapId, modes }),
   /** osu!mate's own collections (lib/collections.ts); maps are library difficulty ids */
-  searchSkinCatalog: (query: string, mode: string | null) => invoke<{ slug: string; name: string; creator: string; preview?: string; uses?: number; modes: string[] }[]>("search_skin_catalog", { query, mode }),
+  searchSkinCatalog: (query: string, mode: string | null) => invoke<CatalogSkin[]>("search_skin_catalog", { query, mode }),
+  /** a community skin's own pieces, fetched once ([name in a skin, file] for skinPreviewUrl) */
+  skinPreview: (slug: string) => invoke<SkinPreview>("skin_preview", { slug }),
   getPpMapData: (mode: number) => invoke<{ diffs: string; sets: string }>("get_pp_map_data", { mode }),
   getCollectorCollection: (id: number) => invoke<CollectorCollection>("get_collector_collection", { id }),
   getCollections: () => invoke<FumenCollection[]>("get_collections"),
@@ -257,6 +280,12 @@ export const api = {
   getGoals: () => invoke<Goal[]>("get_goals"),
   putGoal: (goal: Goal) => invoke<void>("put_goal", { goal }),
   deleteGoal: (id: string) => invoke<void>("delete_goal", { id }),
+  /** what osu!mate remembers besides (lib/kept.ts) */
+  getKept: () => invoke<Record<string, unknown>>("get_kept"),
+  setKept: (key: string, value: unknown) => invoke<void>("set_kept", { key, value }),
+  /** the file's name, null when cancelled */
+  saveBackup: (title: string, filter: string, name: string) => invoke<string | null>("save_backup", { title, filter, name }),
+  restoreBackup: (title: string, filter: string) => invoke<{ added: number; made: number } | null>("restore_backup", { title, filter }),
 };
 
 export function onScanProgress(cb: (p: ScanProgress) => void): Promise<UnlistenFn> {
@@ -322,6 +351,11 @@ if (mediaFromMemory) invoke<string | null>("media_base").then((b) => (mediaBase 
 /** The song file's address on that server; null where there's none (memory or osumate:// then). */
 export const mediaUrl = (hash: string): string | null => (mediaBase ? `${mediaBase}file/${hash}` : null);
 export const thumbUrl = (hash: string, width: number): string => `${BASE}thumb/${width}/${hash}`;
+export interface CatalogSkin { slug: string; name: string; creator: string; preview?: string; uses?: number; modes: string[]; playable: boolean }
+/** src-tauri/src/skin_preview.rs; the ini values are the site's own reading of skin.ini */
+export interface SkinPreview { files: [string, string][]; ini: Record<string, unknown> | null }
+export const skinPreviewUrl = (slug: string, file: string): string => `${BASE}skin-preview/${slug}/${encodeURIComponent(file)}`;
+
 /** lazer's built-in skin files: classic / retro textures, hit sounds of all of them */
 export type BuiltinSkin = "classic" | "retro" | "triangles" | "argon" | "argon-pro";
 export const builtinSkinUrl = (skin: BuiltinSkin, name: string): string => `${BASE}skin/${skin}/${encodeURIComponent(name)}`;

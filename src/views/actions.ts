@@ -13,7 +13,11 @@ import { openMenu, toast, uiConfirm, uiPrompt, type MenuEntry } from "../ui/cont
 import type { PatternName } from "../lib/types";
 import { openDeleteWindow } from "./delete-window";
 import { poolPicker } from "./pool-picker";
+import { isLater, toggleLater } from "../lib/kept";
+import { challengeFriend } from "./challenge-friend";
+import { editNote } from "./note";
 import { practiceChart } from "./fullscreen";
+import { checkCollector, collectorOf, copyCollectionCode } from "./shared-collection";
 import { t, tn } from "../lib/i18n";
 
 export function openSet(setIdx: number, mapIdx?: number, opts: { similar?: boolean } = {}): void {
@@ -60,6 +64,14 @@ export function setMenu(
     const similar = opts.onSimilar ?? (() => openSet(setIdx, mapIdx, { similar: true }));
     entries.push({ label: t("Similar maps"), icon: "similar", action: similar });
     entries.push({ label: t("Practice the hardest part"), icon: "repeat", action: () => practiceChart(mapIdx, opts.practice) });
+  }
+  if (mapIdx !== undefined && map) {
+    const later = { set: set.onlineId, beatmap: map.onlineId, map: map.id, title: set.title, artist: set.artist, version: map.version, sr: map.sr, mode: map.mode };
+    entries.push(
+      { label: t("Play later"), icon: "clock", checked: isLater(later), action: () => void toast(toggleLater(later) ? t("On your play-later list") : t("Off your play-later list")) },
+      { label: t("Note and tags…"), icon: "tag", action: () => editNote(map.id, `${set.title} [${map.version}]`) },
+      { label: t("Challenge a friend"), icon: "flag", action: () => challengeFriend(map.id) },
+    );
   }
   if (opts.extra?.length) entries.push(...opts.extra);
   // a set: all its difficulties
@@ -159,6 +171,8 @@ export function collectionMenu(
         action: () => void putIntoLazer([mine]),
       },
       { label: t("Save as collection.db…"), icon: "download", hint: "stable", action: () => void saveCollectionDb([mine]) },
+      { label: t("Copy as a code for friends"), icon: "copy", action: () => void copyCollectionCode(mine.name, collectionMaps(mine)) },
+      ...(collectorOf(id) ? [{ label: t("Check for new maps"), icon: "refresh" as const, hint: "osu!Collector", action: () => void checkCollector(id) }] : []),
       "sep",
       {
         label: t("Delete collection"),

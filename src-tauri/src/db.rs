@@ -403,6 +403,7 @@ pub fn open(path: &Path) -> Result<Connection> {
     ensure_columns(&conn)?;
     ensure_chart_columns(&conn)?;
     crate::synced_scores::ensure_table(&conn)?;
+    crate::kept::ensure_table(&conn)?;
     Ok(conn)
 }
 

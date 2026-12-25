@@ -24,7 +24,9 @@ import { attachSegIndicator } from "../ui/controls";
 import { icon } from "../ui/icons";
 import { AccentColors, drawDensity, laneTone } from "../ui/playfield";
 import { rateClick, rateControlHtml, starsAtRate, syncRateControl } from "../ui/rate";
-import { openFullscreen } from "./fullscreen";
+import { coachEvents } from "../lib/coach";
+import { whyHardHtml } from "../ui/why-hard";
+import { openFullscreen, practiceChart } from "./fullscreen";
 import { MapPlays } from "./plays";
 import { PpPanel } from "./pp";
 import { SimilarMaps } from "./similar";
@@ -79,6 +81,7 @@ export class ChartPanel {
       player.bus.on("state", () => this.syncLoop()),
       player.bus.on("track", () => this.syncLoop()),
       player.bus.on("rate", () => this.onRate()),
+      coachEvents.on("coach", () => this.renderWhy()),
     );
   }
 
@@ -164,6 +167,7 @@ export class ChartPanel {
         <div class="chart-stats${mania ? " has-dan" : ""}${this.hasMsd(d) ? " has-msd" : ""}">${this.statsHtml(d)}</div>
         ${mania ? this.maniaBlocks(d) : ""}
         ${field ? `<div class="chart-pp-slot"></div>` : ""}
+        <section class="chart-block why-hard" hidden></section>
         <div class="chart-plays"></div>
         <div class="chart-similar"></div>
         <div class="chart-actions">
@@ -179,6 +183,7 @@ export class ChartPanel {
       this.pp = new PpPanel(this.mapIdx);
       ppSlot.replaceWith(this.pp.el);
     }
+    this.renderWhy();
     this.graph = this.el.querySelector(".graph-canvas");
     attachSegIndicator(this.el.querySelector(".rate-presets")!);
     this.renderRate();
@@ -189,6 +194,14 @@ export class ChartPanel {
     this.resize.observe(this.el.querySelector(".chart-graph")!);
     this.drawGraph();
     this.syncLoop();
+  }
+
+  /** What makes the map hard; again once your tries are read. */
+  private renderWhy(): void {
+    const el = this.el.querySelector<HTMLElement>(".why-hard");
+    if (!el || !this.data) return;
+    el.innerHTML = whyHardHtml(this.mapIdx, this.data);
+    el.hidden = !el.innerHTML;
   }
 
   /** Key numbers at the current rate (the dan card fills in by `renderDan`). */
@@ -449,6 +462,11 @@ export class ChartPanel {
     this.el.addEventListener("click", (e) => {
       const t = e.target as Element;
       if (rateClick(t)) return;
+      const part = t.closest<HTMLElement>("[data-practise]")?.dataset.practise;
+      if (part) {
+        const [a, b] = part.split("-").map(Number);
+        return practiceChart(this.mapIdx, { section: { a, b } });
+      }
       if (t.closest(".chart-field")) {
         this.play();
         openFullscreen("field");

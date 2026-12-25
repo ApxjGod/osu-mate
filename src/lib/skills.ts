@@ -446,6 +446,17 @@ export function rateFor(rows: MsdRows, k: number, aim: Aim): { rate: number; msd
   return pick;
 }
 
+/** For a skill below even the easiest charts: an aim that takes in the easiest of them about k.
+ * Null when some are in the aim's reach already, or none is about k. */
+export function easiestAim(k: number, aim: Aim, charts: readonly (MsdRows | undefined)[]): Aim | null {
+  let min = Infinity;
+  for (const rows of charts) {
+    const m = rows && msdAt(rows, 1);
+    if (m && focusOf(m, k) >= FOCUS) min = Math.min(min, m[k + 1]);
+  }
+  return min > aim.hi && min < Infinity ? { ...aim, lo: min, ideal: min, hi: min * 1.5 } : null;
+}
+
 /** The charts practice draws on, per library and key mode: osu!mania charts that lazer shows.
  * Snapshots are replaced, never changed, so this holds as long as the snapshot does. */
 const pools = new WeakMap<MapRow[], Map<number, number[]>>();

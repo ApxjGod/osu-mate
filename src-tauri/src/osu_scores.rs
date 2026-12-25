@@ -253,6 +253,8 @@ fn stats_of(user: &Value) -> Value {
         "grades": s["grade_counts"],
         // global rank over the last 90 days, oldest first (0: unranked that day)
         "rankHistory": user["rank_history"]["data"],
+        // [first day of the month, plays], every ruleset together
+        "monthlyPlays": list(&user["monthly_playcounts"]).iter().map(|m| serde_json::json!([m["start_date"], m["count"]])).collect::<Vec<_>>(),
     })
 }
 
@@ -1824,7 +1826,7 @@ mod tests {
             let score = |id: i64, beatmap: i64| api_score(id, beatmap, &format!("md5-{beatmap}"), "2024-05-29T12:34:56Z", "");
             let (path, query) = path.split_once('?').unwrap_or((path, ""));
             match path {
-                "/api/v2/users/2/mania" => (200, r#"{"statistics":{"play_count":10,"pp":500.5,"hit_accuracy":97.5},"rank_history":{"data":[9,8,7]}}"#.into()),
+                "/api/v2/users/2/mania" => (200, r#"{"statistics":{"play_count":10,"pp":500.5,"hit_accuracy":97.5},"rank_history":{"data":[9,8,7]},"monthly_playcounts":[{"start_date":"2026-07-01","count":939}]}"#.into()),
                 "/api/v2/users/2/osu" | "/api/v2/users/2/taiko" | "/api/v2/users/2/fruits" => (200, r#"{"statistics":{"play_count":0}}"#.into()),
                 // a full first page of top plays, then the rest
                 "/api/v2/users/2/scores/best" if query.contains("offset=0") => {
@@ -1864,6 +1866,8 @@ mod tests {
         assert_eq!(f.scores.iter().find(|s| s.id == 200).unwrap().best_pos, Some(101));
         assert_eq!(f.scores.iter().find(|s| s.id == 300).unwrap().best_pos, None);
         assert_eq!(f.playcounts, vec![(1000, 30), (4000, 2)]);
+        assert_eq!(f.stats["mania"]["monthlyPlays"], serde_json::json!([["2026-07-01", 939]]));
+        assert_eq!(f.stats["osu"]["monthlyPlays"], serde_json::json!([]));
         // the score's copy of a difficulty wins over the play count's
         assert_eq!(f.beatmaps[&1000].md5.as_deref(), Some("md5-1000"));
         assert_eq!(f.beatmaps[&4000].title, "U");

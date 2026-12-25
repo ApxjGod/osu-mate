@@ -23,9 +23,7 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  animation: hero-in .9s var(--ease-out);
 }
-@keyframes hero-in { from { opacity: 0; transform: scale(1.04); } }
 /* functional scrim: keeps text readable on any artwork and melts into the page */
 .set-hero-scrim {
   position: absolute;
@@ -52,7 +50,7 @@ body:not(.ambient-off) .set-hero-scrim {
 }
 .icon-btn.on-image:hover { background: rgba(0, 0, 0, .6); }
 
-.set-hero-text { min-width: 0; max-width: 980px; animation: rise-in .5s var(--ease-out) .05s both; }
+.set-hero-text { min-width: 0; max-width: 980px; }
 .set-kicker { color: rgba(255, 255, 255, .62); margin-bottom: 8px; }
 .set-title {
   font-size: var(--fs-hero);
@@ -161,19 +159,10 @@ body:not(.ambient-off) .set-hero-scrim {
 .set-missing { padding-top: 120px; }
 
 /* Online results open with the same set hero and difficulty rows as Library. */
-.online-diff { width: 100%; color: inherit; text-align: left; cursor: pointer; border: 0; font: inherit; }
-.online-diff .diff-main { display: flex; flex-direction: column; min-width: 0; }
-.online-diff .diff-stats { display: block; }
-.online-diff .diff-stats > span { display: flex; flex-direction: column; }
-.online-diff .online-chevron { color: var(--t3); transition: transform .2s; }
-.online-diff.open .online-chevron { transform: rotate(180deg); }
-.online-map-detail { margin-top: 18px; padding: 22px; }
-.online-map-detail h2 { margin: 6px 0 16px; }
-.online-detail-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-.online-detail-stats > div { display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: var(--r-lg); background: var(--surface-2); }
-.online-detail-stats span, .online-map-detail p { color: var(--t3); font-size: var(--fs-12); }
-.online-map-detail p { margin: 16px 0 0; }
-@media (max-width: 760px) { .online-detail-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* a set that isn't in the library: the numbers osu! has, where the chart would be */
+.online-panel { padding: 0 18px 18px; }
+.online-panel .chart-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 6px; }
+.online-panel p { margin-top: 12px; font-size: var(--fs-12); color: var(--t3); }
 
 @media (max-width: 1180px) {
   .diff { grid-template-columns: 80px minmax(0, 1fr) 140px 18px; }

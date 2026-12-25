@@ -1,5 +1,39 @@
 [
   {
+    "version": "1.6.0",
+    "date": "2026-12-25",
+    "en": [
+      "Fixed: Home scrolls again. In 1.5.20 and 1.5.21 everything below the first screen was cut off.",
+      "Fixed: History and Insights show your real play counts from osu! for every month and year. Before, they only counted the scores osu!mate had saved.",
+      "New: Training has a daily challenge, a session plan with a warm-up, courses, a play later list, map roulette, weekly bingo, a song quiz and achievements.",
+      "New: Insights shows your best time to play, how you do with each mod, where you miss, what a play would do to your pp and rank, forgotten maps and your year.",
+      "New: A level on your profile. Every map you pass gives 10 XP per star.",
+      "New: Friends, with maps where they're just ahead of you, challenge links, a weekly club and mappers to follow.",
+      "New: Suggestions come from all ranked maps on osu!, not only your library. The button \"Only my maps\" switches that on every page.",
+      "New: Try skins from Browse on the playfield before you download them, compare two of your skins, or mix your own.",
+      "New: Ctrl+K finds pages, maps, collections, settings and actions.",
+      "New: Backup and restore, notes and tags on maps, a phone page for your home network, song requests from Twitch chat, posts to your Discord channel, a compact mode and colour-blind colours.",
+      "Changed: Every page now has the Library's layout and cards, with new animations for the menu and page changes.",
+      "Changed: Skills opens on osu!standard first.",
+      "Changed: PP Maps, Profile and long lists load faster and scroll more smoothly."
+    ],
+    "de": [
+      "Behoben: Die Startseite lässt sich wieder scrollen. In 1.5.20 und 1.5.21 war alles unter dem ersten Bildschirm abgeschnitten.",
+      "Behoben: Verlauf und Einblicke zeigen deine echten Play-Zahlen von osu! für jeden Monat und jedes Jahr. Vorher zählten nur die Scores, die osu!mate gespeichert hatte.",
+      "Neu: Training mit täglicher Herausforderung, Plan für eine Session samt Aufwärmen, Kursen, einer Liste für später, Map-Roulette, wöchentlichem Bingo, Song-Quiz und Erfolgen.",
+      "Neu: Einblicke zeigen deine beste Spielzeit, wie du mit jedem Mod spielst, wo du Fehler machst, was ein Play für pp und Rang bringt, vergessene Maps und dein Jahr.",
+      "Neu: Ein Level in deinem Profil. Jede bestandene Map gibt 10 XP pro Stern.",
+      "Neu: Freunde, mit Maps, auf denen sie knapp vor dir liegen, Links für Herausforderungen, einem wöchentlichen Club und Mappern, denen du folgst.",
+      "Neu: Vorschläge kommen aus allen Ranked-Maps auf osu!, nicht nur aus deiner Bibliothek. Der Knopf \"Nur meine Maps\" stellt das auf jeder Seite um.",
+      "Neu: Probiere Skins vor dem Herunterladen auf dem Spielfeld aus, vergleiche zwei deiner Skins oder mische deinen eigenen.",
+      "Neu: Strg+K findet Seiten, Maps, Sammlungen, Einstellungen und Aktionen.",
+      "Neu: Sichern und Wiederherstellen, Notizen und Tags für Maps, eine Handy-Seite für dein Heimnetz, Songwünsche aus dem Twitch-Chat, Beiträge in deinen Discord-Kanal, ein kompakter Modus und Farben für Farbenblinde.",
+      "Geändert: Alle Seiten haben jetzt den Aufbau und die Karten der Bibliothek, dazu neue Animationen für das Menü und den Seitenwechsel.",
+      "Geändert: Skills öffnet zuerst osu!standard.",
+      "Geändert: PP Maps, Profil und lange Listen laden schneller und scrollen flüssiger."
+    ]
+  },
+  {
     "version": "1.5.21",
     "date": "2026-12-24",
     "en": [

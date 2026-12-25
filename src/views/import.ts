@@ -19,9 +19,11 @@ import { attachSegIndicator, closeAnimated, reduceMotion, toast, uiConfirm } fro
 import { icon } from "../ui/icons";
 import { closeLazerHtml, wireCloseLazer } from "../ui/osu-launch";
 import { fromRust, t, tn } from "../lib/i18n";
+import { tell } from "../lib/reach";
 import { needOnline } from "../lib/consent";
 import { readCollectorIds } from "../lib/links";
-import { createCollection } from "../lib/collections";
+import { addToCollection, createCollection } from "../lib/collections";
+import { keep, kept } from "../lib/kept";
 import type { CollectorCollection } from "../lib/types";
 
 type Mode = "links" | "played";
@@ -29,6 +31,9 @@ type Mode = "links" | "played";
 type Target = "lazer" | "stable";
 /** where an import's sets came from: a tab of the dialog, or Browse */
 type From = Mode | "search" | "collector";
+
+/** a collection the sets go into once they're here: a new one, or one that's there already */
+type Into = CollectorCollection & { into?: string };
 
 interface Line {
   link: string;
@@ -56,7 +61,7 @@ interface Job {
   /** Stop was pressed; the sets being imported right now still go in */
   stopping?: boolean;
   summary?: ImportSummary;
-  collectors?: CollectorCollection[];
+  collectors?: Into[];
   /** why the import stopped (or never started) */
   error?: string;
 }
@@ -892,7 +897,14 @@ async function stopImport(): Promise<void> {
   }
 }
 
-async function runImport(lines: Line[], from: From, collectors?: CollectorCollection[]): Promise<void> {
+/** Downloads sets, then puts what of `into` is there into its collections (views/shared-collection.ts). */
+export function runCollections(sets: number[], into: Into[]): void {
+  if (job?.running) return void toast(t("Wait for the import that's running first."));
+  void runImport(sets.map((id) => ({ link: `https://osu.ppy.sh/beatmapsets/${id}`, set: id, title: into[0].name })), "collector", into);
+  openImport();
+}
+
+async function runImport(lines: Line[], from: From, collectors?: Into[]): Promise<void> {
   // downloading is one of the online features: their terms first, when they're off
   if (!(await needOnline())) return;
   const links = lines.map((l) => l.link);
@@ -943,6 +955,7 @@ async function runImport(lines: Line[], from: From, collectors?: CollectorCollec
         s.failed && t("{n} failed", { n: num(s.failed) }),
       ];
       toast(parts.filter(Boolean).join(", "), { kind: s.imported ? "success" : "danger", timeout: 4200 });
+      tell(parts.filter(Boolean).join(", "));
     }
     // stable's sets come into the library once stable has imported them (osu!.db changes)
     if (s.imported && to === "lazer") {
@@ -954,7 +967,13 @@ async function runImport(lines: Line[], from: From, collectors?: CollectorCollec
       for (const collection of collectors) {
         const beatmaps = new Set(collection.beatmapIds);
         const members = snap?.maps.map((m, i) => m.onlineId && beatmaps.has(m.onlineId) ? i : -1).filter((i) => i >= 0) ?? [];
-        if (members.length) await createCollection(collection.name, members);
+        if (!members.length) continue;
+        if (collection.into) {
+          await addToCollection(collection.into, members);
+          continue;
+        }
+        const made = await createCollection(collection.name, members);
+        if (made && collection.id) keep("collectors", { ...kept("collectors"), [made]: collection.id });
       }
     }
   } catch (e) {

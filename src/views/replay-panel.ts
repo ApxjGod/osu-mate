@@ -13,7 +13,7 @@
  */
 import { api, asApiError } from "../lib/api";
 import { hitsounds } from "../lib/hitsounds";
-import { date, fixed, num, pct } from "../lib/format";
+import { date, esc, fixed, num, pct } from "../lib/format";
 import { maniaWindows, ManiaReplay, MISS, playedNotes, unreplayed } from "../lib/replay";
 import { CatchReplay, catchUnreplayed } from "../lib/catch-replay";
 import { OsuReplay, osuOd, osuUnreplayed } from "../lib/osu-replay";
@@ -70,6 +70,8 @@ export class ReplayPanel {
   /** last text per field, so frames only touch the DOM on changes */
   private shown = new Map<string, string>();
   private job = 0;
+  /** another replay on top of this one: its cursor, and how it stands (osu! only) */
+  private ghost: { entry: Entry; frames: number[]; replay: OsuReplay | null; combo: ComboLine | null } | null = null;
   /** a replay to start once its difficulty's chart is in */
   private asked: { mapId: string; entry: Entry } | null = null;
 
@@ -95,6 +97,7 @@ export class ReplayPanel {
           <div class="fs-stat fs-acc" data-tip="${t("Judged the way osu!lazer judges it now. Scores from before mid-2025 were judged with older hit windows, so they can come out a little different here.")}"><span class="fs-k">${t("Accuracy so far")}</span><b class="num" data-r="acc">–</b><span class="fs-s num" data-r="acc-sub"></span></div>
           <div class="fs-counts num" data-r="counts"></div>
         </div>
+        <div class="fs-ghost num" hidden><i></i><span data-r="ghost"></span></div>
         <div class="fs-errors-box">
           <canvas class="fs-errors" aria-label="${t("Hit errors")}"></canvas>
           <div class="fs-errors-axis num"><span>${t("early")}</span><span data-r="err"></span><span>${t("late")}</span></div>
@@ -149,6 +152,12 @@ export class ReplayPanel {
       true,
     );
     const before = this.misses.filter((m) => m <= time).length;
+    const g = this.ghost;
+    if (g) {
+      const o = g.replay?.stats(time);
+      const ahead = o && s.judged ? s.accuracy - o.accuracy : 0;
+      this.set("ghost", [esc(this.ghostName(g.entry)), o?.judged ? `${pct(o.accuracy)} · ${num(g.combo!.at(time))}x` : "", o?.judged && Math.abs(ahead) >= 0.00005 ? `<b class="${ahead > 0 ? "up" : "down"}">${ahead > 0 ? "+" : "−"}${pct(Math.abs(ahead))}</b>` : ""].filter(Boolean).join(" · "), true);
+    }
     this.set("misses", this.misses.length ? t("{shown} of {n}", { shown: num(before), n: num(this.misses.length) }) : t("none"));
     this.drawErrors(r, time);
   }
@@ -228,6 +237,12 @@ export class ReplayPanel {
         action: () => void this.start(e),
       });
     }
+    // osu!: a second one to race against
+    const others: Entry[] = [...list, ...(this.online ?? []).filter((o) => o.hasReplay).map((o): Entry => ({ ...o, id: `osu:${o.id}`, online: true, scoreId: o.id }))].filter((e) => e.id !== this.playing?.entry.id && !this.blocked(e.mods));
+    if (this.playing && this.data?.mode === OSU && others.length) {
+      entries.push({ group: t("Ghost beside it") }, { label: t("No ghost"), checked: !this.ghost, radio: "ghost", action: () => this.setGhost(null) });
+      for (const e of others.slice(0, 20)) entries.push({ label: `${this.ghostName(e)} · ${e.accuracy !== undefined ? pct(e.accuracy) : "–"}`, hint: e.date ? date(e.date) : undefined, checked: this.ghost?.entry.id === e.id, radio: "ghost", action: () => void this.race(e) });
+    }
     openMenu(anchor, entries, { minWidth: 340 });
   }
 
@@ -254,6 +269,46 @@ export class ReplayPanel {
     if (anchor.isConnected) this.menu(anchor);
   }
 
+  private ghostName(e: Entry): string {
+    const mods = e.mods.filter((m) => m !== "CL");
+    return `${e.user ?? (e.online ? t("You") : t("Someone"))}${mods.length ? ` ${mods.join("")}` : ""}`;
+  }
+
+  /** Loads a second replay to show beside the one that plays. */
+  private async race(e: Entry): Promise<void> {
+    const mapId = this.mapId;
+    try {
+      const r = e.online ? await api.getOnlineReplay(e.scoreId) : await api.getReplay(e.id);
+      if (r.mode !== OSU) throw new Error(t("This replay is of another ruleset."));
+      if (mapId === this.mapId && this.playing) this.setGhost({ entry: e, frames: r.frames, replay: null, combo: null });
+    } catch (err) {
+      toast(t("Couldn't read the replay: {error}", { error: asApiError(err).message }), { kind: "danger", timeout: 5000 });
+    }
+  }
+
+  private setGhost(g: ReplayPanel["ghost"]): void {
+    this.ghost = g;
+    this.shown.delete("ghost");
+    this.root.querySelector<HTMLElement>(".fs-ghost")!.hidden = !g;
+    const field = this.field();
+    if (!(field instanceof OsuPlayfield)) return;
+    const own = this.playing?.entry.mods ?? [];
+    if (!g) return field.setGhost(null), this.kick();
+    const map = store.snap?.maps.find((m) => m.id === this.mapId);
+    const has = (list: string[], m: string) => list.includes(m);
+    // Hard Rock turns the map over: its cursor goes back to this one's way up
+    const flip = has(own, "HR") !== has(g.entry.mods, "HR");
+    const frames = flip ? g.frames.map((v, i) => (i % 4 === 2 ? 384 - v : v)) : g.frames;
+    field.setGhost(frames);
+    // judged only on the same circles: Hard Rock, Easy and Mirror make others
+    if (map && !["HR", "EZ", "MR", "DA"].some((m) => has(own, m) !== has(g.entry.mods, m))) {
+      const r = new OsuReplay(field.chart, g.frames, osuOd(map.od, g.entry.mods), g.entry.rate ?? 1);
+      g.replay = r;
+      g.combo = new ComboLine([...r.judgements.map((j): [number, number] => [j.time, j.result === MISS ? -1 : 1]), ...r.nestedCombo]);
+    }
+    this.kick();
+  }
+
   private async start(e: Entry): Promise<void> {
     const job = ++this.job;
     let frames: number[];
@@ -271,6 +326,7 @@ export class ReplayPanel {
       return;
     }
     if (job !== this.job) return;
+    this.setGhost(null);
     this.playing = { entry: e, frames };
     // the score's rate and the mods the playfield draws (Mirror builds the chart again)
     player.setRate(e.rate ?? 1);
@@ -329,6 +385,7 @@ export class ReplayPanel {
     if (this.replay instanceof OsuReplay) events.push(...this.replay.nestedCombo);
     this.combo = new ComboLine(events);
     this.shown.clear();
+    if (this.ghost) this.setGhost(this.ghost);
     this.renderMarks();
     this.render();
   }
@@ -336,6 +393,7 @@ export class ReplayPanel {
   /** Back to autoplay. */
   private stop(redraw: boolean): void {
     this.job++;
+    if (this.ghost) this.setGhost(null);
     this.playing = null;
     this.replay = null;
     this.combo = null;

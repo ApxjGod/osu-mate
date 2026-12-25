@@ -9,7 +9,7 @@
 import { thumbUrl } from "../lib/api";
 import { shortDan } from "../lib/dan";
 import {
-  bpm, date, displayArtist, displayTitle, duration, esc, fixed, holdRatio, keysOrMode, mapPatternText, modeLabel, num, pct,
+  bpm, date, displayArtist, displayTitle, duration, esc, fixed, holdRatio, keysOrMode, mapPatternText, num, pct,
   rankInfo, relativeTime, srChip, srColor, stars,
 } from "../lib/format";
 import {
@@ -19,6 +19,7 @@ import { events, setPrefs, store } from "../lib/store";
 import type { LibraryLayout, MapRow } from "../lib/types";
 import { player } from "../player";
 import { attachSegIndicator, createSelect, openMenu, reduceMotion, uiPrompt, type MenuEntry } from "../ui/controls";
+import { cardDiffs, gridOf, keysText } from "../ui/cards";
 import { icon } from "../ui/icons";
 import { starRange } from "../ui/star-range";
 import { VirtualList } from "../ui/virtual";
@@ -298,10 +299,7 @@ export class LibraryView {
   private measure(force = false): void {
     const width = this.body.clientWidth;
     if (!width) return;
-    const gap = 18;
-    const min = 212;
-    const cols = Math.max(1, Math.floor((width + gap) / (min + gap)));
-    const cardW = (width - gap * (cols - 1)) / cols;
+    const { cols, cardW } = gridOf(width);
     const changed = cols !== this.cols || Math.abs(cardW - this.cardW) > 0.5;
     this.cols = cols;
     this.cardW = cardW;
@@ -369,15 +367,7 @@ export class LibraryView {
     const set = snap.sets[si];
     const unicode = store.prefs.unicode;
     const maps = matched.map((mi) => snap.maps[mi]);
-    const lo = maps[0]?.sr ?? 0;
-    const hi = maps.reduce((m, x) => Math.max(m, x.sr), 0);
     const art = set.bg ? `<img src="${thumbUrl(set.bg, 360)}" alt="" loading="lazy" decoding="async" />` : "";
-    const STRIP_MAX = 12;
-    const strip = maps
-      .slice(0, STRIP_MAX)
-      .map((m) => `<i${m.sr >= 7.7 ? ` class="deep"` : ""} style="--c:${srColor(m.sr)}"></i>`)
-      .join("");
-    const more = maps.length > STRIP_MAX ? `<span class="card-more">+${maps.length - STRIP_MAX}</span>` : "";
     return `
       <div class="card" data-set="${si}" data-map="${matched[0]}" draggable="true">
         <div class="card-art${set.bg ? "" : " img-missing"}">
@@ -387,7 +377,7 @@ export class LibraryView {
         </div>
         <div class="card-title">${esc(displayTitle(set, unicode))}</div>
         <div class="card-sub">${esc(displayArtist(set, unicode))}</div>
-        <div class="card-diffs"><span class="card-strip">${strip}${more}</span><span class="card-range num">${lo === hi ? stars(hi) : `${stars(lo)}–${stars(hi)}`}</span></div>
+        ${cardDiffs(maps.map((m) => m.sr))}
       </div>`;
   }
 
@@ -886,15 +876,6 @@ export class LibraryView {
 const HOLDS: Record<number, string> = { 0: t("Sliders"), 1: t("Rolls"), 3: "LN" };
 
 const fmt1 = (v: number): string => fixed(v, Number.isInteger(Math.round(v * 10) / 10) ? 0 : 1);
-
-/** "7K", "4K / 7K", or the ruleset when it isn't mania. */
-function keysText(maps: MapRow[]): string {
-  const keys = [...new Set(maps.filter((m) => m.mode === 3).map((m) => Math.round(m.cs)))].sort((a, b) => a - b);
-  const modes = new Set(maps.map((m) => m.mode));
-  if (keys.length && modes.size === 1) return keys.length > 3 ? `${keys[0]}–${keys[keys.length - 1]}K` : keys.map((k) => `${k}K`).join(" / ");
-  if (modes.size === 1) return modeLabel(maps[0].mode).replace("osu!", "") || "osu!";
-  return t("{n} modes", { n: modes.size });
-}
 
 /** Orders best scores: grade first (silver ranks with gold), then accuracy. */
 function gradeRank(b: NonNullable<MapRow["best"]>): number {

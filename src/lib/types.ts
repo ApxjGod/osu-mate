@@ -511,6 +511,8 @@ export interface UiPrefs {
   playfieldSkin: string | null;
   /** the playfield's skin per ruleset ("0"–"3"), over `playfieldSkin` */
   modeSkins: Record<string, string>;
+  /** the player's own mix: skin ids, "" = the base's (lib/skin/mix) */
+  skinMix?: { base: string; circles: string; cursor: string; sounds: string };
   /** which osu! the sidebar's Play button starts */
   launchClient: "lazer" | "stable";
   /** volume of the playfield's hitsounds, 0–1, relative to the music */
@@ -525,6 +527,24 @@ export interface UiPrefs {
   pingNoticed: boolean;
   /** after a play, show its score when osu!mate isn't the window in front */
   scoreAuto: boolean;
+  /** a word when a long session's accuracy drops (lib/coach); on unless switched off */
+  breakReminder?: boolean;
+  /** the system's notifications while osu!mate isn't in front (lib/reach) */
+  notifications?: boolean;
+  /** closing the window leaves osu!mate in the tray */
+  tray?: boolean;
+  /** new top plays go to the player's own Discord channel: its webhook, and down to which place */
+  webhook?: { on: boolean; url: string; top: number };
+  /** suggestions and searches keep to the library instead of all of osu! (lib/web-maps) */
+  onlyMine?: boolean;
+  /** smaller cards, rows and text */
+  compact?: boolean;
+  /** blue and orange instead of green and red */
+  colorBlind?: boolean;
+  /** a controller for the music (lib/pad); on unless false */
+  controller?: boolean;
+  /** chat requests on Twitch (lib/twitch) */
+  twitch?: { on: boolean; channel: string; min: number; max: number; minutes: number };
   /** the companion window opens with osu!mate */
   companion: boolean;
   /** the collection the companion window works through ("f:<id>" / "l:<id>") */
@@ -769,6 +789,8 @@ export interface OsuModeStats {
   grades: { ss: number; ssh: number; s: number; sh: number; a: number } | null;
   /** global rank over the last 90 days, oldest first (0: unranked that day) */
   rankHistory: number[] | null;
+  /** [first day of the month, plays], every ruleset together (missing in syncs of older versions) */
+  monthlyPlays?: [string, number][];
 }
 
 export interface History {
@@ -783,6 +805,60 @@ export interface History {
   /** by ruleset name: "osu", "taiko", "fruits", "mania" */
   stats: Partial<Record<"osu" | "taiko" | "fruits" | "mania", OsuModeStats>>;
   beatmaps: OnlineMap[];
+}
+
+/** Another player's score (src-tauri/src/social.rs) */
+export interface OtherScore {
+  beatmapId: number;
+  setId: number;
+  title: string;
+  artist: string;
+  version: string;
+  sr: number;
+  /** 0–1 */
+  acc: number;
+  score: number;
+  pp: number | null;
+  misses: number;
+  rank: string;
+  passed: boolean;
+  mods: string[];
+  date: string;
+}
+
+/** A difficulty as somebody asks for it. */
+export interface MapInfo {
+  id: number;
+  setId: number;
+  title: string;
+  artist: string;
+  version: string;
+  creator: string;
+  mode: number;
+  sr: number;
+  /** ms */
+  length: number;
+}
+
+/** Another player on osu!. */
+export interface Friend {
+  id: number;
+  name: string;
+  avatar: string | null;
+  country: string | null;
+  online: boolean;
+  pp: number | null;
+  rank: number | null;
+  accuracy: number | null;
+  playCount: number | null;
+  recent: OtherScore[];
+  best: OtherScore[];
+}
+
+export interface Mapper {
+  id: number;
+  name: string;
+  sets: { id: number; title: string; artist: string; status: string; updated: string; stars: number[] }[];
 }
 
 /** Additional profile data returned by osu!'s user profile endpoints. */

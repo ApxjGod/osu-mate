@@ -1,30 +1,25 @@
 import { needOnline } from "../lib/consent";
-import { api } from "../lib/api";
-import { esc } from "../lib/format";
+import { duration, esc, num, srColor, stars } from "../lib/format";
 import { t } from "../lib/i18n";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { openImport } from "./import";
-import { icon } from "../ui/icons";
-import { toast } from "../ui/controls";
+import { ghostCards, gridOf, onlineCard, previewButton, wireCovers } from "../ui/cards";
+import { type IconName, icon } from "../ui/icons";
+import { playPreview, previewEvents, stopPreview, syncPreviews } from "../ui/preview";
+import { attachSegIndicator, createSelect, openMenu, toast, type MenuEntry, type SelectHandle } from "../ui/controls";
 import { ppFilters, recentMaps, rememberMap, savePpFilters } from "../lib/browse-memory";
 import { go } from "../lib/router";
-import { filterCatalog, RANGE_KEYS, readCatalog, type PpMap, type PpSort, type RangeFilters, type RangeKey } from "../lib/pp-catalog";
-import { store } from "../lib/store";
+import { historyNow, mapIndexOf } from "../lib/history";
+import { isLater, toggleLater } from "../lib/kept";
+import { suits, filterCatalog, RANGE_KEYS, type PpMap, type PpSort, type RangeFilters, type RangeKey } from "../lib/pp-catalog";
+import { events, setPrefs, store } from "../lib/store";
+import { loadCatalog, onlyMine } from "../lib/web-maps";
+import { mineChip } from "../ui/mine-chip";
 
 const MODS = [["Any", null], ["NM", 0], ["HD", 8], ["HR", 16], ["DT", 64], ["HDDT", 72], ["HRDT", 80], ["FL", 1024]] as const;
 const EMPTY_RANGES: RangeFilters = { pp: ["", ""], length: ["", ""], bpm: ["", ""], stars: ["", ""], ar: ["", ""], cs: ["", ""], od: ["", ""], hp: ["", ""] };
-/** each mode's catalog, read once */
-const DATA = new Map<number, Promise<PpMap[]>>();
-
-function load(mode: number): Promise<PpMap[]> {
-  let p = DATA.get(mode);
-  if (!p) {
-    p = api.getPpMapData(mode).then(readCatalog);
-    DATA.set(mode, p);
-    p.catch(() => DATA.delete(mode));
-  }
-  return p;
-}
+/** cards on a page: whole rows at two, three, four and six across */
+const PAGE = 48;
 
 export class PpFarmView {
   readonly el = document.createElement("section");
@@ -38,68 +33,109 @@ export class PpFarmView {
   private filtersOpen = false;
   private ranges: RangeFilters = { ...EMPTY_RANGES };
   private page = 0;
-  private visible = false;
-  private rowObserver: IntersectionObserver | null = null;
+  /** only what suits the player's level (lib/pp-catalog suits) */
+  private forMe = false;
+  /** only what isn't in the library */
+  private missing = false;
+  private sortSelect!: SelectHandle<PpSort>;
   constructor() {
     Object.assign(this, ppFilters({ mode: 0, mod: null, query: "", sort: "farm", filtersOpen: false, ranges: EMPTY_RANGES }));
     this.ranges = { ...EMPTY_RANGES, ...(this.ranges ?? {}) };
     this.el.className = "view pp-farm-view";
+    this.build();
     this.render();
     this.el.addEventListener("click", (event) => {
       const target = event.target as Element;
       const mode = target.closest<HTMLElement>("[data-mode]");
-      if (mode) { this.mode = Number(mode.dataset.mode); this.rows = []; this.page = 0; this.persist(); this.fetchMaps(); return; }
-      if (target.closest(".pp-filter-toggle")) { this.filtersOpen = !this.filtersOpen; this.persist(); this.render(); return; }
-      if (target.closest(".pp-reset")) { this.query = ""; this.mod = null; this.ranges = { ...EMPTY_RANGES }; this.sort = "farm"; this.page = 0; this.persist(); this.render(); return; }
+      if (mode) { this.mode = Number(mode.dataset.mode); this.rows = []; this.changed(); void this.fetchMaps(); return; }
       const mod = target.closest<HTMLElement>("[data-mod]");
-      if (mod) { const n = mod.dataset.mod!; this.mod = n === "any" ? null : Number(n); this.page = 0; this.persist(); this.render(); return; }
-      const sort = target.closest<HTMLElement>("[data-sort]");
-      if (sort) { this.sort = sort.dataset.sort as typeof this.sort; this.page = 0; this.persist(); this.render(); return; }
-      const add = target.closest<HTMLElement>("[data-add-set]");
-      if (add) openImport(`https://osu.ppy.sh/beatmapsets/${add.dataset.addSet}`);
-      const view = target.closest<HTMLElement>("[data-view-map]");
-      if (view) { const r = this.filteredRows().find((x) => x.set === Number(view.dataset.viewMap)); if (r) this.openDetails(r); }
-      if (target.closest(".pp-surprise")) { const rows = this.filteredRows(); const r = rows[Math.floor(Math.random() * rows.length)]; if (r) this.openDetails(r); }
-      if (target.closest(".pp-share")) this.shareFiltered();
-      if (target.closest("[data-recent-view]")) void openUrl(`https://osu.ppy.sh/beatmapsets/${(target.closest<HTMLElement>("[data-recent-view]"))!.dataset.recentView}`);
-      if (target.closest(".pp-source")) void needOnline().then((on) => { if (on) void openUrl("https://osu-pps.com/#/osu/maps"); });
-      if (target.closest(".pp-refresh")) this.fetchMaps();
-      if (target.closest(".pp-online")) void needOnline().then((on) => { if (on) void this.fetchMaps(); });
-      const reelScroll = target.closest<HTMLElement>("[data-reel-scroll]");
-      if (reelScroll) {
-        const reel = this.el.querySelector<HTMLElement>(".pp-reel");
-        reel?.scrollBy({ left: Number(reelScroll.dataset.reelScroll) * Math.max(260, reel.clientWidth * .72), behavior: store.prefs.reduceMotion ? "auto" : "smooth" });
+      if (mod) { const n = mod.dataset.mod!; this.mod = n === "any" ? null : Number(n); return this.changed(); }
+      const chip = target.closest<HTMLElement>("[data-chip]")?.dataset.chip as "forMe" | "missing" | undefined;
+      if (chip) {
+        if (chip === "forMe" && !this.me()) return void toast(t("osu!mate needs your top plays for this. Log in with osu! and sync your scores."));
+        this[chip] = !this[chip];
+        // both at once would leave nothing
+        if (this.missing && onlyMine()) setPrefs({ onlyMine: false });
+        return this.changed();
       }
+      if (target.closest(".pp-filter-toggle")) { this.filtersOpen = !this.filtersOpen; this.persist(); return this.syncControls(); }
+      if (target.closest(".pp-reset")) return this.reset();
+      if (target.closest("[data-only-me]")) {
+        const me = this.forMe;
+        this.reset();
+        if (me) { this.forMe = true; this.changed(); }
+        return;
+      }
+      const menu = target.closest<HTMLElement>(".pp-menu");
+      if (menu) return this.moreMenu(menu);
+      if (target.closest(".pp-refresh")) return void this.fetchMaps();
+      if (target.closest(".pp-online")) return void needOnline().then((on) => { if (on) void this.fetchMaps(); });
       const pager = target.closest<HTMLElement>("[data-pp-page]");
-      if (pager && !pager.hasAttribute("disabled")) {
-        this.page = Number(pager.dataset.ppPage);
-        this.renderRows();
-        this.el.querySelector<HTMLElement>(".pp-results")?.focus();
-      }
+      if (pager) { this.page = Number(pager.dataset.ppPage); this.renderRows(); this.el.scrollTop = 0; return; }
+      const add = target.closest<HTMLElement>("[data-add-set]");
+      if (add) return void openImport(`https://osu.ppy.sh/beatmapsets/${add.dataset.addSet}`);
+      const card = target.closest<HTMLElement>("[data-view-map]");
+      if (card && target.closest(".br-play")) return playPreview({ id: Number(card.dataset.set), map: Number(card.dataset.viewMap) });
+      if (card) this.openCard(card);
+    });
+    this.el.addEventListener("keydown", (e) => {
+      const card = e.target as HTMLElement;
+      if (!card.dataset.viewMap || (e.key !== "Enter" && e.key !== " ")) return;
+      e.preventDefault();
+      this.openCard(card);
     });
     this.el.addEventListener("input", (event) => {
       const target = event.target as Element;
       const input = target.closest<HTMLInputElement>(".pp-query");
-      if (input) { this.query = input.value; this.page = 0; this.persist(); this.renderRows(); return; }
+      if (input) { this.query = input.value; return this.changed(); }
       const range = target.closest<HTMLInputElement>("[data-range]");
-      if (range) { const key = range.dataset.range as RangeKey; const side = Number(range.dataset.side) as 0 | 1; this.ranges[key][side] = range.value; this.page = 0; this.persist(); this.renderRows(); }
+      if (range) { this.ranges[range.dataset.range as RangeKey][Number(range.dataset.side) as 0 | 1] = range.value; this.changed(); }
+    });
+    this.el.addEventListener("contextmenu", (e) => {
+      const card = (e.target as Element).closest<HTMLElement>("[data-view-map]");
+      const r = card && this.rows.find((x) => x.beatmap === Number(card.dataset.viewMap));
+      if (!r) return;
+      e.preventDefault();
+      const later = { set: r.set, beatmap: r.beatmap, title: r.title, artist: r.artist, version: r.version, sr: r.stars, mode: this.mode };
+      openMenu({ x: e.clientX, y: e.clientY }, [
+        { label: t("Play later"), icon: "clock", checked: isLater(later), action: () => void toast(toggleLater(later) ? t("On your play-later list") : t("Off your play-later list")) },
+        { label: t("View on osu! website"), icon: "external", action: () => void openUrl(`https://osu.ppy.sh/beatmaps/${r.beatmap}`) },
+      ], { minWidth: 220 });
+    });
+    wireCovers(this.el);
+    previewEvents.add(this.onPreview);
+    this.off = events.on("prefs", (p) => {
+      if (!("onlyMine" in p)) return;
+      if (onlyMine()) this.missing = false;
+      this.changed();
     });
   }
+  private readonly off: () => void;
   shown(): void {
-    this.visible = true;
     if (!this.rows.length && !this.loading) void this.fetchMaps();
-    else this.observeRows();
   }
-  hidden(): void {
-    this.visible = false;
-    this.rowObserver?.disconnect();
-    this.rowObserver = null;
-    this.el.querySelectorAll(".pp-row").forEach((row) => row.classList.remove("pp-visible"));
-  }
-  destroy(): void { this.hidden(); }
+  hidden(): void { stopPreview(); }
+  destroy(): void { this.hidden(); previewEvents.delete(this.onPreview); this.off(); }
+  private readonly onPreview = () => syncPreviews(this.el);
   private persist(): void { savePpFilters({ mode: this.mode, mod: this.mod, query: this.query, sort: this.sort, filtersOpen: this.filtersOpen, ranges: this.ranges }); }
   private filteredRows(): PpMap[] {
-    return filterCatalog(this.rows, { mod: this.mod, query: this.query, ranges: this.ranges, sort: this.sort });
+    return filterCatalog(this.rows, { mod: this.mod, query: this.query, ranges: this.ranges, sort: this.sort, keep: this.keeps() });
+  }
+  /** What the player is after, from their top plays in this ruleset; null without enough of them. */
+  private me(): { usual: number; peak: number; done: Set<number> } | null {
+    const h = historyNow();
+    const top = (h?.plays ?? []).filter((p) => p.mode === this.mode && p.pp && p.top !== undefined && !p.failed).sort((a, b) => b.pp! - a.pp!);
+    if (top.length < 10) return null;
+    const snap = store.snap;
+    const srs = top.slice(0, 50).flatMap((p) => { const m = snap?.maps[mapIndexOf(p.map) ?? -1]; const sr = m?.sr ?? (p.beatmap !== undefined ? h!.beatmaps[p.beatmap]?.sr : undefined); return sr ? [sr] : []; }).sort((a, b) => b - a);
+    return { usual: top.slice(0, 20).reduce((s, p) => s + p.pp!, 0) / Math.min(20, top.length), peak: srs[Math.floor(srs.length * 0.1)] ?? 10, done: new Set(top.flatMap((p) => p.beatmapId ?? [])) };
+  }
+  private keeps(): ((r: PpMap) => boolean) | null {
+    const me = this.forMe ? this.me() : null;
+    const fit = me && suits(me);
+    const mine = onlyMine();
+    const have = this.missing || mine ? new Set((store.snap?.sets ?? []).filter((s) => s.onlineId && s.maps.length).map((s) => s.onlineId)) : null;
+    return fit || have ? (r) => (!fit || fit(r)) && (!have || have.has(r.set) === mine) : null;
   }
   private shareFiltered(): void {
     const rows = this.filteredRows().slice(0, 20);
@@ -112,7 +148,7 @@ export class PpFarmView {
     if (!(await needOnline())) { this.error = "offline"; this.render(); return; }
     this.loading = true; this.error = ""; this.render();
     try {
-      const rows = await load(requestedMode);
+      const rows = await loadCatalog(requestedMode);
       if (requestedMode !== this.mode) return;
       this.rows = rows;
       this.error = "";
@@ -120,82 +156,154 @@ export class PpFarmView {
     if (requestedMode !== this.mode) return;
     this.loading = false; this.render();
   }
+  /** The page's frame, the same as the library's: title, tools, filters, covers. */
+  private build(): void {
+    const range = (key: RangeKey) => {
+      const label = key === "pp" ? t("Catalog pp99") : key === "length" ? t("Length") : key === "bpm" ? "BPM" : key === "stars" ? t("Stars") : key.toUpperCase();
+      const time = key === "length";
+      const kind = time ? 'type="text" inputmode="numeric"' : `type="number" step="${key === "pp" || key === "bpm" ? "1" : "0.1"}"`;
+      const input = (side: 0 | 1, name: string) => `<input ${kind} data-range="${key}" data-side="${side}" placeholder="${time ? "0:00" : name}" aria-label="${label} ${name}">`;
+      return `<label class="pp-range-field"><span>${label}</span><div>${input(0, t("Min"))}${input(1, t("Max"))}</div></label>`;
+    };
+    this.el.innerHTML = `
+      <header class="view-head">
+        <div class="view-head-text"><h1 class="view-title">${t("PP maps")}</h1><div class="view-sub num"></div></div>
+        <div class="view-tools">
+          <button class="icon-btn pp-menu" type="button" aria-label="${t("More")}" data-tip="${t("More")}">${icon("more-vert")}</button>
+          <span class="pp-sort-host"></span>
+        </div>
+      </header>
+      <div class="lib-toolbar">
+        <div class="seg-pill pp-modes" role="tablist" aria-label="${t("Ruleset")}">${["osu!", "taiko", "catch", "mania"].map((x, i) => `<button type="button" data-mode="${i}">${x}</button>`).join("")}</div>
+        <div class="seg-pill pp-mods" role="tablist" aria-label="${t("Mods")}">${MODS.map(([label, value]) => `<button type="button" data-mod="${value ?? "any"}">${label}</button>`).join("")}</div>
+        <span class="lib-toolbar-gap"></span>
+        <label class="br-search">${icon("search")}<input class="pp-query" type="search" spellcheck="false" value="${esc(this.query)}" placeholder="${t("Search title or artist")}" aria-label="${t("Search title or artist")}" /></label>
+        <button class="chip-toggle" type="button" data-chip="forMe" data-tip="${t("Worth about as much as your top plays, or a bit more, and no harder than what you pass")}">${icon("radar")}${t("For me")}</button>
+        ${mineChip()}
+        <button class="chip-toggle" type="button" data-chip="missing">${t("Not in library")}</button>
+        <button class="btn btn-ghost lib-filters-btn pp-filter-toggle" type="button">${icon("sliders")}<span>${t("Filters")}</span></button>
+      </div>
+      <section class="panel pp-full-filters" aria-label="${t("Full filters")}" hidden>
+        <div class="pp-range-grid">${RANGE_KEYS.map(range).join("")}</div>
+        <div class="pp-filter-foot"><span>${t("Filters apply to the live PP catalog. Ranking dates are not included in its public data feed.")}</span><button class="btn btn-ghost btn-sm pp-reset" type="button">${t("Reset filters")}</button></div>
+      </section>
+      <div class="pp-results"></div>
+      <div class="page-credit">${t("Map data by osu! PP Calculator (osu-pps). Data refreshes from its public map catalog.")} ${t("Catalog pp99 values are supplied by osu-pps; they are not calculated from your plays.")}</div>`;
+    this.sortSelect = createSelect<PpSort>(
+      [
+        { value: "farm", label: t("Farmable first (recommended)") },
+        { value: "pp", label: t("Highest pp first") },
+        { value: "stars", label: t("Lower stars first") },
+      ],
+      this.sort,
+      (v) => { this.sort = v; this.changed(); },
+      { prefix: t("Sort") },
+    );
+    this.el.querySelector(".pp-sort-host")!.replaceWith(this.sortSelect.el);
+    this.syncControls();
+    attachSegIndicator(this.el.querySelector(".pp-modes")!);
+    attachSegIndicator(this.el.querySelector(".pp-mods")!);
+  }
+  private syncControls(): void {
+    this.el.querySelectorAll<HTMLElement>("[data-mode]").forEach((b) => b.classList.toggle("active", Number(b.dataset.mode) === this.mode));
+    this.el.querySelectorAll<HTMLElement>("[data-mod]").forEach((b) => b.classList.toggle("active", b.dataset.mod === String(this.mod ?? "any")));
+    this.el.querySelectorAll<HTMLInputElement>("[data-range]").forEach((i) => {
+      const v = this.ranges[i.dataset.range as RangeKey][Number(i.dataset.side) as 0 | 1];
+      if (i.value !== v) i.value = v;
+    });
+    this.el.querySelectorAll<HTMLElement>("[data-chip]").forEach((b) => {
+      const on = this[b.dataset.chip as "forMe" | "missing"];
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+    const n = RANGE_KEYS.filter((k) => this.ranges[k].some(Boolean)).length;
+    const button = this.el.querySelector<HTMLElement>(".pp-filter-toggle")!;
+    button.classList.toggle("active", n > 0 || this.filtersOpen);
+    button.setAttribute("aria-expanded", String(this.filtersOpen));
+    button.querySelector("span")!.textContent = n ? `${t("Filters")} · ${n}` : t("Filters");
+    this.el.querySelector<HTMLElement>(".pp-full-filters")!.hidden = !this.filtersOpen;
+  }
+  private changed(): void {
+    this.page = 0;
+    this.persist();
+    this.render();
+  }
+  private reset(): void {
+    this.query = ""; this.mod = null; this.sort = "farm"; this.forMe = this.missing = false;
+    this.ranges = Object.fromEntries(RANGE_KEYS.map((k) => [k, ["", ""]])) as RangeFilters;
+    this.el.querySelector<HTMLInputElement>(".pp-query")!.value = "";
+    this.sortSelect.value = "farm";
+    if (onlyMine()) return setPrefs({ onlyMine: false });
+    this.changed();
+  }
   private render(): void {
-    this.el.innerHTML = `<header class="view-head"><div><h1 class="view-title">${t("PP maps")}</h1><div class="view-sub">${t("Find ranked maps with strong pp potential, then add a set to your library.")}</div></div><button class="btn btn-ghost pp-source" type="button">${t("Source and full filters")}</button></header>
-      <div class="pp-controls"><div class="seg-pill pp-modes">${["osu!", "taiko", "catch", "mania"].map((x, i) => `<button type="button" data-mode="${i}" class="${this.mode === i ? "active" : ""}">${x}</button>`).join("")}</div>
-      <div class="seg-pill pp-mods">${MODS.map(([label, value]) => `<button type="button" data-mod="${value ?? "any"}" class="${this.mod === value ? "active" : ""}">${label}</button>`).join("")}</div>
-      <label class="pp-search">${icon("search")}<input class="pp-query" type="search" value="${esc(this.query)}" placeholder="${t("Search title or artist")}" /></label>
-      <label class="pp-sort">${t("Sort")} <select data-sort-select><option value="farm">${t("Farmable first (recommended)")}</option><option value="pp">${t("Highest pp first")}</option><option value="stars">${t("Lower stars first")}</option></select></label><button class="btn btn-sm pp-surprise" type="button">${t("Surprise me")}</button><button class="btn btn-sm pp-share" type="button">${t("Share filtered maps")}</button>
-      <button class="btn btn-ghost btn-sm pp-filter-toggle" type="button" aria-expanded="${this.filtersOpen}">${icon("sliders")} ${this.filtersOpen ? t("Hide filters") : t("Full filters")}</button></div>
-      <section class="pp-spotlight" aria-live="polite"></section>
-      <section class="pp-catalog-reel" aria-label="${t("Catalog highlights")}"><header><div><h2>${t("Catalog highlights")}</h2><p>${t("Sorted from osu! PP Calculator catalog data")}</p></div><div class="pp-reel-controls"><button type="button" class="btn btn-ghost btn-sm" data-reel-scroll="-1" aria-label="${t("Previous page")}">${icon("chevron-left")}</button><button type="button" class="btn btn-ghost btn-sm" data-reel-scroll="1" aria-label="${t("Next page")}">${icon("chevron-right")}</button></div></header><div class="pp-reel" tabindex="0"></div></section>
-      ${this.filtersOpen ? `<section class="panel pp-full-filters" aria-label="${t("Full filters")}"><header><b>${t("Full filters")}</b><button class="btn btn-ghost btn-sm pp-reset" type="button">${t("Reset filters")}</button></header><div class="pp-range-grid">${RANGE_KEYS.map((key) => {
-        const label = key === "pp" ? "Catalog pp99" : key === "length" ? t("Length") : key === "bpm" ? "BPM" : key === "stars" ? t("Stars") : key.toUpperCase();
-        const time = key === "length";
-        const type = time ? "text" : "number";
-        const step = key === "pp" || key === "length" || key === "bpm" ? "1" : "0.1";
-        const placeholder = time ? ["0:00", "0:00"] : [t("Min"), t("Max")];
-        return `<label class="pp-range-field"><span>${label}</span><div><input type="${type}" ${time ? 'inputmode="numeric"' : `step="${step}"`} data-range="${key}" data-side="0" value="${esc(this.ranges[key][0])}" placeholder="${placeholder[0]}" aria-label="${label} ${t("Min")}"><input type="${type}" ${time ? 'inputmode="numeric"' : `step="${step}"`} data-range="${key}" data-side="1" value="${esc(this.ranges[key][1])}" placeholder="${placeholder[1]}" aria-label="${label} ${t("Max")}"></div></label>`;
-      }).join("")}</div><div class="pp-filter-note">${t("Filters apply to the live PP catalog. Ranking dates are not included in its public data feed.")}</div></section>` : ""}
-      <div class="pp-recent">${recentMaps().slice(0,5).map((m) => `<button class="btn btn-ghost btn-sm" type="button" data-recent-view="${m.id}">${t("Recently viewed")}: ${esc(m.artist)} — ${esc(m.title)}</button>`).join("")}</div>
-      <div class="pp-note">${t("Map data by osu! PP Calculator (osu-pps). Data refreshes from its public map catalog.")} ${t("Catalog pp99 values are supplied by osu-pps; they are not calculated from your plays.")}</div><div class="pp-results" tabindex="-1"></div>`;
-    const select = this.el.querySelector<HTMLSelectElement>("[data-sort-select]")!;
-    select.value = this.sort; select.addEventListener("change", () => { this.sort = select.value as typeof this.sort; this.page = 0; this.persist(); this.renderRows(); });
+    this.syncControls();
     this.renderRows();
   }
+  /** What doesn't narrow the page, as on Browse. */
+  private moreMenu(anchor: HTMLElement): void {
+    const recent = recentMaps().slice(0, 6);
+    const entries: MenuEntry[] = [
+      { label: t("Surprise me"), icon: "shuffle", action: () => { const rows = this.filteredRows(); const r = rows[Math.floor(Math.random() * rows.length)]; if (r) this.openDetails(r); } },
+      { label: t("Share filtered maps"), icon: "link", action: () => this.shareFiltered() },
+      { label: t("Source and full filters"), icon: "external", action: () => void needOnline().then((on) => { if (on) void openUrl("https://osu-pps.com/#/osu/maps"); }) },
+    ];
+    if (recent.length) entries.push({ group: t("Recently viewed maps") }, ...recent.map((m) => ({
+      label: `${m.artist} — ${m.title}`,
+      action: () => {
+        const r = this.rows.find((x) => x.beatmap === m.difficultyId) ?? this.rows.find((x) => x.set === m.id);
+        if (r) this.openDetails(r);
+        else void openUrl(`https://osu.ppy.sh/beatmapsets/${m.id}`);
+      },
+    })));
+    openMenu(anchor, entries, { minWidth: 260 });
+  }
   private renderRows(): void {
-    const host = this.el.querySelector<HTMLElement>(".pp-results"); if (!host) return;
-    this.rowObserver?.disconnect();
-    this.rowObserver = null;
-    const spotlight = this.el.querySelector<HTMLElement>(".pp-spotlight");
-    const reel = this.el.querySelector<HTMLElement>(".pp-reel");
-    if (this.loading) { if (spotlight) spotlight.replaceChildren(); if (reel) reel.replaceChildren(); host.innerHTML = `<div class="panel pp-empty">${t("Loading pp map data…")}</div>`; return; }
-    if (this.error === "offline") { if (spotlight) spotlight.replaceChildren(); if (reel) reel.replaceChildren(); host.innerHTML = `<div class="panel pp-empty">${t("Online map data is turned off.")} <button class="btn btn-sm pp-online" type="button">${t("Turn them on")}</button></div>`; return; }
-    if (this.error) { if (spotlight) spotlight.replaceChildren(); if (reel) reel.replaceChildren(); host.innerHTML = `<div class="panel pp-empty">${t("Could not load pp maps")}: ${esc(this.error)} <button class="btn btn-sm pp-refresh" type="button">${t("Try again")}</button></div>`; return; }
+    const host = this.el.querySelector<HTMLElement>(".pp-results")!;
+    const sub = this.el.querySelector<HTMLElement>(".view-sub")!;
+    const { cols, cardW } = gridOf(host.clientWidth || window.innerWidth);
+    const empty = (ic: IconName, title: string, text = "", button = "") => {
+      sub.textContent = t("Find ranked maps with strong pp potential, then add a set to your library.");
+      host.innerHTML = `<div class="empty-state br-empty">${icon(ic)}<div class="empty-title">${title}</div>${text ? `<div class="empty-sub">${esc(text)}</div>` : ""}${button}</div>`;
+    };
+    if (this.loading) {
+      sub.textContent = t("Loading pp map data…");
+      host.innerHTML = `<div class="map-grid">${ghostCards(cols * (Math.ceil(window.innerHeight / ((cardW * 9) / 16 + 91)) + 1))}</div>`;
+      return;
+    }
+    if (this.error === "offline") return empty("search-duo", t("Online map data is turned off."), "", `<button class="btn btn-sm btn-primary pp-online" type="button">${t("Turn them on")}</button>`);
+    if (this.error) return empty("alert", t("Could not load pp maps"), this.error, `<button class="btn btn-sm pp-refresh" type="button">${t("Try again")}</button>`);
     const rows = this.filteredRows();
-    const featured = rows[0];
-    if (spotlight) spotlight.innerHTML = featured ? this.spotlightHtml(featured) : "";
-    if (reel) reel.innerHTML = rows.slice(0, 12).map((r) => `<button class="pp-reel-card" type="button" data-view-map="${r.set}" style="--pp-cover:url('https://assets.ppy.sh/beatmaps/${r.set}/covers/list.jpg')"><span class="pp-reel-diff">${esc(r.version)}</span><b>${esc(r.title)}</b><small>${esc(r.artist)} · ${r.stars.toFixed(2)}★</small><span class="pp-reel-pp">${t("Catalog pp99")} · ${Math.round(r.pp)} pp</span></button>`).join("");
-    const pageSize = 40;
-    const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
+    if (!rows.length) return empty("search-duo", t("No maps match those filters."), this.forMe ? t("“For me” and your filters both count.") : "", `<button class="btn btn-sm" type="button" data-only-me>${this.forMe ? t("Only “For me”") : t("Reset filters")}</button>`);
+    const pageCount = Math.ceil(rows.length / PAGE);
     this.page = Math.min(this.page, pageCount - 1);
-    const visibleRows = rows.slice(this.page * pageSize, (this.page + 1) * pageSize);
-    host.innerHTML = visibleRows.length ? visibleRows.map((r) => {
-      const cover = `https://assets.ppy.sh/beatmaps/${r.set}/covers/list.jpg`;
-      const duration = `${Math.floor(r.length / 60)}:${String(r.length % 60).padStart(2, "0")}`;
-      return `<article class="panel pp-row">
-        <div class="pp-hero" style="--pp-cover:url('${cover}')">
-          <div class="pp-hero-copy"><span class="pp-kicker">${t("PP maps")}</span><h2>${esc(r.title)}</h2><div class="pp-artist">${esc(r.artist)}</div>
-            <div class="pp-tags"><span>${esc(r.version)}</span><span>${r.stars.toFixed(2)}★</span><span>${Math.round(r.bpm)} BPM</span><span>${duration}</span></div>
-          </div>
-          <div class="pp-score"><b>${Math.round(r.pp)}<small> pp</small></b><span>${t("Catalog pp99")}</span></div>
-          <div class="pp-actions"><button class="btn btn-ghost btn-sm" type="button" data-view-map="${r.set}">${t("View map")}</button><button class="btn btn-sm" type="button" data-add-set="${r.set}">${t("Add set")}</button></div>
-        </div>
-        <div class="pp-card-foot"><div class="pp-card-stat"><span>${t("Farmability")}</span><b>${r.farm.toFixed(2)}</b></div><div class="pp-card-stat"><span>${t("Stars")}</span><b>${r.stars.toFixed(2)}★</b></div><div class="pp-card-stat"><span>${t("Length")}</span><b>${duration}</b></div><img class="pp-thumb" src="${cover}" alt="" loading="lazy"></div>
-      </article>`;
-    }).join("") : `<div class="panel pp-empty">${t("No maps match those filters.")}</div>`;
-    if (pageCount > 1) host.insertAdjacentHTML("beforeend", `<nav class="pp-pagination" aria-label="${t("Map pages")}"><button class="btn btn-ghost btn-sm" data-pp-page="${this.page - 1}" type="button" ${this.page === 0 ? "disabled" : ""}>${t("Previous page")}</button><span>${t("Page {n} of {total}", { n: this.page + 1, total: pageCount })} · ${rows.length} ${t("maps")}</span><button class="btn btn-ghost btn-sm" data-pp-page="${this.page + 1}" type="button" ${this.page >= pageCount - 1 ? "disabled" : ""}>${t("Next page")}</button></nav>`);
-    this.observeRows();
+    sub.textContent = `${num(rows.length)} ${t("maps")}`;
+    const have = new Set((store.snap?.sets ?? []).filter((s) => s.onlineId && s.maps.length).map((s) => s.onlineId));
+    host.innerHTML = `<div class="map-grid">${rows.slice(this.page * PAGE, (this.page + 1) * PAGE).map((r) => this.cardHtml(r, have.has(r.set))).join("")}</div>${
+      pageCount > 1
+        ? `<nav class="pp-pagination" aria-label="${t("Map pages")}"><button class="btn btn-ghost btn-sm" data-pp-page="${this.page - 1}" type="button" ${this.page === 0 ? "disabled" : ""}>${t("Previous page")}</button><span class="num">${t("Page {n} of {total}", { n: this.page + 1, total: pageCount })}</span><button class="btn btn-ghost btn-sm" data-pp-page="${this.page + 1}" type="button" ${this.page >= pageCount - 1 ? "disabled" : ""}>${t("Next page")}</button></nav>`
+        : ""
+    }`;
+    this.onPreview();
   }
-  private spotlightHtml(r: PpMap): string {
-    const cover = `https://assets.ppy.sh/beatmaps/${r.set}/covers/cover.jpg`;
-    const duration = `${Math.floor(r.length / 60)}:${String(r.length % 60).padStart(2, "0")}`;
-    return `<article class="pp-spotlight-card" style="--pp-cover:url('${cover}')"><div class="pp-spot-copy"><span class="pp-spot-kicker">${t("Catalog pick")}</span><h2>${esc(r.title)}</h2><p>${esc(r.artist)} · ${esc(r.version)}</p><div class="pp-spot-tags"><span>${r.stars.toFixed(2)}★</span><span>${Math.round(r.bpm)} BPM</span><span>${duration}</span><span>${t("Farmability")} ${r.farm.toFixed(0)}</span></div><button class="btn btn-sm pp-spot-open" type="button" data-view-map="${r.set}">${t("View map")}</button></div><div class="pp-spot-art"><img src="${cover}" alt="" decoding="async"><span class="pp-spot-ring" aria-hidden="true"></span><div class="pp-spot-score"><b>${Math.round(r.pp)}<small> pp</small></b><span>${t("Catalog pp99")}</span></div></div></article>`;
+  private cardHtml(r: PpMap, owned: boolean): string {
+    const facts = [t("Catalog pp99"), `${Math.round(r.bpm)} BPM`, duration(r.length * 1000), `${t("Farmability")} ${r.farm.toFixed(0)}`].join(" · ");
+    return onlineCard({
+      set: r.set,
+      title: r.title,
+      artist: r.artist,
+      attrs: `data-view-map="${r.beatmap}" data-set="${r.set}"`,
+      badge: `<span class="img-badge card-badge num" data-tip="${esc(facts)}">${Math.round(r.pp)}pp</span>`,
+      // one difficulty, so its name goes where a set's other ticks would
+      diffs: `<div class="card-diffs"><span class="card-strip"><i style="--c:${srColor(r.stars)}"></i><span class="card-ver">${esc(r.version)}</span></span><span class="card-range num">${stars(r.stars)}</span></div>`,
+      over: (owned
+        ? `<div class="card-act stays"><span class="btn btn-sm" role="img" data-tip="${t("In library")}" aria-label="${t("In library")}">${icon("library")}</span></div>`
+        : `<div class="card-act"><button class="btn btn-sm" type="button" data-add-set="${r.set}">${icon("download")}<span>${t("Add")}</span></button></div>`) + previewButton(),
+    });
   }
-  private observeRows(): void {
-    this.rowObserver?.disconnect();
-    this.rowObserver = null;
-    if (!this.visible) return;
-    const rows = this.el.querySelectorAll<HTMLElement>(".pp-row");
-    if (!rows.length) return;
-    if (!("IntersectionObserver" in window)) { rows.forEach((row) => row.classList.add("pp-visible")); return; }
-    this.rowObserver = new IntersectionObserver((entries, observer) => {
-      for (const entry of entries) if (entry.isIntersecting) {
-        entry.target.classList.add("pp-visible");
-        observer.unobserve(entry.target);
-      }
-    }, { root: this.el, rootMargin: "0px", threshold: .05 });
-    rows.forEach((row) => this.rowObserver!.observe(row));
+  private openCard(card: HTMLElement): void {
+    const r = this.rows.find((x) => x.beatmap === Number(card.dataset.viewMap));
+    if (r) this.openDetails(r);
   }
   private openDetails(r: PpMap): void {
     rememberMap({ id: r.set, title: r.title, artist: r.artist, difficultyId: r.beatmap });

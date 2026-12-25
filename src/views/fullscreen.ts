@@ -23,7 +23,7 @@ import { bpmAt, loadChart, lowerBound, PATTERNS, SCROLL_SPEED_MAX, SCROLL_SPEED_
 import { startAnalyser } from "../lib/eq";
 import { hitsounds } from "../lib/hitsounds";
 import { bpm, displayArtist, displayTitle, duration, esc, fixed, keysOrMode, MODE_LABEL, num, srChip, stars } from "../lib/format";
-import { currentSkin, loadSkin, loadSkinList, loadSkinSounds } from "../lib/skin/skins";
+import { currentSkin, loadSkin, loadSkinList, loadSkinSounds, MIX_ID, NO_SKINS, skinKind } from "../lib/skin/skins";
 import { activeMods, adjustDifficulty, chartMods, chartModsKey, MOD_NAMES, modEffect, modsFor, starsKnown, toggleMod, type Mod } from "../lib/mods";
 import { setPrefs, store } from "../lib/store";
 import type { ChartData, ReplayEntry, SkinList, VisStyle } from "../lib/types";
@@ -48,6 +48,8 @@ import type { PatternName } from "../lib/types";
 import { PracticePanel } from "./practice";
 import { CORE_PATTERNS } from "../lib/dan";
 import type { CorePattern } from "../lib/types";
+import { openSkinCompare } from "./skin-compare";
+import { openSkinMixer } from "./skin-mixer";
 import { ReplayPanel } from "./replay-panel";
 import { bindPanel, panelHtml } from "./vis/panel";
 import { setVis, STYLES, visPrefs, Visualizer } from "./vis/visualizer";
@@ -64,7 +66,6 @@ const taikoChart = (d: ChartData): boolean => d.mode === 1 && !!d.taiko;
 const osuChart = (d: ChartData): boolean => d.mode === 0 && !!d.osu;
 const catchChart = (d: ChartData): boolean => d.mode === 2 && !!d.catch;
 
-const NO_SKINS: SkinList = { skins: [], selected: null, classic: [], retro: [], triangles: [], argon: [], argonPro: [] };
 
 class Fullscreen {
   private el: HTMLElement | null = null;
@@ -525,7 +526,7 @@ class Fullscreen {
     // cached until the next import
     this.skins = await loadSkinList().catch(() => this.skins);
     this.renderSkin();
-    const entry = currentSkin(this.skins, d.mode);
+    const entry = currentSkin(this.skins, d.mode, this.mapKind());
     const list = this.skins ?? NO_SKINS;
     try {
       const skin = await loadSkin(entry, list);
@@ -547,21 +548,28 @@ class Fullscreen {
     return this.data?.mode ?? (np ? store.snap?.maps[np.map]?.mode : undefined);
   }
 
-  /** Whether the ruleset on the playfield has a skin of its own. */
-  private ownSkin(): boolean {
+  /** The kind of map on the playfield that can have its own skin too (high or low AR). */
+  private mapKind(): string | undefined {
+    return skinKind(store.snap?.maps[player.now?.map ?? -1]);
+  }
+
+  /** Where the skin shown comes from: this kind of map's own, this ruleset's own, or neither. */
+  private ownKey(): string | undefined {
+    const kind = this.mapKind();
     const mode = this.skinMode();
-    return mode !== undefined && !!store.prefs.modeSkins[mode];
+    return [kind, mode === undefined ? undefined : String(mode)].find((k) => k !== undefined && !!store.prefs.modeSkins[k]);
   }
 
   private renderSkin(): void {
     const el = this.el;
     if (!el) return;
     const mode = this.skinMode();
-    const skin = currentSkin(this.skins, mode);
+    const skin = currentSkin(this.skins, mode, this.mapKind());
     const lazer = this.skins?.skins.find((s) => s.id === this.skins?.selected);
     el.querySelector(".fs-skin-name")!.textContent = skin.name;
     const sub = el.querySelector(".fs-skin-sub")!;
-    const own = this.ownSkin() && mode !== undefined ? t("only for {ruleset}", { ruleset: MODE_LABEL[mode as 0] }) : "";
+    const key = this.ownKey();
+    const own = !key || mode === undefined ? "" : key === this.mapKind() ? (key.endsWith("high") ? t("only for high AR") : t("only for low AR")) : t("only for {ruleset}", { ruleset: MODE_LABEL[mode as 0] });
     if (!lazer || skin.id === lazer.id) sub.textContent = own || (lazer ? t("from lazer") : "");
     else sub.innerHTML = `${own ? `${esc(own)} · ` : ""}<button class="fs-speed-reset fs-skin-reset" type="button">${t("back to lazer's {name}", { name: esc(lazer.name) })}</button>`;
   }
@@ -569,11 +577,11 @@ class Fullscreen {
   /** Picks the playfield's skin: for this ruleset when it has its own, else for every ruleset
    * (null: lazer's again). */
   private async setSkin(id: string | null): Promise<void> {
-    const mode = this.skinMode();
+    const key = this.ownKey();
     const modeSkins = { ...store.prefs.modeSkins };
-    if (this.ownSkin() && mode !== undefined) {
-      if (id === null) delete modeSkins[mode];
-      else modeSkins[mode] = id;
+    if (key) {
+      if (id === null) delete modeSkins[key];
+      else modeSkins[key] = id;
       setPrefs({ modeSkins });
     } else {
       // picking lazer's own skin means following lazer again
@@ -582,13 +590,11 @@ class Fullscreen {
     await this.applySkin();
   }
 
-  /** Gives this ruleset a skin of its own (the one it shows now), or lets it follow the rest again. */
-  private async setOwnSkin(on: boolean): Promise<void> {
-    const mode = this.skinMode();
-    if (mode === undefined) return;
+  /** Gives this ruleset or kind of map a skin of its own (the one it shows now), or lets it follow the rest again. */
+  private async setOwnSkin(key: string, on: boolean): Promise<void> {
     const modeSkins = { ...store.prefs.modeSkins };
-    if (on) modeSkins[mode] = currentSkin(this.skins, mode).id;
-    else delete modeSkins[mode];
+    if (on) modeSkins[key] = currentSkin(this.skins, this.skinMode(), this.mapKind()).id;
+    else delete modeSkins[key];
     setPrefs({ modeSkins });
     await this.applySkin();
   }
@@ -622,7 +628,7 @@ class Fullscreen {
   private async loadSounds(): Promise<void> {
     if (!this.field) return;
     const id = this.mapId;
-    const entry = currentSkin(this.skins, this.skinMode());
+    const entry = currentSkin(this.skins, this.skinMode(), this.mapKind());
     const chain = await loadSkinSounds(entry, this.skins ?? NO_SKINS).catch((e) => {
       console.warn("[hitsounds] skin", entry.name, e);
       return null;
@@ -656,7 +662,7 @@ class Fullscreen {
       return;
     }
     const mode = this.skinMode();
-    const cur = currentSkin(list, mode).id;
+    const cur = currentSkin(list, mode, this.mapKind()).id;
     // like lazer's list: its own skins first, then yours
     const ordered = [...list.skins.filter((s) => s.protected), ...list.skins.filter((s) => !s.protected)];
     const entries: MenuEntry[] = [{ group: t("osu!lazer skins") }];
@@ -668,16 +674,33 @@ class Fullscreen {
         action: () => void this.setSkin(s.id),
       });
     }
+    entries.push("sep");
+    if (store.prefs.skinMix) entries.push({ label: t("Your mix"), checked: cur === MIX_ID, action: () => void this.setSkin(MIX_ID) });
+    entries.push({ label: t("Mix a skin…"), icon: "sliders", action: () => void openSkinMixer(() => void this.setSkin(MIX_ID)) });
+    entries.push({ label: t("Compare skins…"), icon: "lanes-duo", action: () => void openSkinCompare(() => void this.applySkin()) });
     if (mode !== undefined) {
       entries.push("sep", {
         label: t("Only for {ruleset}", { ruleset: MODE_LABEL[mode as 0] }),
         hint: t("its own skin"),
-        checked: this.ownSkin(),
+        checked: !!store.prefs.modeSkins[mode],
         keepOpen: true,
         always: true,
         action: () => {
-          const on = !this.ownSkin();
-          void this.setOwnSkin(on);
+          const on = !store.prefs.modeSkins[mode];
+          void this.setOwnSkin(String(mode), on);
+          return on;
+        },
+      });
+      const kind = this.mapKind();
+      if (kind) entries.push({
+        label: kind.endsWith("high") ? t("Only for AR 9.5 and up") : t("Only for AR below 8"),
+        hint: t("its own skin"),
+        checked: !!store.prefs.modeSkins[kind],
+        keepOpen: true,
+        always: true,
+        action: () => {
+          const on = !store.prefs.modeSkins[kind];
+          void this.setOwnSkin(kind, on);
           return on;
         },
       });

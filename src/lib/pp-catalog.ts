@@ -3,7 +3,7 @@
  * A catalog has tens of thousands of difficulties. It's read in short stretches with the window
  * free to draw in between, so the page can open and move while its maps are still coming in. */
 
-export type PpMap = { mods: number; beatmap: number; farm: number; pp: number; version: string; set: number; length: number; stars: number; bpm: number; ar: number; cs: number; od: number; hp: number; title: string; artist: string; /** what a search looks through, lower case */ words: string };
+export type PpMap = { mods: number; beatmap: number; farm: number; pp: number; version: string; set: number; length: number; stars: number; bpm: number; ar: number; cs: number; od: number; hp: number; title: string; artist: string; /** how often it's been played */ plays: number; /** what a search looks through, lower case */ words: string };
 export type PpData = { diffs: string; sets: string };
 
 const QUOTE = 34, COMMA = 44, NEWLINE = 10;
@@ -80,7 +80,7 @@ export async function readCatalog(data: PpData): Promise<PpMap[]> {
     const version = get(r, "v");
     maps.push({
       mods: num("m"), beatmap: num("b"), farm: num("x"), pp: num("pp99"), version, set: num("s"), length: num("l"), stars: num("d"), bpm: s.bpm,
-      ar: num("ar"), cs: num("cs"), od: num("accuracy"), hp: num("drain"), title: s.title, artist: s.artist,
+      ar: num("ar"), cs: num("cs"), od: num("accuracy"), hp: num("drain"), title: s.title, artist: s.artist, plays: num("p") || 0,
       words: `${s.title} ${s.artist} ${version}`.toLowerCase(),
     });
   });
@@ -104,14 +104,22 @@ function rangeNumber(key: RangeKey, raw: string): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+/** Which of the catalog's maps suit a player: worth between a little under their usual top play and
+ * somewhat over it, no harder than the hardest things they pass (the catalog's stars are with the
+ * mods), and not one of their top plays already. */
+export function suits(me: { usual: number; peak: number; done: ReadonlySet<number> }): (r: PpMap) => boolean {
+  return (r) => r.pp >= me.usual * 0.9 && r.pp <= me.usual * 1.35 && r.stars <= me.peak + 0.35 && !me.done.has(r.beatmap);
+}
+
 /** The maps that pass, sorted. What was typed is read once, not once per map. */
-export function filterCatalog(rows: readonly PpMap[], o: { mod: number | null; query: string; ranges: RangeFilters; sort: PpSort }): PpMap[] {
+export function filterCatalog(rows: readonly PpMap[], o: { mod: number | null; query: string; ranges: RangeFilters; sort: PpSort; keep?: ((r: PpMap) => boolean) | null }): PpMap[] {
   const q = o.query.toLowerCase();
   const limits = RANGE_KEYS.map((key) => ({ key, min: rangeNumber(key, o.ranges[key][0]), max: rangeNumber(key, o.ranges[key][1]) })).filter((l) => l.min !== null || l.max !== null);
   return rows
     .filter((r) =>
       (o.mod === null || (r.mods & o.mod) === o.mod) &&
       (!q || r.words.includes(q)) &&
+      (!o.keep || o.keep(r)) &&
       limits.every(({ key, min, max }) => (min === null || r[key] >= min) && (max === null || r[key] <= max)))
     .sort((a, b) => o.sort === "pp" ? b.pp - a.pp : o.sort === "stars" ? a.stars - b.stars : b.farm - a.farm);
 }

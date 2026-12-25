@@ -9,7 +9,9 @@ import { api } from "./api";
 import { loadHistory, mapIndexOf } from "./history";
 import { likeness, MIN_SCORE, print, type Print } from "./similar";
 import { store } from "./store";
-import type { Play } from "./types";
+import { ownedMap, webMapsReady } from "./web-maps";
+import type { WebRow } from "./web-rows";
+import type { MapRow, Play } from "./types";
 
 /** One osu!standard pass, as the backend's model reads it. */
 export interface OsuStandardPlay {
@@ -138,51 +140,79 @@ export type OsuPractice = OsuPracticeGroup[];
 /** how many library difficulties to put forward as candidates (the backend scores them, cheaply,
  * since they reuse your own skills' cached patterns) */
 const LIB_CANDIDATES = 220;
+/** osu!'s maps have to be read from the mirrors one by one, so fewer of them: some of the ones most
+ * like yours, others each time */
+const WEB_CANDIDATES = 60;
+const WEB_FROM = 360;
 
 /** The library std difficulties most like the ones you play well, as candidates for the backend to
  * score. Metadata only (lib/similar.ts) — the heavy per-chart work stays in the backend. */
 function libraryCandidates(result: ComputedOsuStandard): LibCandidate[] {
   const snap = store.snap;
   if (!snap) return [];
+  return alike(result, snap.maps.filter((m) => !m.hidden), LIB_CANDIDATES).map(({ m, sim }) => {
+    const set = snap.sets[m.set];
+    return { mapId: m.id, beatmapId: m.onlineId!, setId: set.onlineId ?? 0, title: set.title, titleUnicode: set.titleUnicode ?? "", artist: set.artist, artistUnicode: set.artistUnicode ?? "", version: m.version, stars: m.sr, similarity: Math.round(sim * 1000) / 1000 };
+  });
+}
+
+/** The same from everything on osu!, without what was played already. */
+function webCandidates(result: ComputedOsuStandard, rows: readonly WebRow[], played: readonly number[]): LibCandidate[] {
+  const done = new Set(played);
+  const near = alike(result, rows.filter((r) => !done.has(r.web.beatmap)), WEB_FROM, true);
+  for (let i = near.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [near[i], near[j]] = [near[j], near[i]];
+  }
+  return near.slice(0, WEB_CANDIDATES).map(({ m, sim }) => {
+    const w = m.web;
+    const mine = ownedMap(w.beatmap);
+    return { mapId: mine === undefined ? "" : store.snap!.maps[mine].id, beatmapId: w.beatmap, setId: w.set, title: w.title, titleUnicode: "", artist: w.artist, artistUnicode: "", version: w.version, stars: w.sr, similarity: Math.round(sim * 1000) / 1000 };
+  });
+}
+
+/** The difficulties among `maps` most like your best plays, in reach, most alike first. `bare`:
+ * they don't say how many notes they have, so that isn't compared. */
+function alike<M extends MapRow>(result: ComputedOsuStandard, maps: readonly M[], limit: number, bare = false): { m: M; sim: number }[] {
+  const snap = store.snap!;
   // anchors: the maps behind your best plays — what you already play well
   const anchorIds = new Set<string>();
   for (const s of result.skills) for (const b of s.best) if (b.play.map) anchorIds.add(b.play.map);
   const anchors: Print[] = [];
   for (const id of anchorIds) {
     const i = mapIndexOf(id);
-    if (i !== undefined && snap.maps[i].mode === 0) anchors.push(print(snap.maps[i]));
+    if (i !== undefined && snap.maps[i].mode === 0) anchors.push(print(bare ? { ...snap.maps[i], objects: 0, holds: 0 } : snap.maps[i]));
   }
   if (!anchors.length) return [];
   const comfort = result.summary.comfortStars;
   const [lo, hi] = [comfort * 0.45, comfort + 0.5]; // the band discovery uses too
-  const out: { sim: number; c: LibCandidate }[] = [];
-  for (const m of snap.maps) {
-    if (m.mode !== 0 || m.hidden || !m.onlineId) continue;
+  const out: { m: M; sim: number }[] = [];
+  for (const m of maps) {
+    if (m.mode !== 0 || !m.onlineId) continue;
     if (!(m.sr >= lo && m.sr <= hi)) continue;
     const p = print(m);
     let sim = 0;
     for (const a of anchors) sim = Math.max(sim, likeness(a, p).score);
     if (sim < MIN_SCORE) continue;
-    const set = snap.sets[m.set];
-    out.push({
-      sim,
-      c: { mapId: m.id, beatmapId: m.onlineId, setId: set.onlineId ?? 0, title: set.title, titleUnicode: set.titleUnicode ?? "", artist: set.artist, artistUnicode: set.artistUnicode ?? "", version: m.version, stars: m.sr, similarity: Math.round(sim * 1000) / 1000 },
-    });
+    out.push({ m, sim });
   }
-  out.sort((a, b) => b.sim - a.sim);
-  return out.slice(0, LIB_CANDIDATES).map((x) => x.c);
+  return out.sort((a, b) => b.sim - a.sim).slice(0, limit);
 }
 
-/** Charts to practise your weak osu!standard skillsets on (recommend.rs): your library first — the
- * difficulties most like the ones you play — then ranked maps you don't have for discovery. Your
+/** Charts to practise your weak osu!standard skillsets on (recommend.rs), out of the difficulties
+ * most like the ones you play: osu!'s, or only the library's (lib/web-maps). Your
  * skill values (worked out by the backend) and the maps you've played guide it. */
 export async function osuRecommendations(result: ComputedOsuStandard, played: number[]): Promise<OsuPractice> {
+  const { source, rows } = await webMapsReady(0);
+  const web = source === "web" ? webCandidates(result, rows, played) : [];
   return api.osuRecommendations(
     result.skills.map((s) => ({ id: s.id, value: s.confidence > 0 ? s.value : 0 })),
     result.summary.comfortStars,
     result.summary.peakStars,
-    libraryCandidates(result),
+    web.length ? web : libraryCandidates(result),
     played,
+    // without the list, a few are looked for on osu! itself
+    source === "failed",
   );
 }
 

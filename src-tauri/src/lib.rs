@@ -15,6 +15,9 @@ mod downloads;
 mod error;
 mod goals;
 mod hitsounds;
+mod kept;
+mod phone;
+mod webhook;
 mod keys;
 mod lazer;
 mod lazer_import;
@@ -50,6 +53,8 @@ mod media_server;
 mod settings;
 mod skins;
 mod skin_catalog;
+mod skin_preview;
+mod social;
 mod stable;
 mod stable_import;
 mod stars;
@@ -1204,6 +1209,68 @@ async fn get_profile_extras(app: AppHandle, mode: String) -> Result<osu_scores::
     .map_err(|e| Error::known("internal", e.to_string()))?
 }
 
+/// Another player on osu!, with their latest and best plays (social.rs).
+#[tauri::command]
+async fn osu_friend(app: AppHandle, who: String, mode: String) -> Result<social::Friend> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let ep = osu_auth::Endpoints::default();
+        osu_auth::with_token(&state.data_dir, &ep, |token| social::friend(&ep, token, &who, &mode))
+    })
+    .await
+    .map_err(|e| Error::known("internal", e.to_string()))?
+}
+
+/// A mapper's newest sets on osu!.
+#[tauri::command]
+async fn osu_mapper(app: AppHandle, who: String) -> Result<social::Mapper> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let ep = osu_auth::Endpoints::default();
+        osu_auth::with_token(&state.data_dir, &ep, |token| social::mapper(&ep, token, &who))
+    })
+    .await
+    .map_err(|e| Error::known("internal", e.to_string()))?
+}
+
+/// One difficulty by osu!'s id (a song somebody asked for in chat).
+#[tauri::command]
+async fn osu_beatmap(app: AppHandle, id: i64) -> Result<social::MapInfo> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let ep = osu_auth::Endpoints::default();
+        osu_auth::with_token(&state.data_dir, &ep, |token| social::beatmap(&ep, token, id))
+    })
+    .await
+    .map_err(|e| Error::known("internal", e.to_string()))?
+}
+
+/// A player's best on one difficulty; None: they have none.
+#[tauri::command]
+async fn osu_user_score(app: AppHandle, beatmap: i64, user: i64, mode: String) -> Result<Option<social::OtherScore>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let ep = osu_auth::Endpoints::default();
+        osu_auth::with_token(&state.data_dir, &ep, |token| social::user_score(&ep, token, beatmap, user, &mode))
+    })
+    .await
+    .map_err(|e| Error::known("internal", e.to_string()))?
+}
+
+/// Which rank a pp total comes to (or the other way round), from the player's country's ranking.
+#[tauri::command]
+async fn osu_place(app: AppHandle, mode: String, pp: Option<f64>, rank: Option<i64>) -> Result<Option<social::Place>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let account = osu_auth::account(&state.data_dir).ok_or_else(|| Error::known("osu-logged-out", "You're not logged in to osu!."))?;
+        let country = account.country.unwrap_or_default();
+        let ep = osu_auth::Endpoints::default();
+        osu_auth::with_token(&state.data_dir, &ep, |token| social::place(&ep, token, &country, &mode, pp, rank))
+    })
+    .await
+    .map_err(|e| Error::known("internal", e.to_string()))?
+}
+
 #[tauri::command]
 fn get_collections(state: State<AppState>) -> Result<Vec<collections::Collection>> {
     collections::list(&state.db())
@@ -1652,6 +1719,25 @@ async fn save_file(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<O
     .map_err(|e| Error::known("internal", e.to_string()))?
 }
 
+/// A skin put together in osu!mate as an .osk the user picks a place for: files of installed skins
+/// (name in the skin, lazer's file) and its skin.ini. None: cancelled.
+#[tauri::command]
+async fn save_skin(app: AppHandle, title: String, filter: String, name: String, files: Vec<(String, String)>, ini: String) -> Result<Option<String>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+        let state = app.state::<AppState>();
+        let storage = state.storage().ok_or_else(|| Error::known("lazer-not-found", "osu!lazer's data folder wasn't found. Pick it in Settings."))?;
+        let packed = skins::pack(&files, &ini, |hash| std::fs::read(paths::lazer_file(&storage, hash)?).ok())?;
+        let picked = app.dialog().file().set_title(&title).set_file_name(format!("{name}.osk")).add_filter(&filter, &["osk"]).blocking_save_file();
+        let Some(path) = picked.and_then(|p| p.into_path().ok()) else { return Ok(None) };
+        let path = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("osk")) { path } else { path.with_extension("osk") };
+        std::fs::write(&path, packed)?;
+        Ok(path.file_name().map(|n| n.to_string_lossy().into_owned()))
+    })
+    .await
+    .map_err(|e| Error::known("internal", e.to_string()))?
+}
+
 /// A osu!mate copy of one of lazer's collections (osu!mate's can be changed).
 #[tauri::command]
 fn copy_lazer_collection(state: State<AppState>, id: String, name: String) -> Result<String> {
@@ -1676,6 +1762,124 @@ fn add_to_collection(state: State<AppState>, id: String, maps: Vec<String>) -> R
 #[tauri::command]
 fn remove_from_collection(state: State<AppState>, id: String, maps: Vec<String>) -> Result<usize> {
     collections::remove(&mut state.db(), &id, &maps)
+}
+
+#[tauri::command]
+fn get_kept(state: State<AppState>) -> Result<serde_json::Map<String, Value>> {
+    kept::all(&state.db())
+}
+
+#[tauri::command]
+fn set_kept(state: State<AppState>, key: String, value: Value) -> Result<()> {
+    kept::set(&state.db(), &key, &value)
+}
+
+const TRAY: &str = "main";
+
+/// The icon in the tray, with osu!mate kept there when its window is closed. The words come from
+/// the UI, in its language.
+#[tauri::command]
+fn set_tray(app: AppHandle, on: bool, open: String, quit: String) -> Result<()> {
+    use tauri::menu::{Menu, MenuItem};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+    let failed = |e: tauri::Error| Error::known("internal", e.to_string());
+    app.remove_tray_by_id(TRAY);
+    if !on {
+        return Ok(());
+    }
+    let items = [MenuItem::with_id(&app, "open", open, true, None::<&str>).map_err(failed)?, MenuItem::with_id(&app, "quit", quit, true, None::<&str>).map_err(failed)?];
+    let menu = Menu::with_items(&app, &[&items[0], &items[1]]).map_err(failed)?;
+    let mut tray = TrayIconBuilder::with_id(TRAY)
+        .tooltip("osu!mate")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, e| match e.id().as_ref() {
+            "open" => show_main(app.clone()),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, e| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                show_main(tray.app_handle().clone());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(&app).map_err(failed)?;
+    Ok(())
+}
+
+/// A notification of the system's.
+#[tauri::command]
+fn notify(app: AppHandle, title: String, body: String) -> Result<()> {
+    use tauri_plugin_notification::NotificationExt;
+    app.notification().builder().title(title).body(body).show().map_err(|e| Error::known("internal", e.to_string()))
+}
+
+/// The phone page (phone.rs): on, off, or just how it stands.
+#[tauri::command]
+fn phone_page(on: Option<bool>) -> Result<Option<phone::Phone>> {
+    match on {
+        Some(true) => phone::start().map(Some),
+        Some(false) => {
+            phone::stop();
+            Ok(None)
+        }
+        None => phone::status(),
+    }
+}
+
+#[tauri::command]
+fn set_phone(state: serde_json::Value) -> Result<()> {
+    phone::set(&state)
+}
+
+/// A post in the player's own Discord channel (webhook.rs).
+#[tauri::command]
+async fn discord_post(url: String, post: webhook::Post) -> Result<()> {
+    tauri::async_runtime::spawn_blocking(move || webhook::post(&url, &post)).await.map_err(|e| Error::known("internal", e.to_string()))?
+}
+
+/// Everything only osu!mate knows, into a file the user picks. None: cancelled.
+#[tauri::command]
+async fn save_backup(app: AppHandle, title: String, filter: String, name: String) -> Result<Option<String>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+        let picked = app.dialog().file().set_title(&title).set_file_name(&name).add_filter(&filter, &["json"]).blocking_save_file();
+        let Some(path) = picked.and_then(|p| p.into_path().ok()) else { return Ok(None) };
+        let path = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) { path } else { path.with_extension("json") };
+        let state = app.state::<AppState>();
+        let prefs = state.settings().ui.into_iter().collect();
+        let made = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+        let file = kept::backup(&state.db(), &prefs, made)?;
+        std::fs::write(&path, serde_json::to_vec(&file)?)?;
+        Ok(path.file_name().map(|n| n.to_string_lossy().into_owned()))
+    })
+    .await
+    .map_err(|e| Error::known("internal", e.to_string()))?
+}
+
+/// Puts back a backup the user picks. None: cancelled.
+#[tauri::command]
+async fn restore_backup(app: AppHandle, title: String, filter: String) -> Result<Option<kept::Restored>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+        let picked = app.dialog().file().set_title(&title).add_filter(&filter, &["json"]).blocking_pick_file();
+        let Some(path) = picked.and_then(|p| p.into_path().ok()) else { return Ok(None) };
+        if std::fs::metadata(&path)?.len() > kept::MAX_BACKUP {
+            return Err(Error::known("bad-file", "That isn't a backup made by osu!mate."));
+        }
+        let file: Value = serde_json::from_slice(&std::fs::read(&path)?).map_err(|_| Error::known("bad-file", "That isn't a backup made by osu!mate."))?;
+        let state = app.state::<AppState>();
+        let (done, prefs) = kept::restore(&mut state.db(), &file)?;
+        let mut s = state.settings.lock().unwrap_or_else(|e| e.into_inner());
+        s.apply_patch(serde_json::json!({ "ui": prefs }))?;
+        s.save(&state.settings_path)?;
+        Ok(Some(done))
+    })
+    .await
+    .map_err(|e| Error::known("internal", e.to_string()))?
 }
 
 #[tauri::command]
@@ -1959,9 +2163,12 @@ async fn compare_osu_standard(app: AppHandle, name: String) -> Result<tauri::ipc
 /// Charts to practise your weak osu!standard skillsets on, from osu!'s ranked maps (recommend.rs).
 /// Shares the compare lock and cancel, since both fetch from osu!.
 #[tauri::command]
-async fn osu_recommendations(app: AppHandle, skills: Vec<recommend::SkillValue>, comfort_stars: f64, peak_stars: f64, library: Vec<recommend::LibCandidate>, played: Vec<i64>) -> Result<tauri::ipc::Response> {
+async fn osu_recommendations(app: AppHandle, skills: Vec<recommend::SkillValue>, comfort_stars: f64, peak_stars: f64, library: Vec<recommend::LibCandidate>, played: Vec<i64>, discover: bool) -> Result<tauri::ipc::Response> {
     tauri::async_runtime::spawn_blocking(move || {
-        online::ensure()?;
+        // charts from the library alone need no connection
+        if discover || library.iter().any(|c| c.map_id.is_empty()) {
+            online::ensure()?;
+        }
         let state = app.state::<AppState>();
         state.compare_cancel.store(true, Ordering::SeqCst);
         let started = std::time::Instant::now();
@@ -1978,10 +2185,24 @@ async fn osu_recommendations(app: AppHandle, skills: Vec<recommend::SkillValue>,
             let emit = |p: player::Progress| {
                 let _ = app.emit("recommend-progress", p);
             };
-            osu_auth::with_token(&state.data_dir, &ep, |token| recommend::recommend(&state.files(), &state.cache_dir.join("osu-charts"), state.db_mutex(), &ep, token, &skills, comfort_stars, peak_stars, &library, &played, &state.compare_cancel, emit)).map(tauri::ipc::Response::new)
+            let run = |token: Option<&str>| recommend::recommend(&state.files(), &state.cache_dir.join("osu-charts"), state.db_mutex(), &ep, token, &skills, comfort_stars, peak_stars, &library, &played, &state.compare_cancel, emit);
+            // only looking for more on osu! itself needs the login
+            let found = if discover { osu_auth::with_token(&state.data_dir, &ep, |token| run(Some(token)))? } else { run(None)? };
+            Ok(tauri::ipc::Response::new(found))
         })();
         state.comparing.store(false, Ordering::SeqCst);
         result
+    })
+    .await
+    .map_err(|e| Error::known("internal", e.to_string()))?
+}
+
+/// osu!mania charts that aren't in the library, rated for the Skills page (player::rate).
+#[tauri::command]
+async fn rate_charts(app: AppHandle, beatmaps: Vec<i64>) -> Result<tauri::ipc::Response> {
+    tauri::async_runtime::spawn_blocking(move || {
+        online::ensure()?;
+        player::rate(&app.state::<AppState>().cache_dir.join("osu-charts"), &beatmaps).map(tauri::ipc::Response::new)
     })
     .await
     .map_err(|e| Error::known("internal", e.to_string()))?
@@ -2071,10 +2292,19 @@ async fn search_skin_catalog(query: String, mode: Option<String>) -> Result<Vec<
         .map_err(|e| Error::known("internal", e.to_string()))?
 }
 
+/// A community skin's own pieces, for trying it on the playfield (kept in the cache).
+#[tauri::command]
+async fn skin_preview(app: AppHandle, slug: String) -> Result<skin_preview::Preview> {
+    tauri::async_runtime::spawn_blocking(move || skin_preview::get(app.state::<AppState>().cache_dir(), &slug))
+        .await
+        .map_err(|e| Error::known("internal", e.to_string()))?
+}
+
 /// osu-pps allows browser CORS only from its own site, so fetch its public CSV catalog natively.
 #[tauri::command]
-async fn get_pp_map_data(mode: u8) -> Result<pp_catalog::MapData> {
-    tauri::async_runtime::spawn_blocking(move || pp_catalog::fetch(mode))
+async fn get_pp_map_data(app: AppHandle, mode: u8) -> Result<pp_catalog::MapData> {
+    let cache = app.state::<AppState>().cache_dir.join("pp-catalog");
+    tauri::async_runtime::spawn_blocking(move || pp_catalog::read(mode, &cache))
         .await
         .map_err(|e| Error::known("internal", e.to_string()))?
 }
@@ -2504,6 +2734,7 @@ fn own_page(url: &tauri::Url) -> bool {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         // the window only ever shows osu!mate's own page: links out go to the browser (opener), and
@@ -2515,6 +2746,13 @@ pub fn run() {
         })
         // the companion window goes with the main one
         .on_window_event(|window, event| {
+            // with the tray icon on, closing puts osu!mate there
+            if let ("main", tauri::WindowEvent::CloseRequested { api, .. }) = (window.label(), event) {
+                use tauri::Manager;
+                if window.app_handle().tray_by_id(TRAY).is_some() && window.hide().is_ok() {
+                    api.prevent_close();
+                }
+            }
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
                 use tauri::Manager;
                 if let Some(w) = window.app_handle().get_webview_window(COMPANION) {
@@ -2607,12 +2845,14 @@ pub fn run() {
             compare_player,
             compare_osu_standard,
             osu_recommendations,
+            rate_charts,
             cancel_compare,
             import_beatmaps,
             cancel_import,
             find_played_sets,
             search_mirrors,
             search_skin_catalog,
+            skin_preview,
             get_pp_map_data,
             get_collector_collection,
             replays_for_map,
@@ -2686,12 +2926,27 @@ pub fn run() {
             add_to_collection,
             remove_from_collection,
             get_goals,
+            get_kept,
+            set_kept,
+            save_backup,
+            set_tray,
+            notify,
+            phone_page,
+            set_phone,
+            discord_post,
+            restore_backup,
             put_goal,
             delete_goal,
             osu_refresh_account,
             osu_logout,
             get_history,
             get_profile_extras,
+            osu_friend,
+            osu_mapper,
+            osu_place,
+            osu_beatmap,
+            osu_user_score,
+            save_skin,
             sync_osu_scores,
             sync_map_scores,
         ])

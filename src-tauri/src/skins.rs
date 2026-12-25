@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 use serde::Serialize;
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::lazer;
 use crate::paths::LazerInstall;
 
@@ -165,9 +165,63 @@ pub fn files(conn: &Connection, id: &str) -> Result<Option<String>> {
     Ok(conn.query_row("SELECT files FROM skins WHERE id = ?1", [id], |r| r.get(0)).optional()?)
 }
 
+/// the most a skin may weigh unpacked
+const PACK_MAX: usize = 400 * 1024 * 1024;
+
+/// A name that stays inside the skin's folder, as an archive writes it.
+fn inside(name: &str) -> Option<String> {
+    let name = name.replace('\\', "/");
+    let ok = !name.is_empty()
+        && name.len() <= 240
+        && !name.contains(':')
+        && !name.chars().any(char::is_control)
+        && name.split('/').all(|p| !p.is_empty() && p != "." && p != "..");
+    ok.then_some(name)
+}
+
+/// An .osk (a zip) of a skin's files and its skin.ini. Files lazer no longer has are left out.
+pub fn pack(files: &[(String, String)], ini: &str, read: impl Fn(&str) -> Option<Vec<u8>>) -> Result<Vec<u8>> {
+    use std::io::Write;
+    let bad = || Error::known("bad-file", "The skin couldn't be packed.");
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let mut seen = std::collections::HashSet::from(["skin.ini".to_string()]);
+    let mut total = ini.len();
+    zip.start_file("skin.ini", opts).map_err(|_| bad())?;
+    zip.write_all(ini.as_bytes())?;
+    for (name, hash) in files.iter().take(5000) {
+        let Some(name) = inside(name) else { continue };
+        if !seen.insert(name.to_lowercase()) {
+            continue;
+        }
+        let Some(bytes) = read(hash) else { continue };
+        total += bytes.len();
+        if total > PACK_MAX {
+            return Err(bad());
+        }
+        zip.start_file(name, opts).map_err(|_| bad())?;
+        zip.write_all(&bytes)?;
+    }
+    if seen.len() < 2 {
+        return Err(bad());
+    }
+    Ok(zip.finish().map_err(|_| bad())?.into_inner())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packs_a_skin_and_nothing_outside_it() {
+        let files = [("cursor.png", "a"), ("sub\\hit.wav", "b"), ("../evil.exe", "a"), ("C:/x.png", "a"), ("Skin.ini", "a"), ("CURSOR.png", "b"), ("gone.png", "none")]
+            .map(|(n, h)| (n.to_string(), h.to_string()));
+        let zip = pack(&files, "[General]\nName: Mix", |h| (h != "none").then(|| h.as_bytes().to_vec())).unwrap();
+        let mut z = zip::ZipArchive::new(std::io::Cursor::new(zip)).unwrap();
+        let names: Vec<String> = (0..z.len()).map(|i| z.by_index(i).unwrap().name().unwrap().to_string()).collect();
+        assert_eq!(names, ["skin.ini", "cursor.png", "sub/hit.wav"]);
+        assert!(pack(&[], "x", |_| None).is_err());
+    }
 
     #[test]
     fn kinds() {

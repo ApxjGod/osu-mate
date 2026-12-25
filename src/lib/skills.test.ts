@@ -3,7 +3,23 @@ import {
   aggregate, aimFor, bestPerChart, FEW_PLAYS, foundVibro, keyModes, looksOverrated, MORE_SUGGESTIONS, msdAt, OVERRATED, practice, rateFor, skillHistory, skills, SKILLSETS, suggest,
   type MsdRows, type Skill,
 } from "./skills";
+import { easiestAim } from "./skills";
 import type { MapRow, MsdSkill, Play } from "./types";
+
+describe("a skill below every chart", () => {
+  // 14 rates, all about the first skillset
+  const rows = (v: number): MsdRows => Array.from({ length: 14 }, () => [v, v, 0, 0, 0, 0, 0, 0]);
+  const aim = { from: 0.01, base: 0.4, lo: 0.45, ideal: 0.47, hi: 0.49 };
+  it("aims at the easiest ones", () => {
+    const up = easiestAim(0, aim, [rows(6), rows(3), undefined])!;
+    expect([up.lo, up.hi]).toEqual([3, 4.5]);
+    expect(rateFor(rows(3), 0, up)?.rate).toBe(1);
+  });
+  it("stays when one is in reach, or none is about it", () => {
+    expect(easiestAim(0, aim, [rows(0.47), rows(3)])).toBeNull();
+    expect(easiestAim(2, aim, [rows(3)])).toBeNull();
+  });
+});
 
 const map = (id: string, extra: Partial<MapRow> = {}): MapRow => ({
   set: 0, id, version: id, mode: 3, status: 1, sr: 4, bpm: 180, length: 120_000, objects: 1000, holds: 0,

@@ -267,6 +267,9 @@ interface SliderPlay {
   follow: number[];
 }
 
+/** how long the ghost's trail is, song ms */
+const GHOST_TRAIL = 180;
+
 export class OsuPlayfield {
   readonly chart: OsuChart;
   private readonly bodies = new BodyCache();
@@ -276,6 +279,7 @@ export class OsuPlayfield {
   private light: { size: FlashlightSize; sliders: number[] } | null = null;
   /** the replay it shows (null: autoplay) */
   private play: OsuReplay | null = null;
+  private ghost: { frames: ArrayLike<number>; colour: string; at: number } | null = null;
   private sliderPlay = new Map<number, SliderPlay>();
   /** the judgements shown, by time: when, which object, which result */
   private judged: { time: Float64Array; obj: Int32Array; result: Uint8Array } = { time: new Float64Array(0), obj: new Int32Array(0), result: new Uint8Array(0) };
@@ -319,6 +323,54 @@ export class OsuPlayfield {
     const p = this.play;
     if (!p) return [this.chart.time[i], NaN];
     return [p.hitAt[i], p.missAt[i]];
+  }
+
+  /** Another replay's cursor beside this one ([time, x, y, buttons]; null: none). */
+  setGhost(frames: ArrayLike<number> | null, colour = "#ffb454"): void {
+    this.ghost = frames && frames.length >= 8 ? { frames, colour, at: 0 } : null;
+  }
+
+  private drawGhost(f: OsuFrame): void {
+    const g = this.ghost;
+    if (!g) return;
+    const F = g.frames;
+    const n = F.length / 4;
+    // forward from where it was; from the start after a jump back
+    if (F[g.at * 4] > f.t) g.at = 0;
+    while (g.at + 1 < n && F[(g.at + 1) * 4] <= f.t) g.at++;
+    const point = (i: number): [number, number] => [F[i * 4 + 1], F[i * 4 + 2]];
+    let [x, y] = point(g.at);
+    if (g.at + 1 < n) {
+      const span = F[(g.at + 1) * 4] - F[g.at * 4];
+      const w = span > 0 ? Math.max(0, Math.min(1, (f.t - F[g.at * 4]) / span)) : 0;
+      const [nx, ny] = point(g.at + 1);
+      x += (nx - x) * w;
+      y += (ny - y) * w;
+    }
+    const ctx = f.ctx;
+    ctx.save();
+    ctx.strokeStyle = ctx.fillStyle = g.colour;
+    ctx.lineCap = ctx.lineJoin = "round";
+    ctx.lineWidth = 2.5;
+    let px = x;
+    let py = y;
+    for (let i = g.at; i >= 0 && f.t - F[i * 4] < GHOST_TRAIL; i--) {
+      const [qx, qy] = point(i);
+      ctx.globalAlpha = 0.6 * (1 - (f.t - F[i * 4]) / GHOST_TRAIL);
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(qx, qy);
+      ctx.stroke();
+      px = qx;
+      py = qy;
+    }
+    ctx.globalAlpha = 0.95;
+    ctx.beginPath();
+    ctx.arc(x, y, F[g.at * 4 + 3] ? 8 : 10.5, 0, Math.PI * 2);
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    if (F[g.at * 4 + 3]) ctx.fill();
+    ctx.restore();
   }
 
   setRenderer(r: OsuRenderer): void {
@@ -470,6 +522,7 @@ export class OsuPlayfield {
       ctx.restore();
     }
 
+    this.drawGhost(f);
     this.cursor(f);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (this.light) this.flashlight(t, dpr, s, ox, oy, bw, bh);

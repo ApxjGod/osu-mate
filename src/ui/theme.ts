@@ -231,6 +231,8 @@ export function applyAppearance(): void {
   const root = document.documentElement;
   root.dataset.theme = p.theme;
   root.classList.toggle("reduce-motion", p.reduceMotion);
+  root.classList.toggle("compact", p.compact === true);
+  root.classList.toggle("color-blind", p.colorBlind === true);
   refreshAccent();
   document.body.classList.toggle("ambient-off", !p.ambient);
   if (!p.ambient) {

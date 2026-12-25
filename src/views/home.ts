@@ -1,8 +1,9 @@
-/* home.ts — the start page: a greeting over a bento of tiles, each with one job. Where you left
+/* home.ts — the start page: where you left
  * off (the last play from osu!lazer, else the last set played), this session, your goals (or this
- * week), what you played and added lately, quick picks to jump into, your collections, and the
- * sets you play most and haven't played in a while. Everything comes from the local library, the
- * replays lazer saved (live.ts) and the play history.
+ * week), then rows of the library's own cards: what you played and added lately, quick picks to
+ * jump into, your collections, and the sets you play most and haven't played in a while. Quick picks come from all of
+ * osu! unless only the player's own maps are wanted (lib/web-maps); everything else from the local
+ * library, the replays lazer saved (live.ts) and the play history.
  */
 import { api, onLivePlay, thumbUrl } from "../lib/api";
 import type { Attempt } from "../lib/attempts";
@@ -15,16 +16,22 @@ import { collectionMaps, collectionEvents, fumenCollections } from "../lib/colle
 import { currentContext, goalEvents, goalsNow } from "../lib/goals-store";
 import { goalNow, goalTarget, goalTitle, goalValue, progress } from "../lib/goals";
 import { historyEvents, historyNow, loadHistory } from "../lib/history";
-import { go } from "../lib/router";
+import { go, router } from "../lib/router";
 import { player, setRestingArt } from "../player";
-import { type IconName, icon } from "../ui/icons";
+import { cardDiffs, ghostCards, gridOf } from "../ui/cards";
+import { icon } from "../ui/icons";
 import { openSet, setMenu } from "./actions";
-import { t, tn } from "../lib/i18n";
+import { locale, t, tn } from "../lib/i18n";
+import { saveCard } from "../lib/share-card";
+import { editHome, homeLayout } from "./home-layout";
+import { coachMode } from "../lib/coach";
+import { onlyMine, webEvents, webMaps } from "../lib/web-maps";
+import { webRow, type WebMap } from "../lib/web-rows";
+import { suggestCard, syncMapCards, wireMapCards } from "../ui/map-list";
+import { mineChip } from "../ui/mine-chip";
+import { stopPreview } from "../ui/preview";
 
 const SHELF_SIZE = 24;
-const LIST_SIZE = 5;
-const PICK_PAGES = 3;
-const PICKS_PER_PAGE = 9;
 /** the last play stays "where you left off" this long */
 const CONTINUE_FOR = 3 * 86_400_000;
 const WEEK = 7 * 86_400_000;
@@ -37,12 +44,23 @@ interface Shelf {
   meta: (si: number) => string;
 }
 
-function greeting(hour: number): { icon: IconName; before: string; after: string } {
-  if (hour >= 5 && hour < 11) return { icon: "sunrise", before: t("Good morning"), after: "" };
-  if (hour >= 11 && hour < 14) return { icon: "sun", before: t("Hello"), after: "" };
-  if (hour >= 14 && hour < 18) return { icon: "cloud-sun", before: t("Good afternoon"), after: "" };
-  if (hour >= 18 && hour < 23) return { icon: "sunset", before: t("Good evening"), after: "" };
-  return { icon: "moon", before: t("Still up"), after: "?" };
+function greeting(hour: number, name: string): string {
+  const who = name ? `, ${name}` : "";
+  if (hour >= 5 && hour < 11) return t("Good morning") + who;
+  if (hour >= 11 && hour < 14) return t("Hello") + who;
+  if (hour >= 14 && hour < 18) return t("Good afternoon") + who;
+  if (hour >= 18 && hour < 23) return t("Good evening") + who;
+  return `${t("Still up")}${who}?`;
+}
+
+const PICKS_KEY = "osumate-web-picks";
+function savedPicks(): WebMap[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(PICKS_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((w: WebMap) => w?.set && w.beatmap && w.title) : [];
+  } catch {
+    return [];
+  }
 }
 
 export class HomeView {
@@ -50,9 +68,11 @@ export class HomeView {
   private offs: (() => void)[] = [];
   /** quick picks by set id, so they survive a rescan (indices shift) */
   private pickIds: string[] = [];
-  private page = 0;
   private picks: number[] = [];
-  private greetIcon: IconName | null = null;
+  /** the ones from osu!, kept for the next start */
+  private webPicks: WebMap[] = savedPicks();
+  /** the greeting on screen */
+  private greeted = "";
   /** plays from lazer's replays, the last week, newest first */
   private live: LivePlay[] = [];
   /** tries this week (through tosu, lib/attempts), newest first */
@@ -74,9 +94,13 @@ export class HomeView {
     this.bind();
     void this.loadLive();
     this.offs.push(
+      wireMapCards(this.el),
+      router.on("change", (r) => r.name !== "home" && stopPreview()),
+      webEvents.on("rows", () => this.renderPicks()),
       events.on("library", () => this.redraw()),
       events.on("prefs", (p) => {
         if ("unicode" in p || "mode" in p) this.redraw();
+        else if ("onlyMine" in p) this.renderPicks();
         if ("companion" in p) this.renderSession();
       }),
       collectionEvents.on("collections", () => this.renderTile("collections")),
@@ -146,6 +170,12 @@ export class HomeView {
         meta: (si) => relativeTime(lastPlayed(si)),
       },
       {
+        key: "picks",
+        title: t("Quick picks"),
+        sets: this.picks,
+        meta: () => "",
+      },
+      {
         key: "added",
         title: t("Recently added"),
         sets: top((si) => snap.sets[si].added ?? 0),
@@ -171,7 +201,7 @@ export class HomeView {
     const snap = store.snap!;
     const byId = new Map<string, number>();
     pool.forEach((si) => byId.set(snap.sets[si].id, si));
-    const want = PICK_PAGES * PICKS_PER_PAGE;
+    const want = SHELF_SIZE;
     const picked = reroll ? [] : this.pickIds.map((id) => byId.get(id)).filter((si): si is number => si !== undefined);
     const usable = pool.filter((si) => snap.sets[si].bg && (snap.sets[si].audio || snap.sets[si].maps.some((mi) => snap.maps[mi].audio)));
     const taken = new Set(picked);
@@ -197,42 +227,39 @@ export class HomeView {
     if (!snap) return;
     this.stale = false;
     const pool = this.pool();
-    const shelves = this.shelves(pool);
     this.picks = this.pickSets(pool);
-    this.page = Math.min(this.page, Math.max(0, Math.ceil(this.picks.length / PICKS_PER_PAGE) - 1));
+    const shelves = this.shelves(pool);
     this.lists = new Map(shelves.map((s) => [s.key, s.sets]));
-    const g = greeting(new Date().getHours());
-    this.greetIcon = g.icon;
-    const name = snap.user?.name;
+    this.greeted = greeting(new Date().getHours(), snap.user?.name ?? "");
     const total = snap.sets.filter((s) => s.maps.length).length;
-    const shelf = (key: string) => shelves.find((s) => s.key === key)!;
+    const shelf = (key: string) => this.shelfHtml(shelves.find((s) => s.key === key)!);
 
     this.el.innerHTML = `
-      <header class="home-hero">
-        <div class="hero-icon">${icon(g.icon)}</div>
-        <h1 class="hero-title">${esc(g.before)}${name ? `, <span class="hero-name">${esc(name)}</span>` : ""}${esc(g.after)}</h1>
-        <p class="hero-sub num">${tn(total, "{n} beatmap set", "{n} beatmap sets")} · ${tn(snap.maps.length, "{n} difficulty", "{n} difficulties")}${snap.scannedAt ? ` · ${t("updated {when}", { when: relativeTime(snap.scannedAt) })}` : ""}</p>
-      </header>
+      <header class="view-head"><div class="view-head-text">
+        <h1 class="view-title">${esc(this.greeted)}</h1>
+        <div class="view-sub num">${tn(total, "{n} beatmap set", "{n} beatmap sets")} · ${tn(snap.maps.length, "{n} difficulty", "{n} difficulties")}${snap.scannedAt ? ` · ${t("updated {when}", { when: relativeTime(snap.scannedAt) })}` : ""}</div>
+      </div>
+      <button class="icon-btn" type="button" data-edit-home data-tip="${t("Edit Home")}" aria-label="${t("Edit Home")}">${icon("sliders")}</button></header>
       ${
         pool.length
-          ? `<div class="bento">
+          ? homeLayout()
+              .filter((x) => x.on)
+              .map(({ row }) =>
+                row === "tiles"
+                  ? `<div class="bento">
               <article class="bt bt-continue" data-tile="continue"></article>
               <article class="bt bt-session" data-tile="session"></article>
               <article class="bt bt-progress" data-tile="progress"></article>
-              ${this.shelfHtml(shelf("played"), "bt-played")}
-              ${this.picks.length ? this.dialHtml() : ""}
-              ${this.shelfHtml(shelf("added"), "bt-added")}
-              <section class="bt bt-collections" data-tile="collections"></section>
-              ${this.listHtml(shelf("most"), "bt-most")}
-              ${this.listHtml(shelf("again"), "bt-again")}
             </div>`
+                  : row === "collections" ? `<section class="section" data-tile="collections"></section>` : shelf(row),
+              )
+              .join("")
           : `<div class="empty-state">${icon("collection-duo")}<div class="empty-title">${t("Nothing to show yet")}</div><div class="empty-sub">${
               store.prefs.mode >= 0 ? t("No sets for the ruleset picked in your library.") : t("Your library is empty.")
             }</div></div>`
       }`;
     for (const key of ["continue", "session", "progress", "collections"] as const) this.renderTile(key);
     this.el.querySelectorAll<HTMLElement>(".shelf-track").forEach((t) => this.syncFades(t));
-    this.renderDialPage(false);
     this.syncPlaying();
   }
 
@@ -310,6 +337,7 @@ export class HomeView {
     const head = `
       <div class="bt-head">
         <span class="label-caps">${t("This session")}</span>
+        ${plays.length ? `<button class="bt-link" type="button" data-session-card>${t("Save as a picture")}</button>` : ""}
         <button class="bt-link" type="button" data-companion>${companion ? t("Companion window is open") : t("Open the companion window")}</button>
       </div>`;
     if (!plays.length && tries.length) return `${head}<div class="bt-hint bt-tries">${triesLine(tries)}</div>`;
@@ -327,6 +355,31 @@ export class HomeView {
         <div><i>${t("Accuracy")}</i><b class="num">${s.accuracy === null ? "–" : pct(s.accuracy)}</b></div>
         <div><i>${t("New bests")}</i><b class="num${s.bests ? " up" : ""}">${num(s.bests)}</b></div>
       </div>${tries.length ? `<div class="bt-hint bt-tries">${triesLine(tries)}</div>` : ""}`;
+  }
+
+  /** the session as a picture to post (lib/share-card), for the end of a stream */
+  private async sessionCard(): Promise<void> {
+    const start = sessionStart([...this.live.map((p) => p.date), ...this.tries.map((a) => a.started)].sort((a, b) => b - a).map((date) => ({ date })));
+    const plays = this.live.filter((p) => p.date >= start - 1);
+    if (!plays.length) return;
+    const s = summary(plays);
+    const snap = store.snap!;
+    await saveCard({
+      title: t("{name}'s session", { name: historyNow()?.player?.name ?? snap.user?.name ?? "osu!" }),
+      sub: new Intl.DateTimeFormat(locale, { dateStyle: "long" }).format(new Date(start)),
+      stats: [
+        { label: t("Plays"), value: num(s.plays) },
+        { label: t("Played"), value: s.time ? duration(s.time) : "–" },
+        { label: t("Accuracy"), value: s.accuracy === null ? "–" : pct(s.accuracy) },
+        { label: t("New bests"), value: num(s.bests) },
+      ],
+      listTitle: t("Best plays"),
+      rows: [...plays]
+        .sort((a, b) => Number(isBest(b)) - Number(isBest(a)) || (b.stars ?? 0) * b.accuracy - (a.stars ?? 0) * a.accuracy)
+        .slice(0, 5)
+        .map((p) => ({ bg: snap.sets[this.setOf(p)]?.bg, title: p.title ?? "?", sub: [p.artist, p.version, playMods(p)].filter(Boolean).join(" · "), end: pct(p.accuracy) })),
+      file: "osu-session",
+    });
   }
 
   /** your goals, closest first; without any, this week from the play history */
@@ -400,116 +453,89 @@ export class HomeView {
     ]
       .filter((c) => c.count > 0)
       .slice(0, 4);
-    const head = `<div class="bt-head"><span class="label-caps">${t("Collections")}</span></div>`;
+    const head = `<h2 class="section-title">${t("Collections")}</h2>`;
     if (!all.length) return `${head}<div class="bt-hint">${t("Make one with + in the sidebar, or drag sets onto it.")}</div>`;
     return `${head}
-      <div class="bt-cols">${all
+      <div class="map-grid">${all
         .map(
           (c) => `
-        <button class="bt-col" type="button" data-collection="${esc(c.id)}">
-          <span class="bt-mosaic n${c.covers.length}">${c.covers.map((bg) => `<img src="${thumbUrl(bg, 160)}" alt="" loading="lazy" decoding="async" />`).join("") || icon("collection")}</span>
-          <span class="bt-col-name">${esc(c.name)}</span>
-          <span class="bt-col-n num">${tn(c.count, "{n} difficulty", "{n} difficulties")}</span>
-        </button>`,
+        <div class="card" data-collection="${esc(c.id)}" role="button" tabindex="0">
+          <div class="card-art mosaic n${c.covers.length}">${c.covers.map((bg) => `<img src="${thumbUrl(bg, 160)}" alt="" loading="lazy" decoding="async" />`).join("") || icon("collection")}</div>
+          <div class="card-title">${esc(c.name)}</div>
+          <div class="card-sub num">${tn(c.count, "{n} difficulty", "{n} difficulties")}</div>
+        </div>`,
         )
         .join("")}</div>`;
   }
 
-  private shelfHtml(s: Shelf, cls: string): string {
-    if (!s.sets.length) return "";
+  private shelfHtml(s: Shelf): string {
+    const picks = s.key === "picks";
+    if (!s.sets.length && !(picks && !onlyMine())) return "";
     return `
-      <section class="bt ${cls} shelf" data-shelf="${s.key}">
+      <section class="section shelf" data-shelf="${s.key}">
         <div class="shelf-head">
           <h2 class="section-title">${esc(s.title)}</h2>
           <div class="pager">
+            ${picks ? `${mineChip()}<button class="pager-btn picks-reroll" type="button" data-tip="${t("New picks")}" aria-label="${t("New picks")}">${icon("shuffle")}</button>` : ""}
             <button class="pager-btn" type="button" data-dir="-1" aria-label="${t("Scroll left")}">${icon("chevron-left")}</button>
             <button class="pager-btn" type="button" data-dir="1" aria-label="${t("Scroll right")}">${icon("chevron-right")}</button>
           </div>
         </div>
-        <div class="shelf-track">${s.sets.map((si) => this.cardHtml(si, s.meta(si))).join("")}</div>
+        <div class="shelf-track">${picks ? this.picksHtml() : s.sets.map((si) => this.cardHtml(si, s.meta(si))).join("")}</div>
       </section>`;
+  }
+
+  /** Quick picks: osu!'s maps, or the library's. Last time's are shown until osu!'s list is read. */
+  private picksHtml(reroll = false): string {
+    const mode = store.prefs.mode >= 0 ? store.prefs.mode : coachMode();
+    const { source, rows } = webMaps(mode);
+    const mine = () => this.picks.map((si) => this.cardHtml(si, "")).join("");
+    if (source === "web" || source === "loading") {
+      let maps = this.webPicks.filter((w) => w.mode === mode);
+      if (rows.length && (reroll || maps.length < SHELF_SIZE)) {
+        const sets = new Map<number, WebMap>();
+        // the well-known half of the list
+        const least = [...rows].sort((a, b) => b.web.plays - a.web.plays)[Math.floor(rows.length / 2)].web.plays;
+        const from = rows.filter((r) => r.web.plays >= least);
+        for (let n = 0; sets.size < SHELF_SIZE && n < SHELF_SIZE * 20; n++) {
+          const w = from[Math.floor(Math.random() * from.length)].web;
+          sets.set(w.set, w);
+        }
+        maps = this.webPicks = [...sets.values()];
+        try {
+          localStorage.setItem(PICKS_KEY, JSON.stringify(maps));
+        } catch {
+          /* only a convenience */
+        }
+      }
+      return maps.length ? maps.map((w) => suggestCard(webRow(w), { cls: "hcard" })).join("") : ghostCards(6);
+    }
+    return mine();
+  }
+
+  private renderPicks(reroll = false): void {
+    const track = this.el.querySelector<HTMLElement>('[data-shelf="picks"] .shelf-track');
+    if (!track) return;
+    track.innerHTML = this.picksHtml(reroll);
+    if (reroll) track.scrollLeft = 0;
+    this.syncFades(track);
+    this.syncPlaying(track);
+    syncMapCards(track);
   }
 
   private cardHtml(si: number, meta: string): string {
     const set: SetRow = store.snap!.sets[si];
     const unicode = store.prefs.unicode;
     return `
-      <div class="card hcard" data-set="${si}">
+      <div class="card hcard" data-set="${si}" role="button" tabindex="0">
         <div class="card-art${set.bg ? "" : " img-missing"}">
           ${set.bg ? `<img src="${thumbUrl(set.bg, 360)}" alt="" loading="lazy" decoding="async" />` : ""}
           <button class="card-play" type="button" aria-label="${t("Play")}">${icon("play", "ic-play")}${icon("pause", "ic-pause")}</button>
         </div>
         <div class="card-title">${esc(displayTitle(set, unicode))}</div>
         <div class="card-sub">${esc(displayArtist(set, unicode))}</div>
-        ${meta ? `<div class="card-meta">${esc(meta)}</div>` : ""}
+        ${cardDiffs(set.maps.map((mi) => store.snap!.maps[mi].sr).sort((a, b) => a - b), meta ? esc(meta) : undefined)}
       </div>`;
-  }
-
-  /** a short list: cover, title, artist, and the line that says why it's here */
-  private listHtml(s: Shelf, cls: string): string {
-    if (!s.sets.length) return "";
-    const snap = store.snap!;
-    const unicode = store.prefs.unicode;
-    return `
-      <section class="bt bt-list ${cls}" data-shelf="${s.key}">
-        <div class="bt-head"><h2 class="section-title">${esc(s.title)}</h2></div>
-        <div class="bt-rows">${s.sets
-          .slice(0, LIST_SIZE)
-          .map((si) => {
-            const set = snap.sets[si];
-            return `
-          <div class="bt-row card" data-set="${si}">
-            <div class="bt-row-art card-art${set.bg ? "" : " img-missing"}">
-              ${set.bg ? `<img src="${thumbUrl(set.bg, 120)}" alt="" loading="lazy" decoding="async" />` : ""}
-              <button class="card-play" type="button" aria-label="${t("Play")}">${icon("play", "ic-play")}${icon("pause", "ic-pause")}</button>
-            </div>
-            <div class="bt-row-text"><b>${esc(displayTitle(set, unicode))}</b><span>${esc(displayArtist(set, unicode))}</span></div>
-            <span class="bt-row-meta num">${esc(s.meta(si))}</span>
-          </div>`;
-          })
-          .join("")}</div>
-      </section>`;
-  }
-
-  private dialHtml(): string {
-    const pages = Math.ceil(this.picks.length / PICKS_PER_PAGE);
-    return `
-      <aside class="bt bt-picks dial">
-        <div class="dial-head">
-          <span class="label-caps">${t("Quick picks")}</span>
-          <button class="icon-btn sm dial-reroll" type="button" data-tip="${t("New picks")}" aria-label="${t("New picks")}">${icon("shuffle")}</button>
-          <div class="pager">
-            <button class="pager-btn" type="button" data-page="-1" aria-label="${t("Previous page")}">${icon("chevron-left")}</button>
-            <button class="pager-btn" type="button" data-page="1" aria-label="${t("Next page")}">${icon("chevron-right")}</button>
-          </div>
-        </div>
-        <div class="dial-grid"></div>
-        <div class="dial-dots">${Array.from({ length: pages }, (_, i) => `<button type="button" data-dot="${i}" aria-label="${t("Page {n}", { n: i + 1 })}"></button>`).join("")}</div>
-      </aside>`;
-  }
-
-  private renderDialPage(animate = true): void {
-    const grid = this.el.querySelector<HTMLElement>(".dial-grid");
-    if (!grid) return;
-    const snap = store.snap!;
-    const unicode = store.prefs.unicode;
-    const items = this.picks.slice(this.page * PICKS_PER_PAGE, (this.page + 1) * PICKS_PER_PAGE);
-    grid.innerHTML = Array.from({ length: PICKS_PER_PAGE }, (_, i) => {
-      const si = items[i];
-      if (si === undefined) return `<div class="tile tile-empty"></div>`; // keeps the panel's height
-      const set = snap.sets[si];
-      return `
-        <div class="tile" data-set="${si}" style="--k:${i}">
-          <img src="${thumbUrl(set.bg!, 360)}" alt="" decoding="async" />
-          <div class="tile-text"><div class="tile-title">${esc(displayTitle(set, unicode))}</div><div class="tile-sub">${esc(displayArtist(set, unicode))}</div></div>
-          <span class="tile-play">${icon("play", "ic-play")}${icon("pause", "ic-pause")}</span>
-        </div>`;
-    }).join("");
-    grid.classList.toggle("turn", animate);
-    const pages = Math.ceil(this.picks.length / PICKS_PER_PAGE);
-    this.el.querySelectorAll<HTMLElement>("[data-dot]").forEach((d) => d.classList.toggle("on", +d.dataset.dot! === this.page));
-    this.el.querySelectorAll<HTMLButtonElement>("[data-page]").forEach((b) => (b.disabled = pages < 2));
-    this.syncPlaying(grid);
   }
 
   private syncFades(track: HTMLElement): void {
@@ -518,7 +544,7 @@ export class HomeView {
     const right = track.scrollLeft < max - 2;
     track.classList.toggle("more-left", left);
     track.classList.toggle("more-right", right);
-    const btns = track.closest(".shelf")?.querySelectorAll<HTMLButtonElement>(".pager-btn");
+    const btns = track.closest(".shelf")?.querySelectorAll<HTMLButtonElement>("[data-dir]");
     if (btns) {
       btns[0].disabled = !left;
       btns[1].disabled = !right;
@@ -529,7 +555,7 @@ export class HomeView {
     const np = player.now;
     scope.querySelectorAll<HTMLElement>(".playing").forEach((n) => n.classList.remove("playing", "paused"));
     if (!np) return;
-    scope.querySelectorAll<HTMLElement>(`.card[data-set="${np.set}"], .tile[data-set="${np.set}"], .bt-play[data-play="${np.set}"]`).forEach((n) => {
+    scope.querySelectorAll<HTMLElement>(`.card[data-set="${np.set}"]:not([data-web-row]), .bt-play[data-play="${np.set}"]`).forEach((n) => {
       n.classList.add("playing");
       n.classList.toggle("paused", !player.playing);
     });
@@ -541,28 +567,19 @@ export class HomeView {
     const el = this.el;
     el.addEventListener("click", (e) => {
       const t = e.target as Element;
-      const pager = t.closest<HTMLButtonElement>(".shelf .pager-btn");
+      const pager = t.closest<HTMLButtonElement>(".shelf [data-dir]");
       if (pager) {
         const track = pager.closest(".shelf")!.querySelector<HTMLElement>(".shelf-track")!;
         track.scrollBy({ left: +pager.dataset.dir! * track.clientWidth * 0.85, behavior: "smooth" });
         return;
       }
-      const pageBtn = t.closest<HTMLElement>("[data-page], [data-dot]");
-      if (pageBtn) {
-        const pages = Math.ceil(this.picks.length / PICKS_PER_PAGE);
-        const target = pageBtn.dataset.dot !== undefined ? +pageBtn.dataset.dot : (this.page + +pageBtn.dataset.page! + pages) % pages;
-        if (target !== this.page) {
-          this.page = target;
-          this.renderDialPage();
-        }
-        return;
-      }
-      if (t.closest(".dial-reroll")) {
+      if (t.closest(".picks-reroll")) {
         this.picks = this.pickSets(this.pool(), true);
-        this.page = 0;
-        this.renderDialPage();
-        return;
+        this.lists.set("picks", this.picks);
+        return this.renderPicks(true);
       }
+      if (t.closest("[data-edit-home]")) return editHome(() => this.render());
+      if (t.closest("[data-session-card]")) return void this.sessionCard();
       const score = t.closest<HTMLElement>("[data-score]");
       if (score) return go({ name: "score", id: score.dataset.score! });
       const play = t.closest<HTMLElement>("[data-play]");
@@ -584,12 +601,7 @@ export class HomeView {
         void (on ? api.openCompanion() : api.closeCompanion()).catch(() => {});
         return;
       }
-      const tile = t.closest<HTMLElement>(".tile[data-set]");
-      if (tile) {
-        player.playSet(+tile.dataset.set!, undefined, this.picks);
-        return;
-      }
-      const card = t.closest<HTMLElement>(".card[data-set]");
+      const card = t.closest<HTMLElement>(".card[data-set]:not([data-web-row])");
       if (!card) return;
       const si = +card.dataset.set!;
       if (t.closest(".card-play")) {
@@ -601,7 +613,7 @@ export class HomeView {
     });
 
     el.addEventListener("contextmenu", (e) => {
-      const item = (e.target as Element).closest<HTMLElement>(".card[data-set], .tile[data-set], .bt-continue-body[data-set]");
+      const item = (e.target as Element).closest<HTMLElement>(".card[data-set]:not([data-web-row]), .bt-continue-body[data-set]");
       if (!item) return;
       e.preventDefault();
       setMenu({ x: e.clientX, y: e.clientY }, +item.dataset.set!, undefined, { onSearch: (q) => events.emit("search", q) });
@@ -612,7 +624,19 @@ export class HomeView {
       if (t.classList?.contains("shelf-track")) this.syncFades(t);
     }, true);
 
-    new ResizeObserver(() => this.el.querySelectorAll<HTMLElement>(".shelf-track").forEach((t) => this.syncFades(t))).observe(el);
+    el.addEventListener("keydown", (e) => {
+      const card = e.target as HTMLElement;
+      if (!card.matches(".card:not([data-web-row], [data-lib-map])") || (e.key !== "Enter" && e.key !== " ")) return;
+      e.preventDefault();
+      card.click();
+    });
+
+    // a shelf's cards are as wide as the library's
+    new ResizeObserver(() => {
+      const width = el.querySelector(".view-head")?.clientWidth;
+      if (width) el.style.setProperty("--card-w", `${gridOf(width).cardW}px`);
+      el.querySelectorAll<HTMLElement>(".shelf-track").forEach((t) => this.syncFades(t));
+    }).observe(el);
 
     el.addEventListener("load", (e) => (e.target as HTMLElement).classList?.add("loaded"), true);
     el.addEventListener("error", (e) => {
@@ -624,7 +648,7 @@ export class HomeView {
   shown(): void {
     if (this.stale) return this.render();
     // the app may have stayed open since the morning
-    if (this.greetIcon && greeting(new Date().getHours()).icon !== this.greetIcon) return this.render();
+    if (greeting(new Date().getHours(), store.snap?.user?.name ?? "") !== this.greeted) return this.render();
     this.el.querySelectorAll<HTMLElement>(".shelf-track").forEach((t) => this.syncFades(t));
     this.renderTile("continue");
     this.renderSession();

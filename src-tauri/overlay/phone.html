@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="dark" />
+<title>osu!mate</title>
+<style>
+  :root { --accent: #ff66aa; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px 16px 40px; background: #0b0b0d; color: #f4f4f6; font: 15px/1.45 system-ui, sans-serif; }
+  h1 { margin: 0 0 2px; font-size: 24px; letter-spacing: -.02em; }
+  h2 { margin: 26px 0 10px; font-size: 13px; color: #9a9aa3; font-weight: 600; }
+  .sub { color: #9a9aa3; font-size: 13px; }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .stats div, .row { padding: 12px 14px; border-radius: 14px; background: #17171b; }
+  .stats i { display: block; font-style: normal; font-size: 12px; color: #9a9aa3; }
+  .stats b { font-size: 21px; }
+  .row { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 8px; animation: in .35s ease-out; }
+  .row span { min-width: 0; }
+  .row b, .row small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row small { color: #9a9aa3; }
+  .end { flex: none; font-weight: 700; color: var(--accent); }
+  @keyframes in { from { opacity: 0; transform: translateY(8px); } }
+  @media (prefers-reduced-motion: reduce) { .row { animation: none; } }
+</style>
+</head>
+<body>
+<h1 id="title">osu!mate</h1>
+<div class="sub" id="sub"></div>
+<main id="main"></main>
+<script>
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  let shown = "";
+  function draw(s) {
+    const text = JSON.stringify(s);
+    if (text === shown) return;
+    shown = text;
+    if (/^(#[0-9a-f]{6}|rgba?\([\d., ]{5,40}\))$/i.test(s.accent || "")) document.documentElement.style.setProperty("--accent", s.accent);
+    document.getElementById("title").textContent = s.title || "osu!mate";
+    document.getElementById("sub").textContent = s.sub || "";
+    const main = document.getElementById("main");
+    main.replaceChildren();
+    for (const part of s.parts || []) {
+      main.append(el("h2", "", part.title));
+      if (part.stats) {
+        const box = el("div", "stats");
+        for (const [k, v] of part.stats) { const d = el("div"); d.append(el("i", "", k), el("b", "", v)); box.append(d); }
+        main.append(box);
+      }
+      for (const r of part.rows || []) {
+        const row = el("div", "row"), l = el("span");
+        l.append(el("b", "", r.title), el("small", "", r.sub));
+        row.append(l, el("span", "end", r.end));
+        main.append(row);
+      }
+      if (part.hint) main.append(el("div", "sub", part.hint));
+    }
+  }
+  const base = location.pathname.replace(/\/$/, "");
+  async function tick() {
+    try {
+      const r = await fetch(base + "/state", { cache: "no-store" });
+      if (r.ok) draw(await r.json());
+    } catch { document.getElementById("sub").textContent = "osu!mate …"; shown = ""; }
+    setTimeout(tick, 3000);
+  }
+  tick();
+</script>
+</body>
+</html>

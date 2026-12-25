@@ -6,7 +6,8 @@
 //! free. A smaller set of ranked maps you don't have is mixed in for discovery. Each is scored
 //! with the standard model (osu_skills) at a few mod variants, so the heavy computation stays in
 //! the backend. Per weak skillset we rank by how well a chart sits a little above where you are,
-//! weighted by how like your maps it is. Needs the osu! login (like comparing).
+//! weighted by how like your maps it is. The page can also send maps from the public catalog, which
+//! are read from the mirrors; only looking on osu! itself needs the login.
 
 use std::collections::{HashSet, VecDeque};
 use std::path::Path;
@@ -43,11 +44,12 @@ pub struct SkillValue {
     pub value: f64,
 }
 
-/// A library difficulty the frontend chose (most like the ones you play), to score locally.
+/// A difficulty the frontend chose (most like the ones you play): the library's, scored locally, or
+/// one from osu!'s catalog, read from the mirrors.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibCandidate {
-    /// the library difficulty id; the backend resolves its hash to read the `.osu` and reuse the
+    /// the library difficulty id (empty: not in the library); the backend resolves its hash to read the `.osu` and reuse the
     /// pattern your own skills already cached under that hash
     pub map_id: String,
     pub beatmap_id: i64,
@@ -145,7 +147,8 @@ pub fn recommend(
     cache: &Path,
     db: &Mutex<Connection>,
     ep: &Endpoints,
-    token: &str,
+    // with one, ranked maps are looked for on osu! as well
+    token: Option<&str>,
     skills: &[SkillValue],
     comfort_stars: f64,
     peak_stars: f64,
@@ -181,13 +184,15 @@ pub fn recommend(
                 artist_unicode: c.artist_unicode.clone(),
                 version: c.version.clone(),
                 similarity: c.similarity.clamp(0.0, 1.0),
-                hash: Some(lib_hash(db, &c.map_id)?),
+                hash: if c.map_id.is_empty() { None } else { Some(lib_hash(db, &c.map_id)?) },
                 md5: None,
             })
         })
         .collect();
     let mut seen: HashSet<i64> = cands.iter().map(|c| c.beatmap_id).filter(|&id| id != 0).collect();
-    discover(ep, token, target, played, &mut seen, &mut cands, cancel, &mut progress)?;
+    if let Some(token) = token {
+        discover(ep, token, target, played, &mut seen, &mut cands, cancel, &mut progress)?;
+    }
 
     let mut groups: Vec<Group> = weak
         .iter()

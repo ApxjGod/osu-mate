@@ -1,5 +1,6 @@
 //! osu-pps map catalog. Its R2 bucket grants CORS to osu-pps.com only, so the
 //! desktop app retrieves these public CSVs through its native HTTP client.
+use std::path::Path;
 use std::time::Duration;
 
 use serde::Serialize;
@@ -15,7 +16,43 @@ pub struct MapData {
     pub sets: String,
 }
 
-pub fn fetch(mode: u8) -> Result<MapData> {
+/// The catalog changes slowly and is about 10 MB: a day-old copy does.
+const FRESH: Duration = Duration::from_secs(24 * 3600);
+
+/// The catalog from this computer when it's from today, else from osu-pps. A copy of any age beats
+/// none when osu-pps can't be reached.
+pub fn read(mode: u8, cache: &Path) -> Result<MapData> {
+    let name = MODES.get(mode as usize).ok_or_else(|| Error::known("pp-catalog", "Unknown osu! ruleset."))?;
+    let file = |kind: &str| cache.join(format!("{name}-{kind}.csv"));
+    let kept = || -> Option<MapData> { Some(MapData { diffs: std::fs::read_to_string(file("diffs")).ok()?, sets: std::fs::read_to_string(file("mapsets")).ok()? }) };
+    // the sets are written last: when they're there, both are
+    let fresh = std::fs::metadata(file("mapsets")).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|age| age < FRESH));
+    if fresh {
+        if let Some(data) = kept() {
+            return Ok(data);
+        }
+    }
+    match fetch(mode) {
+        Ok(data) => {
+            let write = || -> std::io::Result<()> {
+                std::fs::create_dir_all(cache)?;
+                for (kind, text) in [("diffs", &data.diffs), ("mapsets", &data.sets)] {
+                    let part = cache.join(format!("{name}-{kind}.part"));
+                    std::fs::write(&part, text)?;
+                    std::fs::rename(&part, file(kind))?;
+                }
+                Ok(())
+            };
+            if let Err(e) = write() {
+                eprintln!("[pp-catalog] {e}");
+            }
+            Ok(data)
+        }
+        Err(e) => kept().ok_or(e),
+    }
+}
+
+fn fetch(mode: u8) -> Result<MapData> {
     let mode = MODES
         .get(mode as usize)
         .ok_or_else(|| Error::known("pp-catalog", "Unknown osu! ruleset."))?;
@@ -54,7 +91,19 @@ pub fn fetch(mode: u8) -> Result<MapData> {
 
 #[cfg(test)]
 mod tests {
-    use super::MODES;
+    use super::{read, MODES};
+
+    #[test]
+    fn todays_copy_is_used_without_asking_again() {
+        let dir = std::env::temp_dir().join(format!("osumate-catalog-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("osu-diffs.csv"), "d").unwrap();
+        std::fs::write(dir.join("osu-mapsets.csv"), "s").unwrap();
+        let data = read(0, &dir).unwrap();
+        assert_eq!((data.diffs.as_str(), data.sets.as_str()), ("d", "s"));
+        assert!(read(9, &dir).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn osu_pps_ruleset_paths_match_the_public_catalog() {

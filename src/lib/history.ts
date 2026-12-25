@@ -2,6 +2,7 @@
  * and kept until they change, and the syncs with osu! that feed them. */
 import { api, asApiError, onHistoryChanged, onLivePlay } from "./api";
 import { esc, fixed, num } from "./format";
+import { monthlyOf } from "./monthly";
 import { Emitter, events, reloadLibrary, store } from "./store";
 import type { ApiError, History, MapRow, OnlineMap, Play, Snapshot, SyncSummary } from "./types";
 import { locale, t } from "./i18n";
@@ -98,7 +99,8 @@ export async function syncIfStale(): Promise<void> {
   const account = await api.osuAccount().catch(() => null);
   if (!account) return;
   const h = await loadHistory().catch(() => null);
-  if (h?.syncedAt && Date.now() - h.syncedAt < SYNC_EVERY) return;
+  // a sync from before osu!'s monthly counts were kept doesn't count
+  if (h?.syncedAt && monthlyOf(h) && Date.now() - h.syncedAt < SYNC_EVERY) return;
   const res = await syncHistory();
   if (!res.ok) console.warn("[history] sync:", res.error.message);
 }

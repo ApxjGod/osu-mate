@@ -117,14 +117,22 @@
 }
 
 .card { min-width: 0; }
-/* the covers on screen when the page opens (translate: the art's hover has the transform) */
-.view-enter .card { animation: card-in .5s var(--ease-out) backwards; }
-.view-enter .card:nth-child(2) { animation-delay: 35ms; }
-.view-enter .card:nth-child(3) { animation-delay: 70ms; }
-.view-enter .card:nth-child(4) { animation-delay: 105ms; }
-.view-enter .card:nth-child(5) { animation-delay: 140ms; }
-.view-enter .card:nth-child(n + 6) { animation-delay: 175ms; }
-@keyframes card-in { from { opacity: 0; translate: 0 20px; } }
+/* the same grid where the page scrolls it whole (ui/cards.ts has its numbers) */
+.map-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(212px, 100%), 1fr)); gap: 22px 18px; padding-top: 4px; }
+.map-grid > .card { cursor: pointer; border-radius: var(--r-lg); outline-offset: 4px; }
+.card-ver { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-11); color: var(--t3); }
+/* what can be done with a set that isn't here yet: on its cover, when pointed at */
+.card-act { position: absolute; top: 8px; right: 8px; opacity: 0; transition: opacity .2s var(--ease-std); }
+.card-act :is(.btn, .br-state) { height: 26px; padding: 0 10px; background: rgba(0, 0, 0, .62); color: #fff; font-size: var(--fs-11); }
+.card-act button:hover { background: rgba(0, 0, 0, .82); }
+.card-act .ic { width: 13px; height: 13px; }
+/* in the library already: only its mark */
+.card-act [data-tip][aria-label] { width: 26px; min-width: 0; padding: 0; }
+:is(.card:hover, .card:focus-visible, .card:focus-within) .card-act, .card-act:is(.stays, :has(.br-state, .br-open, .failed)) { opacity: 1; }
+.card:is(:focus-visible, :focus-within) .card-play { opacity: 1; transform: none; }
+.card-ghost { pointer-events: none; }
+.card-ghost-line { position: relative; }
+.card-ghost-line i { position: absolute; left: 0; top: 50%; height: 9px; margin-top: -4px; border-radius: var(--r-full); }
 .card-art {
   position: relative;
   aspect-ratio: 16 / 9;

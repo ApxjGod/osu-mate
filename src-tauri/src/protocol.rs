@@ -7,6 +7,7 @@
 //!   osumate://localhost/sb/<key>/<hex name>     a file in a stable chart's folder by name, for its
 //!                                            storyboard (storyboard.rs)
 //!   osumate://localhost/skin/<skin>/<file>       lazer's built-in skin textures and hit sounds (see skins.rs)
+//!   osumate://localhost/skin-preview/<slug>/<file>  a community skin's preview pieces (skin_preview.rs)
 //!
 //! On Windows the webview sees these as `http://osumate.localhost/...`. A key stands for one content
 //! (lazer's hashes; stable's keys change with the file), so responses are cacheable forever. CORS is open so canvases can sample colours from images.
@@ -17,7 +18,7 @@ use std::path::Path;
 use tauri::http::{header, Request, Response, StatusCode};
 use tauri::{AppHandle, Manager};
 
-use crate::{remux, skins, storyboard, thumbs};
+use crate::{remux, skin_preview, skins, storyboard, thumbs};
 use crate::AppState;
 
 /// Open-ended range requests (`bytes=N-`) are answered in chunks so playback starts fast.
@@ -35,6 +36,10 @@ fn route(app: &AppHandle, req: &Request<Vec<u8>>) -> Result<Response<Vec<u8>>, S
     let parts: Vec<&str> = req.uri().path().trim_matches('/').split('/').collect();
     if let ["skin", skin, name] = parts.as_slice() {
         let path = skins::builtin_file(state.cache_dir(), skin, name).ok_or(StatusCode::BAD_REQUEST)?;
+        return serve_file(&path, req);
+    }
+    if let ["skin-preview", slug, name] = parts.as_slice() {
+        let path = skin_preview::file(state.cache_dir(), slug, name).ok_or(StatusCode::BAD_REQUEST)?;
         return serve_file(&path, req);
     }
     let files = state.files();

@@ -2,19 +2,22 @@
 import { Emitter } from "./store";
 
 /** Settings' categories (views/settings) */
-export type SettingsSection = "osu" | "library" | "collections" | "appearance" | "listening" | "play" | "stream" | "about";
+export type SettingsSection = "osu" | "library" | "collections" | "appearance" | "listening" | "play" | "connect" | "stream" | "about";
 
 export type Route =
   | { name: "home" }
   | { name: "profile" }
   | { name: "library" }
   | { name: "history" }
-  | { name: "skills" }
+  | { name: "skills"; mode?: "mania" | "standard" }
+  | { name: "training"; tab?: "today" | "later" | "courses" | "fun" }
+  | { name: "insights" }
+  | { name: "friends" }
   | { name: "browse" }
   | { name: "pp-farm" }
   | { name: "care" }
   /** id: one pool (else the list), on a tab; match: one of its matches */
-  | { name: "pools"; id?: string; tab?: "slots" | "matches" | "players"; match?: string }
+  | { name: "pools"; id?: string; tab?: "slots" | "matches" | "players" | "scout"; match?: string }
   /** similar: open the difficulty's similar maps */
   | { name: "set"; id: string; map?: string; similar?: boolean }
   /** a beatmap set found online, opened in the Library-style detail view */

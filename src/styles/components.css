@@ -341,8 +341,11 @@ body.has-player .toast-host { bottom: calc(var(--player-h) + 12px); }
   align-items: flex-end;
   justify-content: space-between;
   gap: 16px;
-  padding: 26px 0 20px;
+  padding: 22px 0 14px;
 }
+.view-head-text { min-width: 0; }
+.view-tools { display: flex; align-items: center; gap: 6px; flex: none; }
+.page-credit { margin-top: 26px; font-size: var(--fs-11); line-height: 1.5; color: var(--t4); }
 .view-title {
   font-size: var(--fs-22);
   font-weight: 700;
@@ -441,7 +444,7 @@ body.has-player .toast-host { bottom: calc(var(--player-h) + 12px); }
   color: var(--t3);
   font-size: var(--fs-13);
 }
-.empty-state .ic { width: 34px; height: 34px; margin: 0 auto 12px; color: var(--t4); }
+.empty-state > .ic { width: 34px; height: 34px; margin: 0 auto 12px; color: var(--t4); }
 .skeleton {
   border-radius: var(--r-lg);
   background: linear-gradient(90deg, var(--fill-subtle) 0%, var(--fill-mod) 40%, var(--fill-subtle) 80%);
@@ -522,3 +525,9 @@ body.has-player .toast-host { bottom: calc(var(--player-h) + 12px); }
 .changelog-entry ul { margin: 0; padding-left: 18px; }
 .changelog-entry li { font-size: var(--fs-13); color: var(--t2); line-height: 1.5; }
 .changelog-entry li + li { margin-top: 4px; }
+
+/* "Only my maps" (ui/mine-chip), and the line when osu!'s maps can't be had */
+.mine-chip { flex: none; white-space: nowrap; }
+.pager .mine-chip { margin-right: 6px; }
+.similar-head .mine-chip { margin-left: auto; }
+.source-note { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; color: var(--t3); font-size: var(--fs-12); }

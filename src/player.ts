@@ -39,6 +39,14 @@ export const RATE_MIN = 0.5;
 export const RATE_MAX = 2;
 export const RATE_STEP = 0.05;
 
+export interface PlayerSession {
+  now: NowPlaying;
+  queue: number[];
+  history: number[];
+  at: number;
+  playing: boolean;
+}
+
 class Player {
   readonly bus = new Emitter<{ track: NowPlaying | null; state: boolean; queue: null; rate: number; pitch: boolean; mods: readonly Mod[] }>();
   readonly audio = new Audio();
@@ -415,6 +423,22 @@ class Player {
     this.bus.emit("track", null);
     this.bus.emit("state", false);
     this.bus.emit("queue", null);
+  }
+
+  /** What plays and where, to come back to after something else borrowed the player. */
+  session(): PlayerSession | null {
+    return this.now && { now: this.now, queue: this.queue, history: this.history, at: this.audio.currentTime, playing: this.playing };
+  }
+
+  /** Back to a session (null: nothing played), paused if it was. */
+  resume(s: PlayerSession | null): void {
+    this.audio.pause();
+    if (!s) return this.stop();
+    this.queue = s.queue;
+    this.history = s.history;
+    this.qpos = s.queue.indexOf(s.now.set);
+    if (!this.load(s.now.set, s.now.map, s.at)) return this.stop();
+    this.holdPaused = !s.playing;
   }
 
   seek(fraction: number): void {

@@ -20,6 +20,7 @@ import {
 import { keysOf, SKILL_LABEL, SKILLSETS, skillHistory, type LeftOut, type SkillPoint } from "../lib/skills";
 import { leftOutNow } from "../lib/skills-left-out";
 import { go, goSection } from "../lib/router";
+import { allMonths, lastMonths, modesPlayed, monthlyOf } from "../lib/monthly";
 import { follow } from "../lib/tosu-follow";
 import { events, setPrefs, store } from "../lib/store";
 import type { History, MapRow, OsuAccount, OsuModeStats, Play } from "../lib/types";
@@ -33,6 +34,9 @@ import { locale, t, tn } from "../lib/i18n";
 /** rows per "Show more" */
 const PAGE = 50;
 const MOST_PLAYED = 100;
+const SPANS = ["all", "year", "days"] as const;
+type Span = (typeof SPANS)[number];
+const SPAN_KEY = "osumate-play-history";
 const RULESET_NAMES = ["osu", "taiko", "fruits", "mania"] as const;
 const MODES = [
   { mode: -1, label: t("All") },
@@ -73,6 +77,8 @@ export class HistoryView {
   private failed: string | null = null;
   /** weeks the activity grid has room for */
   private weeks = WEEKS;
+  /** the play history as bars (every month, or the last twelve) or as the grid of days */
+  private span: Span = SPANS.find((s) => s === localStorage.getItem(SPAN_KEY)) ?? "all";
   /** every try with its pulse (null until read) */
   private pulseTries: HeartTry[] | null = null;
   /** a difficulty's library id by its MD5 (null: not in the library) */
@@ -192,8 +198,8 @@ export class HistoryView {
     }
     body.innerHTML = `
       <div class="hist-tiles">${this.tiles(h, plays)}</div>
-      ${lifetime !== null && lifetime > plays.length ? `<p class="hist-note">${t("The play total is from your osu! profile. Activity and play lists use the {n} score records available from osu! and this PC.", { n: num(plays.length) })}</p>` : ""}
-      ${activity(plays, this.weeks)}
+      ${lifetime !== null && lifetime > plays.length ? `<p class="hist-note">${t("Play counts are from your osu! profile. The lists below have the {n} scores osu! and this PC still know.", { n: num(plays.length) })}</p>` : ""}
+      ${this.playHistory(h, plays)}
       <section class="section hist-lists">
         <div class="seg-tabs hist-tabs" role="tablist" aria-label="${t("Plays")}">
           <button type="button" data-tab="recent">${t("Recent")}</button>
@@ -208,6 +214,11 @@ export class HistoryView {
     this.renderList();
   }
 
+  private playHistory(h: History, plays: Play[]): string {
+    if (!monthlyOf(h)) return activity(plays, this.weeks);
+    return this.span === "days" ? activity(plays, this.weeks, spanSwitch("days")) : monthly(h, this.span === "all");
+  }
+
   /** Fewer weeks when the grid's cells would get smaller than 11 px. */
   private fitActivity(): void {
     const body = this.el.querySelector<HTMLElement>(".hist-body");
@@ -217,8 +228,8 @@ export class HistoryView {
     if (weeks === this.weeks) return;
     this.weeks = weeks;
     const h = historyNow();
-    const old = this.el.querySelector(".hist-activity");
-    if (h && old) old.outerHTML = activity(this.plays(h), weeks);
+    const old = this.el.querySelector(".hist-days");
+    if (h && old) old.outerHTML = this.playHistory(h, this.plays(h));
   }
 
   private renderSync(): void {
@@ -710,6 +721,15 @@ export class HistoryView {
         this.shownRows = PAGE;
         return this.renderList();
       }
+      const span = target.closest<HTMLElement>("[data-span]");
+      if (span) {
+        this.span = span.dataset.span as Span;
+        localStorage.setItem(SPAN_KEY, this.span);
+        const h = historyNow();
+        const old = this.el.querySelector(".hist-activity");
+        if (h && old) old.outerHTML = this.playHistory(h, this.plays(h));
+        return this.el.querySelector<HTMLElement>(`[data-span="${span.dataset.span}"]`)?.focus();
+      }
       if (target.closest(".hist-more")) {
         this.shownRows += PAGE;
         return this.renderList();
@@ -955,13 +975,34 @@ function longestStreak(days: number[]): number {
   return best;
 }
 
+const spanSwitch = (now: Span): string =>
+  `<div class="seg-pill" role="group" aria-label="${t("Play history")}">${SPANS.map((s) => `<button type="button" data-span="${s}" class="${s === now ? "active" : ""}" aria-pressed="${s === now}">${{ all: t("All time"), year: t("12 months"), days: t("Grid") }[s]}</button>`).join("")}</div>`;
+
+/** osu!'s own play count for each month, since the first or for the last twelve. */
+function monthly(h: History, allTime: boolean): string {
+  const all = monthlyOf(h);
+  if (!all) return "";
+  const months = allTime ? allMonths(all, new Date()) : lastMonths(all, new Date());
+  const top = Math.max(1, ...months.map((m) => m.n));
+  const total = months.reduce((a, m) => a + m.n, 0);
+  const name = (m: { year: number; month: number }) => monthFmt.format(Date.UTC(m.year, m.month, 1));
+  return `
+    <section class="panel hist-activity hist-months">
+      <div class="panel-head"><div class="label-caps">${t("Play history")}</div><div class="meta-line num"><span>${tn(total, "{n} play", "{n} plays")}</span>${modesPlayed(h) > 1 ? `<span>${t("all game modes")}</span>` : ""}</div>
+        ${spanSwitch(allTime ? "all" : "year")}</div>
+      <div class="in-months tall${allTime ? " many" : ""}">${months.map((m) => `<div data-tip="${esc(`${name(m)} ${m.year}: ${tn(m.n, "{n} play", "{n} plays")}`)}">${allTime ? "" : `<b class="num">${num(m.n)}</b>`}<i style="--h:${m.n / top}"></i><small>${allTime ? (m.month === 0 || m === months[0] ? m.year : "") : esc(name(m))}</small></div>`).join("")}</div>
+    </section>`;
+}
+
 const WEEKS = 53;
 // day numbers are UTC midnights of local dates
 const monthFmt = new Intl.DateTimeFormat(locale, { month: "short", timeZone: "UTC" });
 const cellFmt = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
-/** The last `weeks` weeks (from Monday), a cell per day, shaded by plays. */
-function activity(plays: Play[], weeks: number): string {
+/** The last `weeks` weeks (from Monday), a cell per day, shaded by plays. osu! has
+ * no count per day: with its monthly counts beside (`spans`, the switch), it says these are only
+ * the saved scores. */
+function activity(plays: Play[], weeks: number, spans = ""): string {
   const counts = new Map<number, number>();
   for (const p of plays) counts.set(dayNumber(p.date), (counts.get(dayNumber(p.date)) ?? 0) + 1);
   const now = new Date();
@@ -1003,13 +1044,13 @@ function activity(plays: Play[], weeks: number): string {
   }
   const streak = longestStreak(playDays(plays));
   const sum = [
-    `${tn(total, "{n} play", "{n} plays")} ${weeks === WEEKS ? t("in the last year") : t("in {n} weeks", { n: weeks })}`,
+    `${spans ? tn(total, "{n} saved score", "{n} saved scores") : tn(total, "{n} play", "{n} plays")} ${weeks === WEEKS ? t("in the last year") : t("in {n} weeks", { n: weeks })}`,
     tn(days, "{n} day", "{n} days"),
     streak > 1 ? tn(streak, "longest streak {n} day", "longest streak {n} days") : "",
   ].filter(Boolean);
   return `
-    <section class="panel hist-activity">
-      <div class="panel-head"><div class="label-caps">${t("Activity")}</div><div class="meta-line num">${sum.map((s) => `<span>${s}</span>`).join("")}</div></div>
+    <section class="panel hist-activity hist-days">
+      <div class="panel-head"><div class="label-caps">${spans ? t("Play history") : t("Activity")}</div><div class="meta-line num">${sum.map((s) => `<span>${s}</span>`).join("")}</div>${spans}</div>
       <div class="heat" style="--weeks:${weeks}">
         <div class="heat-months">${months.join("")}</div>
         <div class="heat-days"><span>${t("Mon")}</span><span></span><span>${t("Wed")}</span><span></span><span>${t("Fri")}</span><span></span><span></span></div>

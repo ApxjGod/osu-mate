@@ -11,7 +11,7 @@ import { addGoal, currentContext, goalEvents, goalsNow, loadGoals, removeGoal } 
 import { displayTitle, esc, fixed, num, pct, relativeTime } from "../lib/format";
 import { historyEvents, historyNow, loadHistory, mapIndexOf, modsText, playWhen } from "../lib/history";
 import {
-  bestByChart, bestPerChart, chartKey, FEW_PLAYS, foundVibro, type FoundVibro, keyModes, looksOverrated, MORE_SUGGESTIONS, practice, rateOf, SKILL_LABEL, skillHistory, SKILLSETS, skills, suggest, SUGGESTIONS, TOP,
+  easiestAim, bestByChart, bestPerChart, chartKey, FEW_PLAYS, foundVibro, type FoundVibro, keyModes, looksOverrated, MORE_SUGGESTIONS, practice, rateOf, SKILL_LABEL, skillHistory, SKILLSETS, skills, suggest, SUGGESTIONS, TOP,
   type Aim, type Counted, type LeftOut, type MsdRows, type Practice, type SkillPoint, type SkillSheet, type Suggestion,
 } from "../lib/skills";
 import { countAgain, leaveOut, leftOutList, leftOutNow } from "../lib/skills-left-out";
@@ -39,11 +39,16 @@ import { icon } from "../ui/icons";
 import { openSet, setMenu } from "./actions";
 import { openGoalDialog } from "./goal-dialog";
 import { openSkillsHelp } from "./skills-help";
+import { asMaps } from "../lib/compare";
+import { onlyMine, ownedMap, webEvents, webMaps, webMapsReady } from "../lib/web-maps";
+import { mineChip, sourceNote } from "../ui/mine-chip";
 import { openImport } from "./import";
 import { t, tn } from "../lib/i18n";
 
 /** the comparison polygon: skills as they were this long ago */
 const THEN_MS = 90 * 86_400_000;
+/** osu!mania charts from osu! read and rated for one round of practice suggestions */
+const WEB_CHARTS = 60;
 /** skillsets with practice suggestions before "All skillsets" */
 const PRACTICE_GROUPS = 3;
 /** their charts per practice group, comparing */
@@ -112,8 +117,8 @@ export class SkillsView {
   /** lines whose graph is open */
   private graphs = new Set<string>();
   private trendMemo: { plays: Play[]; maps: MapRow[]; keys: number; leftOut: LeftOut; points: SkillPoint[] } | null = null;
-  /** the game shown: osu!mania (the Etterna skills above) or osu!standard (lib/osu-standard) */
-  private mode: "mania" | "standard" = "mania";
+  /** the game shown: osu!standard (lib/osu-standard) first, or osu!mania (the Etterna skills above) */
+  private mode: "mania" | "standard" = "standard";
   /** the osu!standard skills, worked out in the webview (once, until the plays change) */
   private std: { state: "idle" | "loading" | "error" | "done"; result?: ComputedOsuStandard; error?: string; token?: object } = { state: "idle" };
   /** comparing osu!standard with another player */
@@ -122,7 +127,8 @@ export class SkillsView {
   private rec: { state: "idle" | "loading" | "error" | "done"; result?: OsuPractice; error?: string; token?: object } = { state: "idle" };
   /** practice: all skillsets, not just the weakest shown */
   private recAll = false;
-  private recSource: "all" | "library" | "new" = "all";
+  /** osu!mania practice on osu!'s maps: some near your level, rated here (api.rateCharts) */
+  private web: { state: "idle" | "loading" | "error" | "done"; keys?: number; charts?: ComparedChart[]; maps?: MapRow[]; error?: string; token?: object } = { state: "idle" };
   private recMods = "all";
 
   constructor() {
@@ -136,10 +142,11 @@ export class SkillsView {
         </div>
         <div class="skills-tools">
           <div class="seg-pill skills-mode" role="tablist" aria-label="${t("Game")}">
-            <button type="button" data-mode="mania" class="active">osu!mania</button>
-            <button type="button" data-mode="standard">osu!standard <span class="skills-beta">Beta</span></button>
+            <button type="button" data-mode="standard" class="active">osu!standard <span class="skills-beta">Beta</span></button>
+            <button type="button" data-mode="mania">osu!mania</button>
           </div>
           <div class="seg-pill skills-keys" role="tablist" aria-label="${t("Keys")}"></div>
+          ${mineChip()}
           <button class="btn btn-sm skills-compare" type="button">${icon("user")}<span>${t("Compare")}</span></button>
           <button class="icon-btn skills-help-btn" type="button" data-tip="${t("How Skills work")}" aria-label="${t("How Skills work")}">${icon("info")}</button>
         </div>
@@ -164,8 +171,15 @@ export class SkillsView {
         this.render();
       }),
       events.on("prefs", (p) => {
-        if ("unicode" in p || "skillsLeftOut" in p) this.render();
+        if ("onlyMine" in p) {
+          // the suggestions on screen came from the other place
+          const again = this.rec.state === "done" || this.rec.state === "loading";
+          this.rec = { state: "idle" };
+          if (again && this.std.state === "done") this.startStdPractice();
+          else this.render();
+        } else if ("unicode" in p || "skillsLeftOut" in p) this.render();
       }),
+      webEvents.on("rows", () => this.render()),
     );
     this.render();
     loadGoals().catch(() => {});
@@ -174,6 +188,15 @@ export class SkillsView {
       () => this.render(),
     );
     if (import.meta.env.DEV) (window as unknown as { __fumenSkills?: SkillsView }).__fumenSkills = this;
+  }
+
+  /** Shows one game's skills. */
+  showMode(mode: "mania" | "standard"): void {
+    if (mode === this.mode) return;
+    this.mode = mode;
+    this.open.clear();
+    this.graphs.clear();
+    this.render();
   }
 
   /** Dev only (lib/dev-skills): show the osu!standard tab with fake own + compared skills. */
@@ -314,7 +337,7 @@ export class SkillsView {
       </div>
       ${missingHtml(h)}
       ${this.goalsHtml(ctx)}
-      ${this.practiceHtml(plan, rows, played, passed, theirPractice)}
+      ${this.practiceHtml(plan, rows, played, passed, theirPractice, plan && this.webPractice(plan, charts, keys, played))}
       ${leftOutHtml(foundVibro(h.plays, mapIndexOf, snap.maps, keys))}`;
     // the graphs that are open, worked out only then
     const graphs = body.querySelectorAll<HTMLElement>(".skill-graph[data-line]");
@@ -538,9 +561,9 @@ export class SkillsView {
           <div class="practice-sub">${t("A little above your best, in your weakest skillsets.")}</div>
         </div>
         ${extra}
-      </div>`;
+      </div>${sourceNote(webMaps(0).source)}`;
     if (this.rec.state === "loading") {
-      return `<section class="practice">${head()}<div class="practice-none">${t("Reading osu!'s ranked maps…")}</div></section>`;
+      return `<section class="practice">${head()}<div class="practice-none">${onlyMine() ? t("Reading your maps…") : t("Reading maps from osu!. The first time takes a minute.")}</div></section>`;
     }
     if (this.rec.state === "error") {
       return `<section class="practice">${head(`<button class="btn btn-sm rec-load" type="button">${t("Try again")}</button>`)}<div class="practice-none">${esc(this.rec.error ?? "")}</div></section>`;
@@ -548,24 +571,25 @@ export class SkillsView {
     if (this.rec.state !== "done") {
       return `<section class="practice">${head(`<button class="btn btn-sm rec-load" type="button">${icon("compass")}<span>${t("Find practice maps")}</span></button>`)}</section>`;
     }
-    const groups = (this.rec.result ?? []).map((g) => ({ ...g, picks: g.picks.filter((r) => (this.recSource === "all" || (this.recSource === "library") === !!r.inLibrary) && (this.recMods === "all" || r.mods.join("") === this.recMods)) })).filter((g) => g.picks.length);
-    const filters = `<div class="rec-filters"><label>${t("Maps")} <select class="rec-source"><option value="all" ${this.recSource === "all" ? "selected" : ""}>${t("All maps")}</option><option value="library" ${this.recSource === "library" ? "selected" : ""}>${t("In your library")}</option><option value="new" ${this.recSource === "new" ? "selected" : ""}>${t("New maps")}</option></select></label><label>${t("Mods")} <select class="rec-mods">${["all", "", "DT", "HR", "HD", "HDDT", "HRDT", "HDHR"].map((m) => `<option value="${m}" ${this.recMods === m ? "selected" : ""}>${m === "all" ? t("Any mods") : m || t("No mod")}</option>`).join("")}</select></label></div>`;
+    const groups = (this.rec.result ?? []).map((g) => ({ ...g, picks: g.picks.filter((r) => this.recMods === "all" || r.mods.join("") === this.recMods) })).filter((g) => g.picks.length);
+    const filters = `<div class="rec-filters"><label>${t("Mods")} <select class="rec-mods">${["all", "", "DT", "HR", "HD", "HDDT", "HRDT", "HDHR"].map((m) => `<option value="${m}" ${this.recMods === m ? "selected" : ""}>${m === "all" ? t("Any mods") : m || t("No mod")}</option>`).join("")}</select></label></div>`;
+    const others = `<button class="btn btn-sm rec-load" type="button">${icon("refresh")}<span>${t("Other maps")}</span></button>`;
     const share = `<button class="btn btn-ghost btn-sm rec-share" type="button">${t("Share practice list")}</button>`;
     if (!groups.length) {
-      return `<section class="practice">${head(`<button class="btn btn-sm rec-load" type="button">${t("Refresh")}</button>${share}`)}${filters}<div class="practice-none">${t("No practice maps found for these filters. Try another source or mod.")}</div></section>`;
+      return `<section class="practice">${head(`<button class="btn btn-sm rec-load" type="button">${t("Refresh")}</button>${share}`)}${filters}<div class="practice-none">${t("No practice maps found for this. Try another mod, or look again.")}</div></section>`;
     }
     const shown = this.recAll ? groups : groups.slice(0, PRACTICE_GROUPS);
     const toggle = groups.length > PRACTICE_GROUPS ? `<button class="btn btn-ghost btn-sm rec-all" type="button">${this.recAll ? t("Weakest only") : t("All {n} skillsets", { n: num(groups.length) })}</button>` : "";
     return `
       <section class="practice">
-        ${head(`${toggle}${share}`)}
+        ${head(`<div class="practice-tools">${toggle}${share}${others}</div>`)}
         ${filters}
         <div class="practice-groups">${shown.map((g) => stdPracticeGroup(g)).join("")}</div>
       </section>`;
   }
 
   private sharePractice(): void {
-    const rows = (this.rec.result ?? []).flatMap((g) => g.picks.filter((r) => (this.recSource === "all" || (this.recSource === "library") === !!r.inLibrary) && (this.recMods === "all" || r.mods.join("") === this.recMods))).slice(0, 40);
+    const rows = (this.rec.result ?? []).flatMap((g) => g.picks.filter((r) => this.recMods === "all" || r.mods.join("") === this.recMods)).slice(0, 40);
     if (!rows.length) return void toast(t("No practice maps match those filters."));
     const text = rows.map((r) => `- [${r.artist} — ${r.title} [${r.version}]](https://osu.ppy.sh/beatmapsets/${r.setId})`).join("\n");
     void navigator.clipboard.writeText(`${t("osu! practice list")}\n${text}`).then(() => toast(t("Practice links copied"), { kind: "success" }), () => toast(t("Couldn't access the clipboard"), { kind: "danger" }));
@@ -923,6 +947,7 @@ export class SkillsView {
     them: { data: { player: { name: string }; charts: ComparedChart[] }; maps: MapRow[] },
     keys: number,
     played: Set<number>,
+    limit = THEIR_PICKS,
   ): TheirPractice {
     // their charts as your library's difficulties, where you have them
     const lib = them.data.charts.map((c) => (c.library !== undefined ? mapIndexOf(c.library) : undefined));
@@ -942,15 +967,64 @@ export class SkillsView {
       const k = SKILLSETS.indexOf(g.skill.skillset);
       const mine = bestByChart(charts, k);
       const bestOf = (j: number) => (lib[j] !== undefined ? mine.get(chartKey(snapMaps[lib[j]!])) : undefined);
-      const list = suggest(k, g.aim, charts, them.maps, keys, msdOf, { played: playedThem, exclude, limit: THEIR_PICKS, bestOf });
+      const list = suggest(k, g.aim, charts, them.maps, keys, msdOf, { played: playedThem, exclude, limit, bestOf });
       list.forEach((s) => exclude.add(s.mapIdx));
       picks.set(g.skill.skillset, list);
     }
     return { name: them.data.player.name, charts: them.data.charts, maps: them.maps, picks };
   }
 
+  /** What of osu!'s maps would practise your skillsets, once some were rated; null for the library's. */
+  private webPractice(plan: Practice[], charts: Counted[], keys: number, played: Set<number>): TheirPractice | "ask" | null {
+    const { source } = webMaps(3);
+    if (source !== "web" && source !== "loading") return null;
+    if (this.web.state !== "done" || this.web.keys !== keys) return "ask";
+    const them = { data: { player: { name: "osu!" }, charts: this.web.charts! }, maps: this.web.maps! };
+    const rated = this.web.charts!.map((c) => c.msdRates);
+    const groups = plan.map((g) => ({ ...g, picks: [] }));
+    const found = this.theirPractice(groups, charts, them, keys, played, SUGGESTIONS);
+    // a beginner is below every chart there is: the easiest ones then
+    const above = groups.flatMap((g) => {
+      const aim = found.picks.get(g.skill.skillset)?.length ? null : easiestAim(SKILLSETS.indexOf(g.skill.skillset), g.aim, rated);
+      return aim ? [{ ...g, aim }] : [];
+    });
+    if (above.length) for (const [skill, picks] of this.theirPractice(above, charts, them, keys, played, SUGGESTIONS).picks) found.picks.set(skill, picks);
+    return found;
+  }
+
+  /** Reads and rates some of osu!'s charts around the level of your best passes in a key mode. */
+  private async loadWebPractice(keys: number): Promise<void> {
+    const token = {};
+    this.web = { state: "loading", keys, token };
+    this.render();
+    try {
+      const { rows } = await webMapsReady(3);
+      const h = historyNow();
+      const snap = store.snap;
+      if (!h || !snap || this.web.token !== token) return;
+      const srs = bestPerChart(h.plays, mapIndexOf, snap.maps, keys, { leftOut: leftOutNow() }).map((c) => c.map.sr).sort((a, b) => b - a);
+      const level = srs[Math.floor(Math.min(srs.length, 40) / 2)] ?? 3;
+      const done = new Set(h.plays.flatMap((p) => p.beatmapId ?? []));
+      const near = rows.filter((r) => Math.round(r.cs) === keys && r.sr <= level + 0.7 && (level < 2.5 || r.sr >= level - 0.7) && !done.has(r.web.beatmap));
+      const ids = near.map((r) => ({ id: r.web.beatmap, at: Math.random() })).sort((a, b) => a.at - b.at).slice(0, WEB_CHARTS).map((x) => x.id);
+      const charts = ids.length ? await api.rateCharts(ids) : [];
+      if (this.web.token !== token) return;
+      const catalog = new Map(near.map((r) => [r.web.beatmap, r.web.set]));
+      for (const c of charts) {
+        c.setId ??= catalog.get(c.beatmapId);
+        const mine = ownedMap(c.beatmapId);
+        if (mine !== undefined) c.library = store.snap!.maps[mine].id;
+      }
+      this.web = { state: "done", keys, charts, maps: asMaps(charts), token };
+    } catch (e) {
+      if (this.web.token !== token) return;
+      this.web = { state: "error", keys, error: asApiError(e).message, token };
+    }
+    if (this.mode === "mania") this.render();
+  }
+
   /** Practice next: the weakest skillsets (or all), each with charts a little above it. */
-  private practiceHtml(plan: Practice[] | null, rows: Map<number, MsdRows> | undefined, played: Set<number>, passed: Set<number>, theirs: TheirPractice | null): string {
+  private practiceHtml(plan: Practice[] | null, rows: Map<number, MsdRows> | undefined, played: Set<number>, passed: Set<number>, theirs: TheirPractice | null, web: TheirPractice | "ask" | null): string {
     const head = (extra = "") => `
         <div class="practice-head">
           <div>
@@ -958,17 +1032,24 @@ export class SkillsView {
             <div class="practice-sub">${t("A little above your best, in your weakest skillsets.")}</div>
           </div>
           ${extra}
-        </div>`;
+        </div>${sourceNote(webMaps(3).source)}`;
     if (plan === null) return `<section class="practice">${head()}<div class="skeleton practice-loading" style="height:160px"></div></section>`;
     if (!plan.length) return "";
-    if (!rows?.size)
+    if (web === "ask") {
+      const busy = this.web.state === "loading";
+      return `<section class="practice">${head(busy ? "" : `<button class="btn btn-sm web-load" type="button">${icon("compass")}<span>${this.web.state === "error" ? t("Try again") : t("Find practice maps")}</span></button>`)}${busy || this.web.error ? `<div class="practice-none">${busy ? t("Reading maps from osu!. The first time takes a minute.") : esc(this.web.error ?? "")}</div>` : ""}</section>`;
+    }
+    if (!web && !rows?.size)
       return `<section class="practice">${head()}<div class="panel practice-none">${t("osu!mate is still working out the MSD of your charts. Suggestions show up here once that's done.")}</div></section>`;
-    const groups = this.allSkills ? plan : plan.slice(0, PRACTICE_GROUPS);
+    // few ranked charts are about some skillsets, least of all easy ones: those with maps first
+    const has = (g: Practice) => !web || !!web.picks.get(g.skill.skillset)?.length;
+    const order = [...plan.filter(has), ...plan.filter((g) => !has(g))];
+    const groups = this.allSkills ? order : order.slice(0, PRACTICE_GROUPS);
     const toggle = plan.length > PRACTICE_GROUPS ? `<button class="btn btn-ghost btn-sm practice-all" type="button">${this.allSkills ? t("Weakest only") : t("All {n} skillsets", { n: plan.length })}</button>` : "";
     return `
       <section class="practice">
-        ${head(toggle)}
-        <div class="practice-groups">${groups.map((g) => this.practiceGroup(g, played, passed, theirs)).join("")}</div>
+        ${head(web ? `<div class="practice-tools">${toggle}<button class="btn btn-sm web-load" type="button">${icon("refresh")}<span>${t("Other maps")}</span></button></div>` : toggle)}
+        <div class="practice-groups">${groups.map((g) => this.practiceGroup(g, played, passed, theirs, web)).join("")}</div>
       </section>`;
   }
 
@@ -977,7 +1058,8 @@ export class SkillsView {
     return +(this.el.querySelector<HTMLElement>(".skills-keys .active")?.dataset.keys ?? this.keys ?? 4) || 4;
   }
 
-  private practiceGroup({ skill, aim, picks }: Practice, played: Set<number>, passed: Set<number>, theirs: TheirPractice | null): string {
+  private practiceGroup({ skill, aim, picks }: Practice, played: Set<number>, passed: Set<number>, theirs: TheirPractice | null, web: TheirPractice | null): string {
+    const found = web?.picks.get(skill.skillset) ?? [];
     const name = SKILL_LABEL[skill.skillset];
     const more = this.more.has(skill.skillset);
     const shown = picks.slice(0, more ? MORE_SUGGESTIONS : SUGGESTIONS);
@@ -997,11 +1079,15 @@ export class SkillsView {
           <span class="practice-aim num">${from} · ${t("aiming at {band}", { band })}</span>
         </div>
         ${
-          shown.length
+          web
+            ? found.length
+              ? `${found[0].msd > aim.hi ? `<div class="practice-none">${t("All above your level so far. These are the easiest ones found.")}</div>` : ""}<div class="practice-list">${found.map((s) => theirSuggestionRow(s, web.charts[s.mapIdx], skill.skillset, aim, true)).join("")}</div>`
+              : `<div class="practice-none">${t("Nothing found for this skillset right now.")}</div>`
+            : shown.length
             ? `<div class="practice-list">${shown.map((s) => suggestionRow(s, skill.skillset, aim, state(s))).join("")}</div>`
             : `<div class="practice-none">${t("Nothing in your library that's mostly {skill} reaches {band}, not even at 0.75× to 1.5×.", { skill: name, band })}</div>`
         }
-        ${picks.length > SUGGESTIONS ? `<button class="btn btn-ghost btn-sm practice-more" type="button">${more ? t("Show fewer") : t("Show more")}</button>` : ""}
+        ${!web && picks.length > SUGGESTIONS ? `<button class="btn btn-ghost btn-sm practice-more" type="button">${more ? t("Show fewer") : t("Show more")}</button>` : ""}
         ${this.theirGroup(skill.skillset, aim, theirs)}
       </section>`;
   }
@@ -1062,8 +1148,7 @@ export class SkillsView {
   private bind(): void {
     this.el.addEventListener("change", (e) => {
       const target = e.target as HTMLSelectElement;
-      if (target.matches(".rec-source")) { this.recSource = target.value as typeof this.recSource; this.render(); }
-      else if (target.matches(".rec-mods")) { this.recMods = target.value; this.render(); }
+      if (target.matches(".rec-mods")) { this.recMods = target.value; this.render(); }
     });
     this.el.addEventListener("keydown", (e) => {
       if (this.mode === "standard" && e.key === "Enter" && (e.target as Element).closest(".cmp-field")) {
@@ -1136,12 +1221,7 @@ export class SkillsView {
       if (add) return openImport(`https://osu.ppy.sh/beatmapsets/${add.dataset.add}`);
       const modeBtn = target.closest<HTMLElement>(".skills-mode [data-mode]");
       if (modeBtn) {
-        const mode = modeBtn.dataset.mode as "mania" | "standard";
-        if (mode === this.mode) return;
-        this.mode = mode;
-        this.open.clear();
-        this.graphs.clear();
-        return this.render();
+        return this.showMode(modeBtn.dataset.mode as "mania" | "standard");
       }
       const k = target.closest<HTMLElement>(".skills-keys [data-keys]");
       if (k) {
@@ -1177,6 +1257,7 @@ export class SkillsView {
       if (skillGoal) return openGoalDialog({ kind: "skill", ruleset: "mania", keys: this.keysShown(), skillset: skillGoal.closest<HTMLElement>(".skill")!.dataset.skill as GoalSkill });
       const goalCard = target.closest<HTMLElement>(".goal[data-map]");
       if (goalCard) return openSet(store.snap!.maps[+goalCard.dataset.map!].set, +goalCard.dataset.map!);
+      if (target.closest(".web-load")) return void this.loadWebPractice(this.keysShown());
       if (target.closest(".practice-all")) {
         this.allSkills = !this.allSkills;
         return this.rerender(".practice-all");
@@ -1381,7 +1462,7 @@ function stdPracticeRow(r: OsuRecommendation, from: number | null): string {
   const mods = r.mods.join("") + (r.rate !== 1 ? ` ${fixed(r.rate, 2)}×` : "");
   const gain = Math.max(0, (from !== null ? r.after - from : r.after));
   // a library pick opens in the library; a discovery pick offers to add it
-  const lib = r.inLibrary ? store.snap?.maps.findIndex((m) => m.onlineId === r.beatmapId) ?? -1 : -1;
+  const lib = ownedMap(r.beatmapId) ?? -1;
   const where = lib >= 0 ? ` data-map="${lib}"` : ` data-add="${r.setId}" data-tip="${t("Not in your library: add it")}"`;
   return `
     <div class="skill-chart practice-chart"${where} role="button" tabindex="0">
@@ -1462,7 +1543,7 @@ const gainText = (aim: Aim, s: Suggestion): string => {
 
 /** One of their charts to practice on, like yours: osu!'s cover; a click opens it in the library or
  * offers to add it, and one you don't have can show what's like it in yours. */
-function theirSuggestionRow(s: Suggestion, chart: ComparedChart, skill: MsdSkill, aim: Aim): string {
+function theirSuggestionRow(s: Suggestion, chart: ComparedChart, skill: MsdSkill, aim: Aim, web = false): string {
   const unicode = store.prefs.unicode;
   const title = `${(unicode && chart.artistUnicode) || chart.artist} - ${(unicode && chart.titleUnicode) || chart.title}`;
   const lib = chart.library !== undefined ? mapIndexOf(chart.library) : undefined;
@@ -1470,7 +1551,7 @@ function theirSuggestionRow(s: Suggestion, chart: ComparedChart, skill: MsdSkill
   const where = lib !== undefined ? ` data-map="${lib}" data-rate="${s.rate}"` : chart.setId ? ` data-add="${chart.setId}" data-tip="${t("Not in your library: add it")}"` : "";
   const state = s.best ? t("your best {acc}", { acc: pct(s.best.play.acc) }) : lib !== undefined ? t("in your library") : t("not in your library");
   return `
-    <div class="skill-chart practice-chart them"${where} data-their="${esc(chart.id)}" role="button" tabindex="0">
+    <div class="skill-chart practice-chart them"${where}${web ? "" : ` data-their="${esc(chart.id)}"`} role="button" tabindex="0">
       <span class="t-art${cover ? "" : " img-missing"}">${cover ? `<img src="${cover}" alt="" loading="lazy" decoding="async" />` : ""}</span>
       <div class="prow-text">
         <div class="t-title">${esc(title)}</div>
@@ -1479,7 +1560,7 @@ function theirSuggestionRow(s: Suggestion, chart: ComparedChart, skill: MsdSkill
       ${msdCell(s, skill)}
       <span class="skill-chart-mods"${s.rate !== 1 ? ` data-tip="${rateTip(s.rate)}"` : ""}>${rateMods(s.rate)}</span>
       <b class="num practice-gain" data-tip="${gainTip(aim, s, skill)}">${gainText(aim, s)}</b>
-      ${lib === undefined ? `<button class="icon-btn like-btn" type="button" data-tip="${t("Like it in your library")}" aria-label="${t("Like it in your library")}">${icon("similar")}</button>` : "<span></span>"}
+      ${lib === undefined && !web ? `<button class="icon-btn like-btn" type="button" data-tip="${t("Like it in your library")}" aria-label="${t("Like it in your library")}">${icon("similar")}</button>` : "<span></span>"}
     </div>`;
 }
 

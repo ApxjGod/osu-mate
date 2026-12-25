@@ -14,6 +14,8 @@ import { icon } from "../ui/icons";
 import { setMenu } from "./actions";
 import { ChartPanel } from "./chart";
 import { t, tn } from "../lib/i18n";
+import { kept, keptEvents } from "../lib/kept";
+import { noteHtml } from "./note";
 
 export class SetView {
   readonly el: HTMLElement;
@@ -37,6 +39,13 @@ export class SetView {
       events.on("library", () => this.render()),
       events.on("prefs", (p) => {
         if ("unicode" in p) this.render();
+      }),
+      keptEvents.on("kept", (k) => {
+        if (k !== "notes") return;
+        this.el.querySelectorAll<HTMLElement>(".diff[data-id]").forEach((row) => {
+          row.querySelector(".diff-note")?.remove();
+          row.querySelector(".diff-main")?.insertAdjacentHTML("beforeend", noteHtml(kept("notes")[row.dataset.id!]));
+        });
       }),
       player.bus.on("track", () => this.syncPlay()),
       player.bus.on("state", () => this.syncPlay()),
@@ -213,7 +222,7 @@ export class SetView {
         ${srChip(m.sr, "lg", icon("star-fill"))}
         <div class="diff-main">
           <div class="diff-name">${esc(m.version)}${m.hidden ? `<span class="diff-flag">${t("hidden in osu!")}</span>` : ""}</div>
-          <div class="diff-facts">${facts.map((f) => `<span>${esc(f)}</span>`).join("")}${dan}${patterns ? `<span class="diff-pat">${esc(patterns)}</span>` : ""}</div>
+          <div class="diff-facts">${facts.map((f) => `<span>${esc(f)}</span>`).join("")}${dan}${patterns ? `<span class="diff-pat">${esc(patterns)}</span>` : ""}</div>${noteHtml(kept("notes")[m.id])}
         </div>
         <div class="diff-stats num">
           <div><b>${num(m.objects)}</b><span>${t("notes")}</span></div>

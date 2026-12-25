@@ -19,7 +19,6 @@ export const home: Record<string, string> = {
   "New picks": "Neue Auswahl",
   "Previous page": "Vorherige Seite",
   "Next page": "Nächste Seite",
-  "Page {n}": "Seite {n}",
 
   // the bento's tiles
   "Where you left off": "Da warst du stehen geblieben",

@@ -15,6 +15,7 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, asApiError, osuCoverUrl, osuMapUrl, thumbUrl } from "../lib/api";
 import { DRAG_TYPE } from "../lib/collections";
+import { scoutHtml, scoutPlayer } from "./scout";
 import { bpm, duration, esc, fixed, num, pct, relativeTime, srChip } from "../lib/format";
 import { mapIndexOf } from "../lib/history";
 import { t, tn } from "../lib/i18n";
@@ -41,7 +42,7 @@ import { openPoolDialog } from "./pool-dialog";
 import { chartStars, openSlotPicker, suits } from "./pool-picker";
 import { ppText } from "./pp";
 
-export type PoolTab = "slots" | "matches" | "players";
+export type PoolTab = "slots" | "matches" | "players" | "scout";
 
 /** A match as a line: when (or what it's at), who plays, the points. */
 function matchRow(m: Match, pool: Pool, withPool: boolean): string {
@@ -198,6 +199,7 @@ export class PoolsView {
         <button type="button" role="tab" data-tab="slots">${t("Slots")}</button>
         <button type="button" role="tab" data-tab="matches">${t("Matches")}${matchesOf(p.id).length ? ` <small class="num">${matchesOf(p.id).length}</small>` : ""}</button>
         <button type="button" role="tab" data-tab="players">${t("Players")}</button>
+        <button type="button" role="tab" data-tab="scout">${t("Scout")}</button>
       </div>
       <div class="pool-body"></div>`;
     const tabs = this.el.querySelector<HTMLElement>(".pool-tabs")!;
@@ -209,6 +211,7 @@ export class PoolsView {
     const body = this.el.querySelector<HTMLElement>(".pool-body")!;
     if (this.tab === "matches") body.innerHTML = this.matchesHtml(p);
     else if (this.tab === "players") body.innerHTML = this.playersHtml(p);
+    else if (this.tab === "scout") body.innerHTML = scoutHtml(p);
     else {
       body.innerHTML = `
         <div class="pool-curve" role="list" aria-label="${t("Star rating by slot")}">
@@ -601,6 +604,11 @@ export class PoolsView {
   }
 
   private bind(): void {
+    this.el.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const p = this.pool();
+      if (p) void scoutPlayer(e.target as HTMLFormElement, p, () => this.tab === "scout" && this.render());
+    });
     this.el.addEventListener("click", (e) => {
       const el = e.target as Element;
       if (el.closest('[data-act="new"]')) {

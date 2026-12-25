@@ -19,11 +19,14 @@ import "./styles/matches.css";
 import "./styles/delete.css";
 import "./styles/skills.css";
 import "./styles/browse.css";
+import "./styles/skin-tryout.css";
 import "./styles/pp-farm.css";
 import "./styles/hud-editor.css";
 import "./styles/score.css";
 import "./styles/consent.css";
 import "./styles/profile.css";
+import "./styles/training.css";
+import "./styles/motion.css";
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
@@ -54,6 +57,20 @@ import { ScoreView } from "./views/score";
 import { TriesView } from "./views/tries";
 import type { Attempt } from "./lib/attempts";
 import { CareView } from "./views/care";
+import { TrainingView } from "./views/training";
+import { InsightsView } from "./views/insights";
+import { addChallenge, FriendsView, settleChallenges } from "./views/friends";
+import { openPalette } from "./views/palette";
+import { initCoach } from "./lib/coach";
+import { initMineChips } from "./ui/mine-chip";
+import { initReach, tell } from "./lib/reach";
+import { kept, loadKept } from "./lib/kept";
+import { initPad } from "./lib/pad";
+import { initReport } from "./lib/problem";
+import { syncTwitch } from "./lib/twitch";
+import { takeClub } from "./views/club";
+import { takeCollection } from "./views/shared-collection";
+import { startTour } from "./views/tour";
 import { PoolsView } from "./views/pools";
 import { MatchView } from "./views/match";
 import { initOverlay, startOverlay } from "./views/overlay";
@@ -63,15 +80,16 @@ import { initMatches } from "./lib/matches";
 import { initPools } from "./lib/pools";
 import { importProgressText, isImporting, openImport } from "./views/import";
 import { readLinks } from "./lib/links";
-import { closeMenus, initControls, reduceMotion, toast } from "./ui/controls";
+import { beginPage, endPage, followScroll, Sheet, still, UNDER_SHEET, UNDER_WIPE, wipePage } from "./ui/motion";
+import { closeMenus, initControls, toast } from "./ui/controls";
 import { icon, injectIconSprite } from "./ui/icons";
 import { applyAppearance } from "./ui/theme";
 import {
   addToCollection, collectionEvents, collectionMaps, DRAG_TYPE, fumenCollection, fumenCollections, initCollections, isSmart, smartFilter,
 } from "./lib/collections";
-import { initGoals } from "./lib/goals-store";
+import { goalEvents, initGoals } from "./lib/goals-store";
 import { collectionMenu, newCollection } from "./views/actions";
-import { initHistory, mapIndexOf, syncIfStale } from "./lib/history";
+import { historyEvents, initHistory, mapIndexOf, syncIfStale } from "./lib/history";
 import { downloadText, initUpdater, installUpdate, updateEvents, type UpdateState } from "./lib/updater";
 import { HistoryView } from "./views/history";
 import { HomeView } from "./views/home";
@@ -83,6 +101,9 @@ import { SettingsView } from "./views/settings";
 import { softArtByHand } from "./ui/soft-art";
 import { WelcomeView } from "./views/welcome";
 import { ProfileView } from "./views/profile";
+
+// the last errors, for "Report a problem"
+initReport();
 
 interface View {
   el: HTMLElement;
@@ -115,15 +136,18 @@ app.innerHTML = `
       <button class="nav-item side-search-btn reveal" type="button" data-tip="${t("Search")}" aria-label="${t("Search")}">${icon("search")}</button>
     </div>
     <div class="nav">
-      <button class="nav-item reveal" type="button" data-nav="library">${icon("library")}<span class="nav-label">${t("Library")}</span></button>
-      <button class="nav-item reveal" type="button" data-nav="history">${icon("clock")}<span class="nav-label">${t("History")}</span></button>
-      <button class="nav-item reveal" type="button" data-nav="skills">${icon("radar")}<span class="nav-label">${t("Skills")}</span></button>
-      <button class="nav-item reveal" type="button" data-nav="browse">${icon("compass")}<span class="nav-label">${t("Browse")}</span></button>
-      <button class="nav-item reveal" type="button" data-nav="pp-farm">${icon("radar")}<span class="nav-label">${t("PP maps")}</span></button>
-      <button class="nav-item reveal" type="button" data-nav="pools">${icon("flag")}<span class="nav-label">${t("Tournament")}</span></button>
-      <button class="nav-item reveal" type="button" data-nav="care">${icon("drive")}<span class="nav-label">${t("Library care")}</span></button>
-      <button class="nav-item reveal" type="button" data-act="import">${icon("download")}<span class="nav-label">${t("Add beatmaps")}</span></button>
-      <button class="nav-item reveal" type="button" data-nav="settings">${icon("settings")}<span class="nav-label">${t("Settings")}</span></button>
+      <button class="nav-item reveal" type="button" data-nav="library">${icon("library")}<span class="nav-label"><span class="nav-roll" data-text="${t("Library")}">${t("Library")}</span></span></button>
+      <button class="nav-item reveal" type="button" data-nav="training">${icon("metronome")}<span class="nav-label"><span class="nav-roll" data-text="${t("Training")}">${t("Training")}</span></span></button>
+      <button class="nav-item reveal" type="button" data-nav="insights">${icon("trend")}<span class="nav-label"><span class="nav-roll" data-text="${t("Insights")}">${t("Insights")}</span></span></button>
+      <button class="nav-item reveal" type="button" data-nav="friends">${icon("user")}<span class="nav-label"><span class="nav-roll" data-text="${t("Friends")}">${t("Friends")}</span></span></button>
+      <button class="nav-item reveal" type="button" data-nav="history">${icon("clock")}<span class="nav-label"><span class="nav-roll" data-text="${t("History")}">${t("History")}</span></span></button>
+      <button class="nav-item reveal" type="button" data-nav="skills">${icon("radar")}<span class="nav-label"><span class="nav-roll" data-text="${t("Skills")}">${t("Skills")}</span></span></button>
+      <button class="nav-item reveal" type="button" data-nav="browse">${icon("compass")}<span class="nav-label"><span class="nav-roll" data-text="${t("Browse")}">${t("Browse")}</span></span></button>
+      <button class="nav-item reveal" type="button" data-nav="pp-farm">${icon("radar")}<span class="nav-label"><span class="nav-roll" data-text="${t("PP maps")}">${t("PP maps")}</span></span></button>
+      <button class="nav-item reveal" type="button" data-nav="pools">${icon("flag")}<span class="nav-label"><span class="nav-roll" data-text="${t("Tournament")}">${t("Tournament")}</span></span></button>
+      <button class="nav-item reveal" type="button" data-nav="care">${icon("drive")}<span class="nav-label"><span class="nav-roll" data-text="${t("Library care")}">${t("Library care")}</span></span></button>
+      <button class="nav-item reveal" type="button" data-act="import">${icon("download")}<span class="nav-label"><span class="nav-roll" data-text="${t("Add beatmaps")}">${t("Add beatmaps")}</span></span></button>
+      <button class="nav-item reveal" type="button" data-nav="settings">${icon("settings")}<span class="nav-label"><span class="nav-roll" data-text="${t("Settings")}">${t("Settings")}</span></span></button>
     </div>
     <div class="side-sep"></div>
     <section class="side-box" data-group="collections" hidden>
@@ -274,6 +298,19 @@ function ensureCare(): CareView {
   return careView;
 }
 
+/** pages kept once they were opened */
+const pages = new Map<string, View>();
+function page(name: string, make: () => View): View {
+  let v = pages.get(name);
+  if (!v) {
+    v = make();
+    v.el.hidden = true;
+    content.appendChild(v.el);
+    pages.set(name, v);
+  }
+  return v;
+}
+
 function ensureBrowse(): BrowseView {
   if (!browseView) {
     browseView = new BrowseView();
@@ -381,35 +418,31 @@ collectionEvents.on("collections", () => {
   renderCollections();
 });
 
-/** how long a page takes to leave (view-leave in shell.css) and its successor to settle in */
-const LEAVE_MS = 130;
-const ENTER_MS = 900;
+const ENTER_MS = 1800;
 let finishLeaving: (() => void) | null = null;
 let enterTimer = 0;
 
-/** The page just left stays a moment, inert, and fades out over the new one. */
-function leave(view: View, keep: boolean, scroll: number): void {
+/** The page just left stays a moment, inert, while the new one is wiped in over it. */
+function leave(view: View, keep: boolean, scroll: number, next: HTMLElement): void {
   const el = view.el;
   if (keep) el.hidden = false;
   else content.appendChild(el); // destroyed already: only its picture is left
   el.classList.remove("view-enter");
   el.classList.add("view-leave");
-  el.dataset.travel = lastTravel();
   el.inert = true;
   el.scrollTop = scroll;
-  const timer = setTimeout(() => finishLeaving?.(), LEAVE_MS);
-  finishLeaving = () => {
+  finishLeaving = wipePage(content, el, next, lastTravel() === "out", () => {
     finishLeaving = null;
-    clearTimeout(timer);
     if (!keep) return el.remove();
     el.classList.remove("view-leave");
     el.inert = false;
     if (active !== view) el.hidden = true;
-  };
+  });
 }
 
 function show(route: Route): void {
   finishLeaving?.();
+  endPage();
   // under the open menu nobody sees the page change
   const covered = drawerOpen;
   const left = active;
@@ -417,7 +450,7 @@ function show(route: Route): void {
   closeMenus(true);
   closeDrawer();
   // persistent views just hide; ephemeral ones are destroyed
-  const persistent = new Set<View>([...(home ? [home] : []), ...(profileView ? [profileView] : []), ...(library ? [library] : []), ...(history ? [history] : []), ...(skillsView ? [skillsView] : []), ...(browseView ? [browseView] : []), ...(ppFarmView ? [ppFarmView] : []), ...(careView ? [careView] : []), ...collectionViews.values()]);
+  const persistent = new Set<View>([...(home ? [home] : []), ...(profileView ? [profileView] : []), ...(library ? [library] : []), ...(history ? [history] : []), ...(skillsView ? [skillsView] : []), ...(browseView ? [browseView] : []), ...(ppFarmView ? [ppFarmView] : []), ...(careView ? [careView] : []), ...pages.values(), ...collectionViews.values()]);
   if (active) {
     active.hidden?.();
     if (!persistent.has(active)) active.destroy();
@@ -444,6 +477,7 @@ function show(route: Route): void {
       break;
     case "skills":
       view = ensureSkills();
+      if (route.mode) (view as SkillsView).showMode(route.mode);
       break;
     case "browse":
       view = ensureBrowse();
@@ -453,6 +487,16 @@ function show(route: Route): void {
       break;
     case "care":
       view = ensureCare();
+      break;
+    case "training":
+      view = page("training", () => new TrainingView());
+      if (route.tab) (view as TrainingView).open(route.tab);
+      break;
+    case "insights":
+      view = page("insights", () => new InsightsView());
+      break;
+    case "friends":
+      view = page("friends", () => new FriendsView());
       break;
     case "pools":
       view = route.match ? new MatchView(route.match) : new PoolsView(route.id, route.tab);
@@ -488,8 +532,8 @@ function show(route: Route): void {
   }
   active = view;
   view.el.hidden = false;
-  if (left && left !== view && !covered && !reduceMotion() && !softArtByHand) leave(left, persistent.has(left), scroll);
-  view.el.dataset.travel = lastTravel();
+  const wiped = !!left && left !== view && !covered && !still();
+  if (wiped) leave(left, persistent.has(left), scroll, view.el);
   view.el.classList.remove("view-enter");
   void view.el.offsetWidth;
   view.el.classList.add("view-enter");
@@ -497,11 +541,13 @@ function show(route: Route): void {
   clearTimeout(enterTimer);
   enterTimer = window.setTimeout(() => view.el.classList.remove("view-enter"), ENTER_MS);
   view.shown?.();
+  beginPage(view.el, covered ? UNDER_SHEET : wiped ? UNDER_WIPE : 60);
   document.body.dataset.view = route.name;
   syncNav(route);
   syncSearchToRoute(route);
 }
 
+followScroll(content);
 router.on("change", show);
 
 function syncNav(route: Route): void {
@@ -610,7 +656,7 @@ app.querySelector(".nav")!.addEventListener("click", (e) => {
   const b = (e.target as Element).closest<HTMLElement>("[data-nav]");
   if (!b) return;
   if (!store.snap) return goSection({ name: "welcome" });
-  goSection({ name: b.dataset.nav as "library" | "history" | "skills" | "browse" | "pp-farm" | "care" | "pools" | "settings" });
+  goSection({ name: b.dataset.nav as "library" | "training" | "insights" | "friends" | "history" | "skills" | "browse" | "pp-farm" | "care" | "pools" | "settings" });
 });
 $(".profile-open").addEventListener("click", () => goSection({ name: "profile" }));
 sideList.addEventListener("click", (e) => {
@@ -648,6 +694,7 @@ app.querySelectorAll<HTMLElement>(".side-box-head").forEach((head) =>
 const drawer = $<HTMLElement>("#app-drawer");
 const menuTrigger = $<HTMLButtonElement>(".menu-trigger");
 const backdrop = $<HTMLButtonElement>(".drawer-backdrop");
+const sheet = new Sheet(drawer);
 let drawerOpen = false;
 let drawerFocusFrame = 0;
 function closeDrawer(restoreFocus = true): void {
@@ -655,6 +702,7 @@ function closeDrawer(restoreFocus = true): void {
   drawerOpen = false;
   cancelAnimationFrame(drawerFocusFrame);
   document.body.classList.remove("drawer-open");
+  sheet.close();
   drawer.setAttribute("aria-hidden", "true");
   drawer.inert = true;
   menuTrigger.setAttribute("aria-expanded", "false");
@@ -672,6 +720,7 @@ function openDrawer(autoFocus = true): void {
   if (drawerOpen) return;
   drawerOpen = true;
   document.body.classList.add("drawer-open");
+  sheet.open();
   drawer.setAttribute("aria-hidden", "false");
   drawer.inert = false;
   menuTrigger.setAttribute("aria-expanded", "true");
@@ -947,6 +996,11 @@ async function initWindow(): Promise<void> {
 
 window.addEventListener("keydown", (e) => {
   const typing = (e.target as HTMLElement).closest("input, textarea, [contenteditable]");
+  if ((isMac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    if (store.snap && !document.querySelector(".modal-backdrop:not(.closing)")) openPalette();
+    return;
+  }
   if (((isMac ? e.metaKey : e.ctrlKey) && e.key.toLowerCase() === "f") || (e.key === "/" && !typing)) {
     if (!store.snap) return;
     e.preventDefault();
@@ -958,6 +1012,7 @@ window.addEventListener("keydown", (e) => {
 window.addEventListener("paste", (e) => {
   if ((e.target as HTMLElement).closest("input, textarea, [contenteditable]")) return;
   const text = e.clipboardData?.getData("text") ?? "";
+  if (addChallenge(text) || takeClub(text) || takeCollection(text)) return e.preventDefault();
   if (!readLinks(text).links.length) return;
   e.preventDefault();
   openImport(text);
@@ -1035,6 +1090,7 @@ async function boot(): Promise<void> {
   } catch (e) {
     console.warn("[settings]", asApiError(e).message);
   }
+  await loadKept();
   // the language in osu!mate's settings wins over the copy the window started with
   if (adoptLang(store.prefs.lang)) return;
   applyAppearance();
@@ -1059,10 +1115,21 @@ async function boot(): Promise<void> {
     const off = events.on("library", () => {
       off();
       applyFirstRunDefaults();
+      // once the first import is on the screen
+      if (!kept("tour")) setTimeout(() => !document.querySelector(".modal-backdrop") && startTour(), 1200);
     });
   }
   // the plays: kept current, and read from osu! when the last sync is old
   initHistory();
+  initMineChips();
+  initCoach();
+  initReach();
+  initPad();
+  syncTwitch();
+  events.on("prefs", syncTwitch);
+  for (const on of [false, true]) window.addEventListener(on ? "online" : "offline", () => toast(on ? t("Back online.") : t("No internet. Your library, music, training and stats still work."), { timeout: 5000 }));
+  goalEvents.on("reached", tell);
+  historyEvents.on("history", settleChallenges);
   void syncIfStale();
   initUpdater();
   initGoals();

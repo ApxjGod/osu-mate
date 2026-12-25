@@ -24,6 +24,10 @@ import { openChangelog } from "./changelog";
 import { player } from "../player";
 import { openHudEditor } from "./hud-editor";
 import { cue, newSession } from "./obs-feed";
+import { mountConnect } from "./connect-settings";
+import { mountTwitch } from "./twitch-settings";
+import { openReport } from "./report-dialog";
+import { startTour } from "./tour";
 import { mountObsSettings } from "./obs-settings";
 import { overlayEvents, overlayPort, startOverlay, stopOverlay, syncKeys } from "./overlay";
 
@@ -43,9 +47,13 @@ const SECTIONS: { id: SettingsSection; icon: IconName; label: () => string }[] =
   { id: "appearance", icon: "sun", label: () => t("Appearance") },
   { id: "listening", icon: "music", label: () => t("Listening") },
   { id: "play", icon: "play", label: () => t("While you play") },
+  { id: "connect", icon: "link", label: () => t("Phone and Discord") },
   { id: "stream", icon: "radar", label: () => t("Stream & OBS") },
   { id: "about", icon: "info", label: () => t("About") },
 ];
+
+/** the categories, for the Ctrl+K search */
+export const settingsPages = (): { id: SettingsSection; icon: IconName; label: string }[] => SECTIONS.map((s) => ({ ...s, label: s.label() }));
 
 /** the category open last (Settings opens there again while osu!mate runs) */
 let lastSection: SettingsSection = "osu";
@@ -198,6 +206,16 @@ export class SettingsView {
         <section class="settings-section" data-section="collections" role="tabpanel">
           ${head("collections")}
           <div class="setting-row" data-row="collections"></div>
+          <div class="setting-row">
+            <div class="setting-text">
+              <div class="setting-title">${t("Backup")}</div>
+              <div class="setting-desc">${t("Your goals, collections, pools, tries, notes, training and settings in one file, for a new PC or just in case.")}</div>
+            </div>
+            <div class="setting-actions">
+              <button class="btn btn-sm s-backup" type="button">${icon("download")}${t("Save a backup…")}</button>
+              <button class="btn btn-sm s-restore" type="button">${icon("refresh")}${t("Put one back…")}</button>
+            </div>
+          </div>
         </section>
 
         <section class="settings-section" data-section="appearance" role="tabpanel">
@@ -256,6 +274,20 @@ export class SettingsView {
             </div>
             <input type="checkbox" role="switch" data-pref="reduceMotion" ${p.reduceMotion ? "checked" : ""} />
           </div>
+          <div class="setting-row">
+            <div class="setting-text">
+              <div class="setting-title">${t("Compact")}</div>
+              <div class="setting-desc">${t("Smaller cards, rows and text, so more fits on the screen.")}</div>
+            </div>
+            <input type="checkbox" role="switch" data-pref="compact" aria-label="${t("Compact")}" ${p.compact ? "checked" : ""} />
+          </div>
+          <div class="setting-row">
+            <div class="setting-text">
+              <div class="setting-title">${t("Colours for colour blindness")}</div>
+              <div class="setting-desc">${t("Blue and orange instead of green and red for better and worse.")}</div>
+            </div>
+            <input type="checkbox" role="switch" data-pref="colorBlind" aria-label="${t("Colours for colour blindness")}" ${p.colorBlind ? "checked" : ""} />
+          </div>
         </section>
 
         <section class="settings-section" data-section="listening" role="tabpanel">
@@ -266,6 +298,13 @@ export class SettingsView {
               <div class="setting-desc">${t("A song starts where its sound does, not in the quiet before it.")}</div>
             </div>
             <input type="checkbox" role="switch" data-pref="skipSilence" aria-label="${t("Skip the silence at the start")}" ${p.skipSilence ? "checked" : ""} />
+          </div>
+          <div class="setting-row">
+            <div class="setting-text">
+              <div class="setting-title">${t("Controller")}</div>
+              <div class="setting-desc">${t("While osu!mate is in front: A plays and pauses, the shoulder buttons change the song, the D-pad seeks and changes the volume.")}</div>
+            </div>
+            <input type="checkbox" role="switch" data-pref="controller" aria-label="${t("Controller")}" ${p.controller !== false ? "checked" : ""} />
           </div>
           ${fadeRow("fadeIn", t("Fade in"), t("How softly a song comes in after another one."), p.fadeIn)}
           ${fadeRow("fadeOut", t("Fade out"), t("How softly a song goes before the next one: at its end, and when you skip it."), p.fadeOut)}
@@ -312,6 +351,27 @@ export class SettingsView {
           <div class="setting-row" data-row="heart"></div>
           <div class="setting-row">
             <div class="setting-text">
+              <div class="setting-title">${t("Break reminder")}</div>
+              <div class="setting-desc">${t("After an hour without a pause, a short message when your accuracy starts to drop.")}</div>
+            </div>
+            <input type="checkbox" role="switch" data-pref="breakReminder" aria-label="${t("Break reminder")}" ${p.breakReminder !== false ? "checked" : ""} />
+          </div>
+          <div class="setting-row">
+            <div class="setting-text">
+              <div class="setting-title">${t("Windows notifications")}</div>
+              <div class="setting-desc">${t("For finished downloads, reached goals and changes in your rank, while osu!mate isn't the window in front.")}</div>
+            </div>
+            <input type="checkbox" role="switch" data-pref="notifications" aria-label="${t("Windows notifications")}" ${p.notifications ? "checked" : ""} />
+          </div>
+          <div class="setting-row">
+            <div class="setting-text">
+              <div class="setting-title">${t("Keep running in the tray")}</div>
+              <div class="setting-desc">${t("Closing the window leaves osu!mate next to the clock. Right-click the icon there to quit.")}</div>
+            </div>
+            <input type="checkbox" role="switch" data-pref="tray" aria-label="${t("Keep running in the tray")}" ${p.tray ? "checked" : ""} />
+          </div>
+          <div class="setting-row">
+            <div class="setting-text">
               <div class="setting-title">${t("Discord status")}</div>
               <div class="setting-desc">${t("Needs Discord desktop and tosu (tosu.app) running for osu! activity; Follow osu! can stay off. Shows your map with its cover, accuracy, combo, pp and timer as you play, plus chart patterns, dan and links. Without osu!, it shows osu!mate's music. Turn off osu!'s own Discord status to avoid duplicates.")}<span class="s-discord-state"></span></div>
             </div>
@@ -324,6 +384,11 @@ export class SettingsView {
             </div>
             <input type="checkbox" role="switch" data-pref="discordPulse" aria-label="${t("Pulse in Discord")}" ${p.discordPulse ? "checked" : ""} />
           </div>
+        </section>
+
+        <section class="settings-section" data-section="connect" role="tabpanel">
+          ${head("connect")}
+          <div class="s-connect"></div>
         </section>
 
         <section class="settings-section" data-section="stream" role="tabpanel">
@@ -346,6 +411,8 @@ export class SettingsView {
           <div class="obs-sources" data-row="obs-sources"></div>
           <div class="label-caps settings-sub">${t("OBS itself")}</div>
           <div class="obs-link" data-row="obs-link"></div>
+          <div class="label-caps settings-sub">Twitch</div>
+          <div class="s-twitch"></div>
         </section>
 
         <section class="settings-section" data-section="about" role="tabpanel">
@@ -362,6 +429,20 @@ export class SettingsView {
               <div class="setting-desc">${t("What each update added or changed.")}</div>
             </div>
             <button class="btn s-changelog" type="button">${t("Open")}</button>
+          </div>
+          <div class="setting-row">
+            <div class="setting-text">
+              <div class="setting-title">${t("A look around")}</div>
+              <div class="setting-desc">${t("The short tour of the pages in the sidebar.")}</div>
+            </div>
+            <button class="btn s-tour" type="button">${t("Start")}</button>
+          </div>
+          <div class="setting-row">
+            <div class="setting-text">
+              <div class="setting-title">${t("Report a problem")}</div>
+              <div class="setting-desc">${t("Puts together what osu!mate's makers need, without your name, folders or accounts, for you to read and post.")}</div>
+            </div>
+            <button class="btn s-report" type="button">${t("Open")}</button>
           </div>
           <div class="setting-row" data-row="update"></div>
           ${
@@ -420,6 +501,8 @@ export class SettingsView {
     this.renderObs();
     const link = this.el.querySelector<HTMLElement>('[data-row="obs-link"]');
     if (link) this.offs.push(mountObsSettings(link));
+    mountConnect(this.el.querySelector<HTMLElement>(".s-connect")!);
+    this.offs.push(mountTwitch(this.el.querySelector<HTMLElement>(".s-twitch")!));
   }
 
   /** Shows one category (the search, if any, goes). */
@@ -994,6 +1077,8 @@ export class SettingsView {
       return this.renderHeart();
     }
     if (target.closest(".s-cols-lazer")) return void putIntoLazer(fumenCollections());
+    if (target.closest(".s-backup")) return void this.backup();
+    if (target.closest(".s-restore")) return void this.restore();
     if (target.closest(".s-cols-db")) return void saveCollectionDb(fumenCollections());
     const sw = target.closest<HTMLElement>(".swatch");
     if (sw) {
@@ -1003,6 +1088,8 @@ export class SettingsView {
       return;
     }
     if (target.closest(".s-update-check")) return checkForUpdate(true);
+    if (target.closest(".s-tour")) return startTour();
+    if (target.closest(".s-report")) return void openReport();
     if (target.closest(".s-changelog")) return openChangelog();
     if (target.closest(".s-render-test")) {
       // the song that's loaded, for the test with sound
@@ -1087,6 +1174,29 @@ export class SettingsView {
     if (target.closest(".s-reset-path")) {
       store.settings = await api.updateSettings({ lazerPath: null });
       await refreshStatus();
+    }
+  }
+
+  private async backup(): Promise<void> {
+    try {
+      await flushPrefs();
+      const saved = await api.saveBackup(t("Save a backup"), t("osu!mate backup"), `osu-mate-${new Date().toISOString().slice(0, 10)}.json`);
+      if (saved) toast(t("Saved {name}", { name: saved }), { kind: "success" });
+    } catch (e) {
+      toast(asApiError(e).message, { kind: "danger", timeout: 6000 });
+    }
+  }
+
+  private async restore(): Promise<void> {
+    if (!(await uiConfirm(t("Goals, collections, pools and tries that are missing here are added. Settings, notes, lists and training progress become the ones in the backup."), { title: t("Put a backup back?"), confirmLabel: t("Choose the file…") }))) return;
+    try {
+      await flushPrefs();
+      const done = await api.restoreBackup(t("Put a backup back"), t("osu!mate backup"));
+      if (!done) return;
+      toast(tn(done.added, "Backup restored, {n} entry added. osu!mate starts again…", "Backup restored, {n} entries added. osu!mate starts again…"), { kind: "success" });
+      setTimeout(() => location.reload(), 1500);
+    } catch (e) {
+      toast(asApiError(e).message, { kind: "danger", timeout: 6000 });
     }
   }
 

@@ -15,30 +15,11 @@
 .menu-trigger[aria-expanded="true"] b:nth-child(2) { opacity: 0; transform: scaleX(.2); }
 .menu-trigger[aria-expanded="true"] b:last-child { transform: translateY(-7px) rotate(-45deg); }
 .drawer-backdrop { position: fixed; z-index: 29; inset: 0; width: 100%; height: 100%; border: 0; background: rgb(5 6 10 / .64); animation: backdrop-in .3s var(--ease-std); }
-.sidebar { position: fixed; z-index: 30; inset: 0; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(300px, .85fr); grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-areas: "head head" "search search" "nav collections" "foot foot"; gap: 15px clamp(24px, 5vw, 76px); width: 100%; height: 100%; min-height: 0; padding: calc(var(--topbar-h) + 22px) clamp(22px, 5vw, 76px) 25px; overflow: auto; overscroll-behavior: contain; background: color-mix(in srgb, var(--bg-base) 92%, var(--accent) 8%); color: var(--t1); clip-path: ellipse(145% 0 at 50% 0); visibility: hidden; pointer-events: none; transition: clip-path .36s cubic-bezier(.5, 0, .2, 1), visibility 0s .36s; }
-body.drawer-open .sidebar { clip-path: ellipse(145% 180% at 50% 0); visibility: visible; pointer-events: auto; transition: clip-path .6s cubic-bezier(.3, .7, .1, 1), visibility 0s; }
-/* what's in the menu follows its edge down, line by line */
-body.drawer-open :is(.side-head, .side-search, .nav .nav-item, .sidebar .side-box, .side-foot) { animation: drawer-in .5s var(--ease-out) backwards; animation-delay: calc(60ms + var(--in, 0) * 28ms); }
-body.drawer-open .side-search { --in: 1; }
-.nav .nav-item:nth-child(1) { --in: 2; }
-.nav .nav-item:nth-child(2) { --in: 3; }
-.nav .nav-item:nth-child(3) { --in: 4; }
-.nav .nav-item:nth-child(4) { --in: 5; }
-.nav .nav-item:nth-child(5) { --in: 6; }
-.nav .nav-item:nth-child(6) { --in: 7; }
-.nav .nav-item:nth-child(7) { --in: 8; }
-.nav .nav-item:nth-child(8) { --in: 9; }
-.nav .nav-item:nth-child(9) { --in: 10; }
-body.drawer-open .sidebar .side-box { --in: 5; }
-body.drawer-open .side-foot { --in: 9; }
-@keyframes drawer-in { from { opacity: 0; transform: translateY(22px); } }
-.drawer-art { position: absolute; z-index: 0; top: 20%; right: 7%; display: grid; grid-template-columns: repeat(2, minmax(100px, 13vw)); gap: 14px; width: max-content; opacity: .55; pointer-events: none; }
+.sidebar { position: fixed; z-index: 30; inset: 0; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(300px, .85fr); grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-areas: "head head" "search search" "nav collections" "foot foot"; gap: 15px clamp(24px, 5vw, 76px); width: 100%; height: 100%; min-height: 0; padding: calc(var(--topbar-h) + 22px) clamp(22px, 5vw, 76px) 25px; overflow: auto; overscroll-behavior: contain; background: color-mix(in srgb, var(--bg-base) 92%, var(--accent) 8%); color: var(--t1); visibility: hidden; pointer-events: none; }
+.drawer-art { position: absolute; z-index: 0; top: 20%; right: 7%; display: grid; grid-template-columns: repeat(2, minmax(100px, 13vw)); gap: 14px; width: max-content; pointer-events: none; }
 .side-head, .side-search, .nav, .sidebar .side-box, .side-foot { position: relative; z-index: 1; }
-.drawer-tile { overflow: hidden; aspect-ratio: 4 / 5; border: 1px solid rgb(255 255 255 / .12); border-radius: 22px; background: var(--surface-2); clip-path: inset(100% 0 0); filter: grayscale(.85) brightness(.7); transform: translateY(calc(var(--tile) * -10px)); transition: clip-path .3s var(--ease-std), filter .3s; }
-.drawer-tile:nth-child(even) { transform: translateY(-24px); }
-body.drawer-open .drawer-tile { clip-path: inset(0); filter: grayscale(.1) brightness(.8); transition: clip-path .7s var(--ease-out) calc(120ms + var(--tile) * 60ms), filter .5s; animation: drawer-float 6s ease-in-out infinite; animation-delay: calc(var(--tile) * -.65s); }
+.drawer-tile { overflow: hidden; aspect-ratio: 4 / 5; border: 1px solid rgb(255 255 255 / .12); border-radius: 22px; background: var(--surface-2); }
 .drawer-tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
-@keyframes drawer-float { 50% { translate: 0 -12px; } }
 .side-head { grid-area: head; height: 40px; }
 .drawer-heading { font-size: clamp(14px, 1.4vw, 18px); font-weight: 720; letter-spacing: -.02em; }
 .side-search { grid-area: search; width: min(460px, 100%); margin: 0; }

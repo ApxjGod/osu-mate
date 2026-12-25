@@ -420,7 +420,7 @@ export class ScoreView {
     const row = target.closest<HTMLElement>(".score-session-row");
     if (row?.dataset.id && row.dataset.id !== this.id) return go({ name: "score", id: row.dataset.id }, { replace: true });
     if (target.closest(".score-tries")) return go({ name: "tries", md5: p.md5 });
-    if (target.closest(".score-skills-open")) return go({ name: "skills" });
+    if (target.closest(".score-skills-open")) return go({ name: "skills", mode: "mania" });
     if (mi < 0) return;
     const map = store.snap!.maps[mi];
     if (target.closest(".score-leave-out")) return void leaveOut(map);

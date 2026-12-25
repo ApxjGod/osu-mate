@@ -9,7 +9,7 @@ import { leftOutNow } from "./skills-left-out";
 import { toast } from "../ui/controls";
 import { t } from "./i18n";
 
-export const goalEvents = new Emitter<{ goals: Goal[] }>();
+export const goalEvents = new Emitter<{ goals: Goal[]; /** a goal was reached: what to say */ reached: string }>();
 
 let goals: Goal[] | null = null;
 let loading: Promise<Goal[]> | null = null;
@@ -72,7 +72,9 @@ function check(): void {
   goals = goals.map((g) => (reached.includes(g) ? { ...g, done: now } : g));
   changed();
   for (const g of goals.filter((g) => g.done === now)) {
-    toast(t("Goal reached: {goal}, {target}", { goal: goalTitle(g), target: goalTarget(g) }), { kind: "success", timeout: 8000 });
+    const said = t("Goal reached: {goal}, {target}", { goal: goalTitle(g), target: goalTarget(g) });
+    toast(said, { kind: "success", timeout: 8000 });
+    goalEvents.emit("reached", said);
     api.putGoal(g).catch((e) => console.warn("[goals] save", asApiError(e).message));
   }
 }

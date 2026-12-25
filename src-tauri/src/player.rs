@@ -469,6 +469,34 @@ fn analyse(beatmap: i64, text: &str, api: Option<&ApiBeatmap>, rates: &[u32], li
     Some((out, at, worth))
 }
 
+/// osu!mania difficulties by osu!'s id, analysed like a compared player's charts. Ones no mirror has
+/// are left out.
+pub fn rate(cache: &Path, beatmaps: &[i64]) -> Result<Vec<u8>> {
+    let queue = Mutex::new(beatmaps.iter().copied().take(120).collect::<VecDeque<i64>>());
+    let charts: Mutex<Vec<ChartOut>> = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for worker in 0..CHART_WORKERS {
+            let (queue, charts) = (&queue, &charts);
+            scope.spawn(move || {
+                let agent = crate::downloads::chart_agent();
+                loop {
+                    let Some(id) = queue.lock().unwrap_or_else(|e| e.into_inner()).pop_front() else { break };
+                    let text = cached_chart(cache, id, None, || crate::downloads::download_chart(&agent, id, worker)).unwrap_or_else(|e| {
+                        eprintln!("[player] {e}");
+                        None
+                    });
+                    if let Some((chart, ..)) = text.and_then(|t| analyse(id, &t, None, &[], None, &[])) {
+                        charts.lock().unwrap_or_else(|e| e.into_inner()).push(chart);
+                    }
+                }
+            });
+        }
+    });
+    let mut charts = charts.into_inner().unwrap_or_else(|e| e.into_inner());
+    charts.sort_by_key(|c| c.beatmap_id);
+    Ok(serde_json::to_vec(&charts)?)
+}
+
 /// The comparison as JSON for the Skills page: the player, the charts analysed, their plays.
 /// `files` reads the library's charts; `cache` keeps the ones from the mirrors.
 pub fn build(

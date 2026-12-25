@@ -21,6 +21,7 @@ import {
   type Pool, type PoolKind, type SlotChart,
 } from "../lib/pools";
 import { DEFAULT_FILTER, filterLibrary } from "../lib/search";
+import { onlyMine } from "../lib/web-maps";
 import { differences, likeness, print, type Likeness, type Print } from "../lib/similar";
 import { store } from "../lib/store";
 import type { FoundMap, FoundSet, MapRow } from "../lib/types";
@@ -34,7 +35,8 @@ const SHOWN = 60;
 const ONLINE_SPREAD = 0.75;
 
 /** where the picker looked last (for the next slot) */
-let lastSource: "library" | "osu" = "library";
+/** where the player last looked themself; until then as everywhere (lib/web-maps) */
+let lastSource: "library" | "osu" | null = null;
 
 /** A pasted link to a difficulty on osu! (or its number): its id. */
 export function linkedBeatmap(text: string): number | null {
@@ -217,7 +219,7 @@ export function openSlotPicker(poolId: string, slot: string): void {
   const target = slotTarget(pool, slot);
   const rate = rateOf(kind.mods);
   const hasRule = pool.mode === 3 && RULED.includes(kind.code);
-  let source = lastSource;
+  let source = lastSource ?? (onlyMine() || !store.settings?.online ? "library" : "osu");
   let onlySuiting = hasRule;
   let text = "";
   /** where each difficulty already is in the pool (library ones by index, the rest by osu!'s id) */
@@ -453,8 +455,9 @@ export function openSlotPicker(poolId: string, slot: string): void {
     render();
   };
 
-  const setSource = (to: "library" | "osu") => {
-    source = lastSource = to;
+  const setSource = (to: "library" | "osu", asked = true) => {
+    source = to;
+    if (asked) lastSource = to;
     bd.querySelectorAll<HTMLElement>(".pick-source button").forEach((b) => {
       const on = b.dataset.source === to;
       b.classList.toggle("active", on);
@@ -539,7 +542,7 @@ export function openSlotPicker(poolId: string, slot: string): void {
 
   document.body.appendChild(bd);
   attachSegIndicator(bd.querySelector<HTMLElement>(".pick-source")!);
-  setSource(source);
+  setSource(source, false);
   setTimeout(() => input.focus(), 30);
 }
 

@@ -9,19 +9,25 @@
  * its difficulties fits everything asked. Pages load as the list scrolls. */
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, asApiError } from "../lib/api";
-import { bpm, date, duration, esc, num, pct, srChip, statusLabel } from "../lib/format";
+import { bpm, date, esc, num, pct, statusLabel } from "../lib/format";
 import { go, router } from "../lib/router";
 import { events, store } from "../lib/store";
-import type { FoundMap, FoundSet, LazerImportStatus, MirrorQuery, MirrorSort } from "../lib/types";
-import { player } from "../player";
+import type { FoundSet, LazerImportStatus, MirrorQuery, MirrorSort } from "../lib/types";
 import { attachSegIndicator, createSelect, openMenu, toast, uiConfirm, type MenuEntry, type SelectOption } from "../ui/controls";
+import { openSkinTryout, type CommunitySkin } from "./skin-tryout";
+import { cardDiffs, ghostCards, gridOf, keysText, onlineCard, previewButton, wireCovers } from "../ui/cards";
+import { playPreview, previewEvents, previewing, stopPreview, syncPreviews } from "../ui/preview";
 import { icon } from "../ui/icons";
 import { closeLazerHtml, wireCloseLazer } from "../ui/osu-launch";
 import { starRange } from "../ui/star-range";
 import { openSet } from "./actions";
 import { chooseImportTarget, importEvents, importSets, importTarget, openImport, setImportState, stableAllowed, type SetImport } from "./import";
 import { fromRust, t, tn } from "../lib/i18n";
+import { isLater, toggleLater } from "../lib/kept";
 import { needOnline } from "../lib/consent";
+import { DEFAULT_FILTER, filterLibrary } from "../lib/search";
+import { onlyMine } from "../lib/web-maps";
+import { mineChip } from "../ui/mine-chip";
 import { browseFilters, recentMaps, recentSkins, rememberMap, rememberSkin, saveBrowseFilters, saveSkinFilters, skinCollection, skinFilters, toggleSkinCollection } from "../lib/browse-memory";
 
 const MODES = [
@@ -31,6 +37,9 @@ const MODES = [
   { mode: 2, label: "catch" },
   { mode: 3, label: "mania" },
 ];
+/** skin cards added at a time */
+const SKIN_PAGE = 60;
+const SKIN_MODES = [["", t("All")], ["standard", "osu!"], ["taiko", "taiko"], ["catch", "catch"], ["mania", "mania"]] as const;
 const KEY_COUNTS = [4, 5, 6, 7, 8, 9, 10];
 
 const SORTS: SelectOption<MirrorSort>[] = [
@@ -50,76 +59,10 @@ const STATUS_FILTERS = [
   { label: t("Graveyard"), values: [-2] },
 ];
 
-/** difficulty chips in a row before "+n" */
-const CHIPS = 6;
 /** a whole search added at once from this many sets asks first */
 const ASK_FROM = 10;
 
-/** about a row's height plus the list's gap: how far apart the placeholders sit */
-const GHOST_PITCH = 72;
-
-/** Placeholder rows shaped like the sets that come: art, the three lines (in their own line heights), chips, the action. */
-function ghostRows(n: number): string {
-  const line = (cls: string, w: number) => `<span class="${cls} br-ghost-line">&#8203;<i class="skeleton" style="width:${w}%"></i></span>`;
-  return Array.from({ length: n }, (_, i) =>
-    `<div class="br-row br-ghost" aria-hidden="true"><span class="skeleton br-ghost-art"></span><span class="br-text">${line("t-title", 46 + ((i * 37) % 30))}${line("t-sub", 26 + ((i * 23) % 22))}${line("meta-line br-meta", 34 + ((i * 29) % 18))}</span><span class="skeleton br-ghost-chips"></span><span class="br-act"><span class="skeleton br-ghost-btn"></span></span></div>`,
-  ).join("");
-}
-
-const cover = (set: number) => `https://assets.ppy.sh/beatmaps/${set}/covers/list.jpg`;
 const setUrl = (set: number) => `https://osu.ppy.sh/beatmapsets/${set}`;
-
-// ── previews (from the mirrors; one at a time, and never over the player) ──
-
-let preview: { audio: HTMLAudioElement; set: number } | null = null;
-const previewEvents: Set<() => void> = new Set();
-const previewChanged = () => previewEvents.forEach((f) => f());
-
-/** The sources a set's preview can come from, in turn. */
-const previewSources = (s: FoundSet): string[] => [
-  ...(s.maps[0] ? [`https://catboy.best/preview/audio/${s.maps[0].id}`] : []),
-  `https://osu.direct/api/media/preview/set/${s.id}`,
-];
-
-function stopPreview(): void {
-  if (!preview) return;
-  preview.audio.pause();
-  preview.audio.removeAttribute("src");
-  preview.audio.load();
-  preview = null;
-  previewChanged();
-}
-
-function playPreview(s: FoundSet): void {
-  if (preview?.set === s.id) return stopPreview();
-  stopPreview();
-  if (player.playing) player.toggle();
-  const audio = new Audio();
-  const v = store.prefs.volume;
-  audio.volume = Math.max(0, Math.min(1, v * v));
-  const sources = previewSources(s);
-  let at = 0;
-  const next = () => {
-    if (preview?.audio !== audio) return;
-    if (at >= sources.length) {
-      stopPreview();
-      toast(t("No mirror has a preview of this set"), { kind: "danger", timeout: 3000 });
-      return;
-    }
-    audio.src = sources[at++];
-    audio.play().catch(() => {});
-  };
-  audio.addEventListener("error", next);
-  audio.addEventListener("ended", stopPreview);
-  preview = { audio, set: s.id };
-  next();
-  previewChanged();
-}
-
-// the player starting stops a preview
-player.bus.on("state", (playing) => {
-  if (playing) stopPreview();
-});
 
 export class BrowseView {
   readonly el: HTMLElement;
@@ -134,8 +77,6 @@ export class BrowseView {
   private offline = false;
   /** bumped per search, so a late answer to an older one is dropped */
   private job = 0;
-  /** sets whose difficulties are open */
-  private open = new Set<number>();
   private status: LazerImportStatus | null = null;
   private textTimer = 0;
   /** pages in a row that added nothing (the next one isn't asked for by itself after a few) */
@@ -144,7 +85,12 @@ export class BrowseView {
   private offs: (() => void)[] = [];
   private skinQuery = "";
   private skinMode: string | null = null;
-  private skinRows: { slug: string; name: string; creator: string; preview?: string; uses?: number; modes: string[] }[] = [];
+  private skinRows: CommunitySkin[] = [];
+  /** every skin seen, by slug */
+  private readonly skins = new Map<string, CommunitySkin>();
+  private skinShown = SKIN_PAGE;
+  /** only the ones that can be tried on */
+  private skinPlayable = false;
   private skinBusy = false;
   private skinError = "";
   private skinTimer = 0;
@@ -158,7 +104,7 @@ export class BrowseView {
     else if (e.key.toLowerCase() === "r") { e.preventDefault(); skins ? this.surpriseSkin() : this.surpriseMap(); }
     else if (e.key.toLowerCase() === "j" || e.key.toLowerCase() === "k") {
       if (skins) return;
-      const rows = [...this.el.querySelectorAll<HTMLElement>(".br-row:not(.br-ghost)")];
+      const rows = [...this.el.querySelectorAll<HTMLElement>(".br-set")];
       if (!rows.length) return;
       e.preventDefault();
       const at = rows.indexOf(document.activeElement as HTMLElement);
@@ -187,42 +133,51 @@ export class BrowseView {
     this.el.className = "view browse-view";
     this.el.innerHTML = `
       <header class="view-head br-head">
-        <div>
+        <div class="view-head-text">
           <h1 class="view-title">${t("Browse")}</h1>
           <div class="view-sub"></div>
         </div>
-        <div class="seg-pill br-target" aria-label="${t("Where the beatmaps go")}" hidden>
-          <button type="button" data-target="lazer">osu!lazer</button>
-          <button type="button" data-target="stable">osu!stable</button>
+        <div class="view-tools">
+          <div class="seg-pill br-target" aria-label="${t("Where the beatmaps go")}" hidden>
+            <button type="button" data-target="lazer">osu!lazer</button>
+            <button type="button" data-target="stable">osu!stable</button>
+          </div>
+          <button class="icon-btn br-menu" type="button" aria-label="${t("More")}" data-tip="${t("More")}">${icon("more-vert")}</button>
+          <span class="br-sort-host"></span>
+          <div class="seg-pill br-pages" role="tablist" aria-label="${t("Browse categories")}">
+            <button type="button" class="active" data-page="maps">${t("Beatmaps")}</button>
+            <button type="button" data-page="skins">${t("Skins")}</button>
+          </div>
         </div>
       </header>
-      <div class="seg-pill br-pages" role="tablist" aria-label="${t("Browse categories")}">
-        <button type="button" class="active" data-page="maps">${t("Beatmaps")}</button>
-        <button type="button" data-page="skins">${t("Skins")}</button>
-      </div>
       <section class="br-skins" hidden>
-        <div class="br-skin-intro"><h2>${t("Browse skins")}</h2><p>${t("Browse community skin catalogs. Downloads and creator credits are handled by each site.")}</p></div>
-        <div class="br-skin-tools"><label class="br-search">${icon("search")}<input class="br-skin-search" type="search" placeholder="${t("Search skins by name or creator")}" aria-label="${t("Search skins")}" /></label><select class="br-skin-mode"><option value="">${t("All modes")}</option><option value="standard">osu!</option><option value="mania">mania</option><option value="taiko">taiko</option><option value="catch">catch</option></select><button class="btn btn-sm br-skin-surprise" type="button">${t("Surprise me")}</button><button class="btn btn-sm br-skin-share" type="button">${t("Share skin collection")}</button></div>
-        <div class="br-skin-recent"></div><div class="br-skin-results"></div><div class="br-skin-credit">${t("Skin previews and creator links by osuskins.org. Download pages remain with the original source.")} <button class="btn btn-ghost btn-sm" type="button" data-skin-url="https://skins.osuck.net/">${t("More skins at osuck.net")}</button><button class="btn btn-ghost btn-sm" type="button" data-skin-url="https://osuskins.net/">${t("More skins at osuskins.net")}</button></div>
+        <div class="lib-toolbar">
+          <div class="seg-pill br-skin-modes" role="tablist" aria-label="${t("Ruleset")}">
+            ${SKIN_MODES.map(([value, label]) => `<button type="button" data-skin-mode="${value}">${label}</button>`).join("")}
+          </div>
+          <span class="lib-toolbar-gap"></span>
+          <label class="br-search">${icon("search")}<input class="br-skin-search" type="search" placeholder="${t("Search skins by name or creator")}" aria-label="${t("Search skins")}" /></label>
+          <button class="btn btn-ghost lib-filters-btn br-skin-playable" type="button" aria-pressed="false">${icon("play")}<span>${t("Can be tried")}</span></button>
+        </div>
+        <div class="br-skin-results"></div><div class="br-skin-recent"></div>
+        <div class="page-credit">${t("Skin previews and creator links by osuskins.org. Download pages remain with the original source.")}</div>
       </section>
       <div class="br-map-content">
       <div class="lib-toolbar br-toolbar">
-        <label class="br-search">${icon("search")}<input type="search" spellcheck="false" placeholder="${t("Title, artist, mapper or tags")}" aria-label="${t("Search the mirrors")}" /></label>
         <div class="seg-pill lib-modes" role="tablist" aria-label="${t("Ruleset")}">
           ${MODES.map((m) => `<button type="button" data-mode="${m.mode}">${m.label}</button>`).join("")}
         </div>
         <div class="lib-keys" role="group" aria-label="${t("Keys")}">
           ${KEY_COUNTS.map((k) => `<button type="button" data-keys="${k}">${k}K</button>`).join("")}
         </div>
-        <div class="br-refine">
-          <button class="btn btn-ghost lib-filters-btn br-filters-btn" type="button">${icon("sliders")}<span>${t("Filters")}</span></button>
-        </div>
+        <span class="lib-toolbar-gap"></span>
+        <label class="br-search" data-tip="/ ${t("search")} · J/K ${t("move")} · Space ${t("preview")} · R ${t("surprise")}">${icon("search")}<input type="search" spellcheck="false" placeholder="${t("Title, artist, mapper or tags")}" aria-label="${t("Search the mirrors")}" /></label>
+        ${mineChip()}
+        <button class="btn btn-ghost lib-filters-btn br-filters-btn" type="button">${icon("sliders")}<span>${t("Filters")}</span></button>
       </div>
-      <div class="br-extras"><button class="btn btn-sm br-surprise" type="button">${t("Surprise me")}</button><span class="br-shortcuts">/ ${t("search")} · J/K ${t("move")} · Space ${t("preview")} · R ${t("surprise")}</span></div>
-      <div class="br-recent"></div>
       <div class="br-lazer" hidden></div>
       <div class="br-summary"></div>
-      <div class="br-list"></div>
+      <div class="br-list map-grid"></div>
       <div class="br-foot"></div></div>`;
     wireCloseLazer(this.el.querySelector<HTMLElement>(".br-lazer")!, async () => {
       await this.refreshStatus();
@@ -232,10 +187,11 @@ export class BrowseView {
       this.q.sort = v;
       this.search();
     }, { prefix: t("Sort"), tip: t("Sort the sets by") });
-    // what narrows and orders the search sits right with it
-    this.el.querySelector(".br-refine")!.appendChild(sort.el);
+    this.el.querySelector(".br-sort-host")!.appendChild(sort.el);
     attachSegIndicator(this.el.querySelector(".lib-modes")!);
     attachSegIndicator(this.el.querySelector(".br-target")!);
+    attachSegIndicator(this.el.querySelector(".br-pages")!);
+    attachSegIndicator(this.el.querySelector(".br-skin-modes")!);
     this.el.querySelector(".br-target")!.addEventListener("click", (e) => {
       const b = (e.target as Element).closest<HTMLElement>("[data-target]");
       if (b) void chooseImportTarget(b.dataset.target as "lazer" | "stable");
@@ -244,23 +200,22 @@ export class BrowseView {
     this.syncControls();
     this.el.querySelector<HTMLInputElement>(".br-map-content .br-search input")!.value = this.q.text;
     this.el.querySelector<HTMLInputElement>(".br-skin-search")!.value = this.skinQuery;
-    this.el.querySelector<HTMLSelectElement>(".br-skin-mode")!.value = this.skinMode ?? "";
+    this.syncSkinMode();
     this.bind();
     this.el.querySelector(".br-pages")!.addEventListener("click", (e) => {
       const b = (e.target as Element).closest<HTMLElement>("[data-page]");
-      if (!b) {
-        const site = (e.target as Element).closest<HTMLElement>("[data-skin-url]");
-        if (site) void openUrl(site.dataset.skinUrl!);
-        return;
-      }
+      if (!b) return;
       const skins = b.dataset.page === "skins";
       this.el.querySelectorAll<HTMLElement>(".br-pages [data-page]").forEach((x) => x.classList.toggle("active", x === b));
       this.el.querySelector<HTMLElement>(".br-skins")!.hidden = !skins;
       this.el.querySelector<HTMLElement>(".br-map-content")!.hidden = skins;
+      this.el.querySelector<HTMLElement>(".br-sort-host")!.hidden = skins;
+      this.el.scrollTop = 0;
+      if (skins) this.renderSkins();
+      else this.renderTarget();
       if (skins && !this.skinRows.length && !this.skinBusy) void this.loadSkins();
     });
     window.addEventListener("keydown", this.shortcut);
-    this.renderRecentMaps();
 
     // the next page comes as the end of the list comes into view
     this.io = new IntersectionObserver((entries) => {
@@ -272,10 +227,11 @@ export class BrowseView {
       importEvents.on("set", (id) => this.renderAction(id)),
       importEvents.on("target", () => this.targetChanged()),
       events.on("status", () => this.renderTarget()),
-      events.on("library", () => this.redraw()),
+      events.on("library", () => (onlyMine() ? this.search() : this.redraw())),
       events.on("importing", () => void this.refreshStatus()),
       events.on("prefs", (p) => {
         if ("unicode" in p) this.redraw();
+        if ("onlyMine" in p) this.search();
       }),
       router.on("change", (r) => {
         if (r.name !== "browse") stopPreview();
@@ -300,7 +256,6 @@ export class BrowseView {
     if (this.shownTarget !== importTarget()) this.targetChanged();
     else this.renderTarget();
     void this.refreshStatus();
-    this.renderRecentMaps();
     // the online features turned on elsewhere meanwhile
     if (this.offline && store.settings?.online) this.search();
   }
@@ -315,6 +270,7 @@ export class BrowseView {
     pill.hidden = !stableAllowed();
     const to = importTarget();
     pill.querySelectorAll<HTMLElement>("[data-target]").forEach((b) => b.classList.toggle("active", b.dataset.target === to));
+    if (!this.el.querySelector<HTMLElement>(".br-skins")!.hidden) return;
     this.el.querySelector(".view-sub")!.textContent =
       to === "stable" ? t("osu!'s beatmaps, found through the mirrors. What you add goes into osu!stable.") : t("osu!'s beatmaps, found through the mirrors. What you add goes into osu!lazer.");
   }
@@ -328,26 +284,19 @@ export class BrowseView {
     this.renderList();
   }
 
-  private readonly onPreview = () => {
-    for (const b of this.el.querySelectorAll<HTMLElement>(".br-play")) {
-      const on = preview?.set === +b.closest<HTMLElement>("[data-set]")!.dataset.set!;
-      b.classList.toggle("playing", on);
-      b.setAttribute("aria-label", on ? t("Stop the preview") : t("Play the preview"));
-      b.dataset.tip = on ? t("Stop the preview") : t("Play the preview");
-    }
-  };
+  private readonly onPreview = () => syncPreviews(this.el);
 
   // ── searching ─────────────────────────────────────────────────────────
 
   private search(): void {
     this.q.page = 0;
     saveBrowseFilters({ ...this.q, page: 0 });
-    this.open.clear();
     this.load(false);
   }
 
   private load(more: boolean): void {
     const job = ++this.job;
+    if (onlyMine()) return this.loadMine(more);
     this.offline = !store.settings?.online;
     if (this.offline) {
       this.loading = null;
@@ -400,6 +349,23 @@ export class BrowseView {
     );
   }
 
+  /** "Only my maps": the same search over the library, a page at a time. */
+  private loadMine(more: boolean): void {
+    this.offline = false;
+    this.loading = null;
+    this.error = null;
+    this.mirror = "";
+    const from = more ? this.sets.length : 0;
+    const all = mineFound(this.q);
+    const page = all.slice(from, from + MINE_PAGE);
+    this.sets = more ? [...this.sets, ...page] : page;
+    this.more = this.sets.length < all.length;
+    if (more) this.appendRows(page);
+    else this.renderList();
+    this.renderSummary();
+    this.renderFoot();
+  }
+
   private async refreshStatus(): Promise<void> {
     try {
       this.status = await api.lazerImportStatus();
@@ -433,7 +399,7 @@ export class BrowseView {
       return;
     }
     const fresh = this.addable();
-    const order = this.plain
+    const order = !this.mirror ? `<span>${t("from your library")}</span>` : this.plain
       ? `<span data-tip="${t("osu.direct couldn't answer, so catboy.best did: its order, filtered here")}">${t("from {mirror}, in its own order", { mirror: esc(this.mirror) })}</span>`
       : `<span>${t("from {mirror}", { mirror: esc(this.mirror) })}</span>`;
     const ready = this.canAdd();
@@ -485,15 +451,21 @@ export class BrowseView {
     this.el.classList.toggle("br-first", first);
     if (first) this.el.scrollTop = 0;
     if (!this.sets.length) {
-      if (first) list.innerHTML = ghostRows(Math.ceil(window.innerHeight / GHOST_PITCH) + 1);
+      if (first) list.innerHTML = this.ghosts();
       else if (this.offline) list.innerHTML = `<div class="empty-state br-empty">${icon("search-duo")}<div class="empty-title">${t("Searching and downloading are online features")}</div><div class="empty-sub">${t("They're off. With their terms accepted, osu!mate searches the mirrors and downloads from them.")}</div><button class="btn btn-sm btn-primary br-online" type="button">${t("Turn them on")}</button></div>`;
       else if (this.error) list.innerHTML = `<div class="empty-state br-empty">${icon("alert")}<div class="empty-title">${t("The mirrors couldn't search")}</div><div class="empty-sub">${esc(this.error)}</div><button class="btn btn-sm br-retry" type="button">${t("Try again")}</button></div>`;
-      else list.innerHTML = `<div class="empty-state br-empty">${icon("search-duo")}<div class="empty-title">${t("Nothing on the mirrors matches")}</div><div class="empty-sub">${t("Fewer filters, or other words, find more.")}</div></div>`;
+      else list.innerHTML = `<div class="empty-state br-empty">${icon("search-duo")}<div class="empty-title">${onlyMine() ? t("Nothing in your library matches.") : t("Nothing on the mirrors matches")}</div><div class="empty-sub">${t("Fewer filters, or other words, find more.")}</div></div>`;
       return;
     }
     const lib = libraryIndex();
     list.innerHTML = this.sets.map((s) => this.setHtml(s, lib)).join("");
     this.onPreview();
+  }
+
+  /** the first page: placeholders to the bottom edge */
+  private ghosts(): string {
+    const { cols, cardW } = gridOf(this.el.querySelector(".br-list")!.clientWidth || window.innerWidth);
+    return ghostCards(cols * (Math.ceil(window.innerHeight / ((cardW * 9) / 16 + 91)) + 1));
   }
 
   private appendRows(sets: FoundSet[]): void {
@@ -504,10 +476,10 @@ export class BrowseView {
 
   private renderFoot(): void {
     const foot = this.el.querySelector<HTMLElement>(".br-foot")!;
-    if (this.loading === "more") foot.innerHTML = `<div class="br-list br-ghosts">${ghostRows(2)}</div>`;
+    if (this.loading === "more") foot.innerHTML = `<div class="map-grid br-ghosts">${ghostCards(gridOf(this.el.querySelector(".br-list")!.clientWidth).cols)}</div>`;
     else if (this.error && this.sets.length) foot.innerHTML = `<div class="br-foot-note">${icon("alert")}<span>${esc(this.error)}</span><button class="btn btn-ghost btn-sm br-retry" type="button">${t("Try again")}</button></div>`;
     else if (this.more) foot.innerHTML = `<button class="btn btn-ghost btn-sm br-more" type="button">${t("More")}</button>`;
-    else foot.innerHTML = this.sets.length ? `<div class="br-foot-note">${t("That's every set the mirror found.")}</div>` : "";
+    else foot.innerHTML = this.sets.length && this.mirror ? `<div class="br-foot-note">${t("That's every set the mirror found.")}</div>` : "";
   }
 
   private setHtml(s: FoundSet, lib: LibraryIndex): string {
@@ -515,55 +487,29 @@ export class BrowseView {
     const title = (unicode && s.titleUnicode) || s.title;
     const artist = (unicode && s.artistUnicode) || s.artist;
     const matched = s.maps.filter((m) => m.matches);
-    const chips = matched
-      .slice(0, CHIPS)
-      .map((m) => `<span data-tip="${esc(diffTip(m))}">${srChip(m.sr)}</span>`)
-      .join("");
-    const meta = [
+    const shown = matched.length ? matched : s.maps;
+    const facts = [
+      t("mapped by {mapper}", { mapper: s.creator }),
       s.ranked ? `${statusLabel(s.status)} ${date(s.ranked)}` : statusLabel(s.status),
       s.plays ? tn(s.plays, "{n} play", "{n} plays") : "",
-      matched[0]?.bpm ? `${bpm(matched[0].bpm)} BPM` : "",
+      shown[0]?.bpm ? `${bpm(shown[0].bpm)} BPM` : "",
       lib.stable.has(s.id) && !lib.lazer.has(s.id) ? t("in osu!stable") : "",
     ].filter(Boolean);
-    const open = this.open.has(s.id);
-    return `
-      <div class="br-set${open ? " open" : ""}" data-set="${s.id}" style="--br-cover:url('${cover(s.id)}')">
-        <div class="br-row" role="button" tabindex="0" aria-expanded="${open}">
-          <span class="br-art">
-            <img src="${cover(s.id)}" alt="" loading="lazy" decoding="async" />
-            <button class="br-play" type="button">${icon("play", "ic-play")}${icon("pause", "ic-pause")}</button>
-          </span>
-          <div class="br-text">
-            <div class="t-title">${esc(title)}</div>
-            <div class="t-sub">${esc(artist)} · ${t("mapped by {mapper}", { mapper: esc(s.creator) })}</div>
-            <div class="meta-line num br-meta">${meta.map((m) => `<span>${esc(m)}</span>`).join("")}</div>
-          </div>
-          <div class="br-chips">${chips}${matched.length > CHIPS ? `<span class="br-chips-more num">+${matched.length - CHIPS}</span>` : ""}</div>
-          <div class="br-act">${this.actionHtml(s.id, lib)}</div>
-        </div>
-        ${open ? this.diffsHtml(s) : ""}
-      </div>`;
-  }
-
-  /** A set's difficulties, the ones the search asks for first in strength. */
-  private diffsHtml(s: FoundSet): string {
-    return `<div class="br-diffs">${s.maps
-      .map((m) => {
-        const facts = [
-          m.mode === 3 ? `${Math.round(m.cs)}K` : "",
-          duration(m.length * 1000),
-          `${bpm(m.bpm)} BPM`,
-          m.mode === 0 || m.mode === 2 ? `AR ${trim(m.ar)} · CS ${trim(m.cs)}` : "",
-          `OD ${trim(m.od)}`,
-        ].filter(Boolean);
-        return `<div class="br-diff${m.matches ? "" : " dim"}">${srChip(m.sr)}<span class="br-diff-name">${esc(m.version)}</span><span class="meta-line num">${facts.map((f) => `<span>${esc(f)}</span>`).join("")}</span></div>`;
-      })
-      .join("")}</div>`;
+    return onlineCard({
+      set: s.id,
+      title,
+      artist,
+      cls: "br-set",
+      attrs: `data-set="${s.id}"`,
+      badge: `<span class="img-badge card-badge" data-tip="${esc(facts.join(" · "))}">${esc(shown.length ? keysText(shown) : statusLabel(s.status))}</span>`,
+      diffs: cardDiffs(shown.map((m) => m.sr)),
+      over: `<div class="card-act">${this.actionHtml(s.id, lib)}</div>${previewButton()}`,
+    });
   }
 
   /** What can be done with a set: open it, add it, or how its import goes. */
   private actionHtml(id: number, lib: LibraryIndex): string {
-    if (have(lib, id)) return `<button class="btn btn-ghost btn-sm br-open" type="button">${icon("library")}<span>${t("In library")}</span></button>`;
+    if (have(lib, id)) return `<button class="btn btn-sm br-open" type="button" data-tip="${t("In library")}" aria-label="${t("In library")}">${icon("library")}</button>`;
     const st = setImportState(id);
     if (st && st.stage !== "error" && !(st.stage === "skipped" && st.message === "Cancelled")) return stateHtml(st);
     const ready = this.canAdd();
@@ -572,7 +518,7 @@ export class BrowseView {
   }
 
   private renderAction(id: number): void {
-    const el = this.el.querySelector<HTMLElement>(`.br-set[data-set="${id}"] .br-act`);
+    const el = this.el.querySelector<HTMLElement>(`.br-set[data-set="${id}"] .card-act`);
     if (el) el.innerHTML = this.actionHtml(id, libraryIndex());
     if (this.sets.length) this.renderSummary();
   }
@@ -611,89 +557,115 @@ export class BrowseView {
     this.add(sets, true);
   }
 
-  private toggle(id: number): void {
-    const el = this.el.querySelector<HTMLElement>(`.br-set[data-set="${id}"]`);
-    const s = this.sets.find((x) => x.id === id);
-    if (!el || !s) return;
-    const open = !this.open.has(id);
-    if (open) this.open.add(id);
-    else this.open.delete(id);
-    el.classList.toggle("open", open);
-    el.querySelector(".br-row")!.setAttribute("aria-expanded", String(open));
-    el.querySelector(".br-diffs")?.remove();
-    if (open) {
-      el.insertAdjacentHTML("beforeend", this.diffsHtml(s));
-      rememberMap({ id: s.id, title: s.title, artist: s.artist, creator: s.creator, difficultyId: s.maps[0]?.id });
-      this.renderRecentMaps();
-    }
+  /** The set's page: the library's own when it has it. */
+  private view(s: FoundSet): void {
+    rememberMap({ id: s.id, title: s.title, artist: s.artist, creator: s.creator, difficultyId: s.maps[0]?.id });
+    if (have(libraryIndex(), s.id)) openLibrarySet(s.id);
+    else go({ name: "online-set", set: s });
   }
 
   private surpriseMap(): void {
-    if (!this.sets.length) return void toast(t("Load some maps first."));
     const s = this.sets[Math.floor(Math.random() * this.sets.length)];
-    if (!s) return;
-    if (!this.open.has(s.id)) this.toggle(s.id);
-    const row = this.el.querySelector<HTMLElement>(`.br-set[data-set="${s.id}"] .br-row`);
-    row?.scrollIntoView({ behavior: "smooth", block: "center" }); row?.focus({ preventScroll: true });
+    if (!s) return void toast(t("Load some maps first."));
+    this.view(s);
   }
 
   private surpriseSkin(): void {
-    const pick = this.skinRows[Math.floor(Math.random() * this.skinRows.length)];
+    const playable = this.skinRows.filter((s) => s.playable);
+    const rows = playable.length ? playable : this.skinRows;
+    const pick = rows[Math.floor(Math.random() * rows.length)];
     if (!pick) return void toast(t("Load some skins first."));
-    rememberSkin({ slug: pick.slug, name: pick.name, creator: pick.creator, preview: pick.preview });
-    this.renderSkins();
-    void openUrl(`https://osuskins.org/skin/${encodeURIComponent(pick.slug)}`);
+    this.tryOut(rows, rows.indexOf(pick));
   }
 
-  private renderRecentMaps(): void {
-    const host = this.el.querySelector<HTMLElement>(".br-recent"); if (!host) return;
-    const rows = recentMaps().slice(0, 5);
-    host.innerHTML = rows.length ? `<section class="br-recent-box"><b>${t("Recently viewed maps")}</b><div class="br-recent-items">${rows.map((m) => `<div class="br-recent-item"><button class="br-recent-title" type="button" data-recent-view="${m.id}">${esc(m.artist)} — ${esc(m.title)}</button>${m.difficultyId ? `<button class="icon-btn sm" type="button" data-recent-preview="${m.difficultyId}" data-recent-set="${m.id}" data-recent-title="${esc(m.title)}" data-recent-artist="${esc(m.artist)}" aria-label="${t("Preview")}" data-tip="${t("Preview")}">${icon("play")}</button>` : ""}</div>`).join("")}</div></section>` : "";
+  /** What doesn't narrow the page: surprises, what you looked at last, other catalogs. */
+  private moreMenu(anchor: HTMLElement): void {
+    const online = (url: string) => void needOnline().then((on) => { if (on) void openUrl(url); });
+    if (!this.el.querySelector<HTMLElement>(".br-skins")!.hidden) {
+      return void openMenu(anchor, [
+        { label: t("Surprise me"), icon: "shuffle", hint: "R", action: () => this.surpriseSkin() },
+        { label: t("Share skin collection"), icon: "link", action: () => this.shareSkinCollection() },
+        "sep",
+        { label: t("More skins at osuck.net"), icon: "external", action: () => online("https://skins.osuck.net/") },
+        { label: t("More skins at osuskins.net"), icon: "external", action: () => online("https://osuskins.net/") },
+      ], { minWidth: 240 });
+    }
+    const recent = recentMaps().slice(0, 6);
+    const entries: MenuEntry[] = [{ label: t("Surprise me"), icon: "shuffle", hint: "R", action: () => this.surpriseMap() }];
+    if (recent.length) entries.push({ group: t("Recently viewed maps") }, ...recent.map((m) => ({
+      label: `${m.artist} — ${m.title}`,
+      action: () => {
+        rememberMap(m);
+        const s = this.sets.find((x) => x.id === m.id);
+        if (s) this.view(s);
+        else if (have(libraryIndex(), m.id)) openLibrarySet(m.id);
+        else void openUrl(setUrl(m.id));
+      },
+    })));
+    openMenu(anchor, entries, { minWidth: 260 });
+  }
+
+  private syncSkinMode(): void {
+    this.el.querySelectorAll<HTMLElement>("[data-skin-mode]").forEach((b) => b.classList.toggle("active", b.dataset.skinMode === (this.skinMode ?? "")));
   }
 
   private async loadSkins(): Promise<void> {
     if (!(await needOnline())) return;
     const job = ++this.skinJob;
     this.skinBusy = true; this.skinError = ""; this.renderSkins();
-    try { const rows = await api.searchSkinCatalog(this.skinQuery, this.skinMode); if (job !== this.skinJob) return; this.skinRows = rows; }
+    try { const rows = await api.searchSkinCatalog(this.skinQuery, this.skinMode); if (job !== this.skinJob) return; this.skinRows = rows; this.skinShown = SKIN_PAGE; for (const s of rows) this.skins.set(s.slug, s); }
     catch (e) { if (job !== this.skinJob) return; this.skinError = asApiError(e).message; }
     if (job !== this.skinJob) return;
     this.skinBusy = false; this.renderSkins();
   }
 
-  private renderSkins(): void {
+  /** `grid` false: only what you saved and looked at changed. */
+  private renderSkins(grid = true): void {
     const host = this.el.querySelector<HTMLElement>(".br-skin-results"), recentHost = this.el.querySelector<HTMLElement>(".br-skin-recent");
     if (!host || !recentHost) return;
     const recent = recentSkins().slice(0, 6);
     const saved = skinCollection();
-    const savedCard = (s: { slug: string; name: string; creator: string; preview?: string }) => `<article class="panel br-skin-card">${s.preview ? `<button class="br-skin-preview" type="button" data-skin-slug="${esc(s.slug)}" data-skin-name="${esc(s.name)}" data-skin-creator="${esc(s.creator)}" data-skin-preview="${esc(s.preview)}"><img src="${esc(s.preview)}" alt="${t("Preview of {name}", { name: esc(s.name) })}" loading="lazy"></button>` : ""}<b>${esc(s.name)}</b><span>${esc(s.creator)}</span><button class="btn btn-ghost btn-sm" type="button" data-skin-save="${esc(s.slug)}" data-skin-name="${esc(s.name)}" data-skin-creator="${esc(s.creator)}" data-skin-preview="${esc(s.preview ?? "")}">${t("Remove from collection")}</button></article>`;
-    recentHost.innerHTML = `${saved.length ? `<section class="br-recent-box"><b>${t("Your skin collection")} · ${saved.length}</b><div class="br-skin-grid">${saved.slice(0, 12).map(savedCard).join("")}</div></section>` : ""}${recent.length ? `<section class="br-recent-box"><b>${t("Recently viewed skins")}</b><div class="br-skin-grid">${recent.map((s) => `<button class="panel br-skin-card" type="button" data-skin-slug="${esc(s.slug)}" data-skin-name="${esc(s.name)}" data-skin-creator="${esc(s.creator)}" data-skin-preview="${esc(s.preview ?? "")}">${s.preview ? `<img src="${esc(s.preview)}" alt="${t("Preview of {name}", { name: esc(s.name) })}" loading="lazy">` : ""}<b>${esc(s.name)}</b><span>${esc(s.creator)}</span></button>`).join("")}</div></section>` : ""}`;
-    if (this.skinBusy) { host.innerHTML = `<div class="panel br-skin-state">${t("Loading skins…")}</div>`; return; }
-    if (this.skinError) { host.innerHTML = `<div class="panel br-skin-state">${t("Could not load skins")}: ${esc(this.skinError)} <button class="btn btn-sm br-skin-retry" type="button">${t("Try again")}</button></div>`; return; }
-    host.innerHTML = this.skinRows.length ? `<div class="br-skin-grid">${this.skinRows.slice(0, 80).map((s) => `<article class="panel br-skin-card"><button class="br-skin-preview" type="button" data-skin-slug="${esc(s.slug)}" data-skin-name="${esc(s.name)}" data-skin-creator="${esc(s.creator)}" data-skin-preview="${esc(s.preview ?? "")}">${s.preview ? `<img src="${esc(s.preview)}" alt="${t("Preview of {name}", { name: esc(s.name) })}" loading="lazy">` : `<span>${t("Preview unavailable")}</span>`}</button><b>${esc(s.name)}</b><span>${esc(s.creator)}</span><small>${esc(s.modes.join(" · "))}${s.uses ? ` · ${num(s.uses)} ${t("uses")}` : ""}</small><div class="br-skin-actions"><button class="btn btn-sm" type="button" data-skin-slug="${esc(s.slug)}" data-skin-name="${esc(s.name)}" data-skin-creator="${esc(s.creator)}" data-skin-preview="${esc(s.preview ?? "")}">${t("Preview before download")}</button><button class="btn btn-ghost btn-sm" type="button" data-skin-save="${esc(s.slug)}" data-skin-name="${esc(s.name)}" data-skin-creator="${esc(s.creator)}" data-skin-preview="${esc(s.preview ?? "")}">${skinCollection().some((x) => x.slug === s.slug) ? t("Saved") : t("Save skin")}</button></div></article>`).join("")}</div>` : `<div class="panel br-skin-state">${t("No skins match those filters.")}</div>`;
+    const card = (s: CommunitySkin) => {
+      if (!this.skins.has(s.slug)) this.skins.set(s.slug, s);
+      const kept = saved.some((x) => x.slug === s.slug);
+      return `
+        <div class="card" data-skin-slug="${esc(s.slug)}" role="button" tabindex="0">
+          <div class="card-art${s.preview ? "" : " img-missing"}">${s.preview ? `<img src="${esc(s.preview)}" alt="${esc(t("Preview of {name}", { name: s.name }))}" loading="lazy" decoding="async" />` : ""}
+            <div class="card-act${kept ? " stays" : ""}"><button class="btn btn-sm" type="button" data-skin-save="${esc(s.slug)}">${kept ? t("Saved") : t("Save skin")}</button></div>${s.playable ? `<span class="card-play" aria-hidden="true">${icon("play")}</span>` : ""}</div>
+          <div class="card-title">${esc(s.name)}</div>
+          <div class="card-sub">${esc(s.creator)}</div>
+          <div class="card-diffs"><span class="card-strip"><span class="card-ver">${esc((s.modes?.length ?? 0) > 2 ? t("{n} modes", { n: s.modes!.length }) : (s.modes ?? []).join(" · "))}</span></span><span class="card-range num">${s.uses ? `${num(s.uses)} ${t("uses")}` : ""}</span></div>
+        </div>`;
+    };
+    const rows = this.skinRows.filter((s) => s.playable || !this.skinPlayable);
+    this.el.querySelector(".view-sub")!.textContent = this.skinRows.length ? tn(rows.length, "{n} skin", "{n} skins") : t("Community skins, to try on your own maps.");
+    const section = (title: string, n: number, list: CommunitySkin[]) => (list.length ? `<section class="section"><h2 class="section-title">${title} <span class="section-count num">${n}</span></h2><div class="map-grid">${list.map(card).join("")}</div></section>` : "");
+    recentHost.innerHTML = section(t("Your skin collection"), saved.length, saved.slice(0, 12)) + section(t("Recently viewed skins"), recent.length, recent);
+    if (!grid) {
+      host.querySelectorAll<HTMLElement>("[data-skin-save]").forEach((b) => {
+        const kept = saved.some((x) => x.slug === b.dataset.skinSave);
+        b.textContent = kept ? t("Saved") : t("Save skin");
+        b.parentElement!.classList.toggle("stays", kept);
+      });
+    } else if (this.skinBusy) host.innerHTML = `<div class="map-grid">${this.ghosts()}</div>`;
+    else if (this.skinError) host.innerHTML = `<div class="empty-state br-empty">${icon("alert")}<div class="empty-title">${t("Could not load skins")}</div><div class="empty-sub">${esc(this.skinError)}</div><button class="btn btn-sm br-skin-retry" type="button">${t("Try again")}</button></div>`;
+    else if (rows.length) host.innerHTML = `<div class="map-grid">${rows.slice(0, this.skinShown).map(card).join("")}</div>${rows.length > this.skinShown ? `<div class="br-foot"><button class="btn br-skin-more" type="button">${t("Show more")}</button></div>` : ""}`;
+    else host.innerHTML = `<div class="empty-state br-empty">${icon("search-duo")}<div class="empty-title">${t("No skins match those filters.")}</div></div>`;
   }
 
   private openSkin(el: HTMLElement): void {
-    const slug = el.dataset.skinSlug!, name = el.dataset.skinName ?? "osu! skin", creator = el.dataset.skinCreator ?? "", preview = el.dataset.skinPreview || undefined;
-    rememberSkin({ slug, name, creator, preview }); this.renderSkins();
-    const url = `https://osuskins.org/skin/${encodeURIComponent(slug)}`;
+    // the arrows go through the list it was picked from, as it's shown
+    const shown = [...el.closest(".map-grid")!.querySelectorAll<HTMLElement>("[data-skin-slug]")].map((c) => this.skins.get(c.dataset.skinSlug!)!);
+    this.tryOut(shown, shown.findIndex((s) => s.slug === el.dataset.skinSlug));
+  }
+
+  private tryOut(skins: CommunitySkin[], at: number): void {
     void needOnline().then((on) => {
       if (!on) return;
-      document.querySelector<HTMLElement>(".br-skin-detail-backdrop")?.remove();
-      const backdrop = document.createElement("div");
-      backdrop.className = "modal-backdrop dialog-backdrop br-skin-detail-backdrop";
-      backdrop.innerHTML = `<section class="modal-panel br-skin-detail" role="dialog" aria-modal="true" aria-label="${esc(name)}">
-        <header class="br-skin-detail-head"><div><b>${esc(name)}</b><span>${t("by {creator}", { creator: esc(creator) })}</span></div><div class="br-skin-detail-actions"><button class="btn btn-ghost btn-sm br-skin-test" type="button">${t("Test this skin")}</button><button class="icon-btn modal-close br-skin-detail-close" type="button" aria-label="${t("Close")}">${icon("x")}</button></div></header>
-        <p class="br-skin-detail-note">${t("Browse the skin images and use its playable preview below. The preview runs with the skin's own elements.")}</p>
-        <iframe class="br-skin-detail-frame" src="${url}" title="${t("Images and playable preview for {name}", { name: esc(name) })}" allow="autoplay; fullscreen" referrerpolicy="no-referrer"></iframe>
-      </section>`;
-      document.body.appendChild(backdrop);
-      const frame = backdrop.querySelector<HTMLIFrameElement>("iframe")!;
-      const close = () => { frame.src = "about:blank"; backdrop.remove(); document.removeEventListener("keydown", onKey); };
-      const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") close(); };
-      backdrop.addEventListener("click", (event) => { if (event.target === backdrop || (event.target as Element).closest(".br-skin-detail-close")) close(); });
-      backdrop.querySelector(".br-skin-test")!.addEventListener("click", () => void openUrl(url));
-      document.addEventListener("keydown", onKey);
+      openSkinTryout(skins, at, (s) => {
+        rememberSkin({ slug: s.slug, name: s.name, creator: s.creator, preview: s.preview });
+        this.renderSkins(false);
+      });
     });
   }
 
@@ -710,12 +682,21 @@ export class BrowseView {
     if (have(lib, s.id)) entries.push({ label: t("Open in library"), icon: "library", action: () => openLibrarySet(s.id) });
     else entries.push({ label: importTarget() === "stable" ? t("Add to osu!stable") : t("Add to osu!lazer"), icon: "download", disabled: !this.canAdd(), action: () => this.add([s]) });
     entries.push(
-      { label: preview?.set === s.id ? t("Stop the preview") : t("Play the preview"), icon: preview?.set === s.id ? "pause" : "play", action: () => playPreview(s) },
+      { label: previewing(s.id) ? t("Stop the preview") : t("Play the preview"), icon: previewing(s.id) ? "pause" : "play", action: () => playPreview({ id: s.id, map: s.maps[0]?.id }) },
+      ...this.laterEntry(s),
       "sep",
       { label: t("View on osu! website"), icon: "external", action: () => void openUrl(setUrl(s.id)) },
       { label: t("Copy link"), icon: "link", action: () => void navigator.clipboard.writeText(setUrl(s.id)).then(() => toast(t("Link copied"), { kind: "success", timeout: 2000 })) },
     );
     openMenu(at, entries, { minWidth: 220 });
+  }
+
+  /** the hardest of the difficulties the search was for, onto the play-later list */
+  private laterEntry(s: FoundSet): MenuEntry[] {
+    const m = [...s.maps].filter((x) => x.matches).at(-1) ?? s.maps.at(-1);
+    if (!m) return [];
+    const later = { set: s.id, beatmap: m.id, title: s.title, artist: s.artist, version: m.version, sr: m.sr, mode: m.mode };
+    return [{ label: t("Play later"), icon: "clock", hint: m.version.slice(0, 18), checked: isLater(later), action: () => void toast(toggleLater(later) ? t("On your play-later list") : t("Off your play-later list")) }];
   }
 
   private openFilters(anchor: HTMLElement): void {
@@ -767,32 +748,37 @@ export class BrowseView {
 
     this.el.addEventListener("click", (e) => {
       const target = e.target as Element;
-      const externalSkinSite = target.closest<HTMLElement>("[data-skin-url]");
-      if (externalSkinSite) return void needOnline().then((on) => { if (on) void openUrl(externalSkinSite.dataset.skinUrl!); });
-      const savedSkin = target.closest<HTMLElement>("[data-skin-save]");
-      if (savedSkin) {
-        const added = toggleSkinCollection({ slug: savedSkin.dataset.skinSave!, name: savedSkin.dataset.skinName ?? "osu! skin", creator: savedSkin.dataset.skinCreator ?? "", preview: savedSkin.dataset.skinPreview || undefined });
-        this.renderSkins(); toast(added ? t("Added to your skin collection") : t("Removed from your skin collection")); return;
+      const more = target.closest<HTMLElement>(".br-menu");
+      if (more) return this.moreMenu(more);
+      const skinMode = target.closest<HTMLElement>("[data-skin-mode]");
+      if (skinMode) {
+        this.skinMode = skinMode.dataset.skinMode || null;
+        saveSkinFilters({ query: this.skinQuery, mode: this.skinMode });
+        this.syncSkinMode();
+        return void this.loadSkins();
+      }
+      const save = target.closest<HTMLElement>("[data-skin-save]");
+      const kept = save && this.skins.get(save.dataset.skinSave!);
+      if (kept) {
+        const added = toggleSkinCollection({ slug: kept.slug, name: kept.name, creator: kept.creator, preview: kept.preview });
+        this.renderSkins(false);
+        return void toast(added ? t("Added to your skin collection") : t("Removed from your skin collection"));
       }
       const skin = target.closest<HTMLElement>("[data-skin-slug]");
       if (skin) return this.openSkin(skin);
-      if (target.closest(".br-skin-surprise")) {
-        return this.surpriseSkin();
+      const playableBtn = target.closest(".br-skin-playable");
+      if (playableBtn) {
+        this.skinPlayable = !this.skinPlayable;
+        this.skinShown = SKIN_PAGE;
+        playableBtn.classList.toggle("active", this.skinPlayable);
+        playableBtn.setAttribute("aria-pressed", String(this.skinPlayable));
+        return this.renderSkins();
       }
-      if (target.closest(".br-skin-share")) return this.shareSkinCollection();
+      if (target.closest(".br-skin-more")) {
+        this.skinShown += SKIN_PAGE;
+        return this.renderSkins();
+      }
       if (target.closest(".br-skin-retry")) return void this.loadSkins();
-      if (target.closest(".br-surprise")) return this.surpriseMap();
-      const recentPreview = target.closest<HTMLElement>("[data-recent-preview]");
-      if (recentPreview) {
-        const fake = { id: Number(recentPreview.dataset.recentSet), title: recentPreview.dataset.recentTitle!, artist: recentPreview.dataset.recentArtist!, creator: "", status: 1, plays: 0, favourites: 0, video: false, maps: [{ id: Number(recentPreview.dataset.recentPreview), matches: true }] } as unknown as FoundSet;
-        return playPreview(fake);
-      }
-      const recentView = target.closest<HTMLElement>("[data-recent-view]");
-      if (recentView) {
-        const row = recentMaps().find((m) => m.id === Number(recentView.dataset.recentView));
-        if (row) { rememberMap(row); this.renderRecentMaps(); }
-        return void openUrl(setUrl(Number(recentView.dataset.recentView)));
-      }
       const mode = target.closest<HTMLElement>(".lib-modes [data-mode]");
       if (mode) {
         const m = +mode.dataset.mode!;
@@ -818,22 +804,21 @@ export class BrowseView {
       if (!row) return;
       const s = this.sets.find((x) => x.id === +row.dataset.set!);
       if (!s) return;
-      if (target.closest(".br-play")) return playPreview(s);
+      if (target.closest(".br-play")) return playPreview({ id: s.id, map: s.maps[0]?.id });
       if (target.closest(".br-add")) return this.add([s]);
       if (target.closest(".br-open")) return openLibrarySet(s.id);
       if (target.closest(".br-state")) return openImport();
-      if (target.closest(".br-row")) {
-        if (have(libraryIndex(), s.id)) openLibrarySet(s.id);
-        else go({ name: "online-set", set: s });
-      }
+      this.view(s);
     });
     this.el.addEventListener("keydown", (e) => {
-      const row = (e.target as Element).closest<HTMLElement>(".br-row");
-      if (!row || e.target !== row || (e.key !== "Enter" && e.key !== " ")) return;
+      const row = e.target as HTMLElement;
+      if (!row.matches(".card") || (e.key !== "Enter" && e.key !== " ")) return;
       e.preventDefault();
-      const id = +row.closest<HTMLElement>(".br-set")!.dataset.set!;
-      if (e.key === " ") { const s = this.sets.find((x) => x.id === id); if (s) playPreview(s); }
-      else { const s = this.sets.find((x) => x.id === id); if (s) { if (have(libraryIndex(), s.id)) openLibrarySet(s.id); else go({ name: "online-set", set: s }); } }
+      if (row.dataset.skinSlug) return this.openSkin(row);
+      const s = this.sets.find((x) => x.id === +row.dataset.set!);
+      if (!s) return;
+      if (e.key === " ") playPreview({ id: s.id, map: s.maps[0]?.id });
+      else this.view(s);
     });
     this.el.addEventListener("contextmenu", (e) => {
       const row = (e.target as Element).closest<HTMLElement>(".br-set");
@@ -842,25 +827,12 @@ export class BrowseView {
       e.preventDefault();
       this.menu({ x: e.clientX, y: e.clientY }, s);
     });
-    // a cover that won't load leaves the placeholder
-    this.el.addEventListener(
-      "error",
-      (e) => {
-        const img = e.target as HTMLElement;
-        if (img.tagName !== "IMG") return;
-        img.parentElement?.classList.add("img-missing");
-        img.remove();
-      },
-      true,
-    );
+    wireCovers(this.el);
     this.el.querySelector<HTMLInputElement>(".br-skin-search")!.addEventListener("input", (e) => {
       this.skinQuery = (e.currentTarget as HTMLInputElement).value; saveSkinFilters({ query: this.skinQuery, mode: this.skinMode });
       clearTimeout(this.skinTimer); this.skinTimer = window.setTimeout(() => void this.loadSkins(), 350);
     });
     this.el.querySelector<HTMLInputElement>(".br-skin-search")!.addEventListener("keydown", (e) => { if (e.key === "Enter") void this.loadSkins(); });
-    this.el.querySelector<HTMLSelectElement>(".br-skin-mode")!.addEventListener("change", (e) => { this.skinMode = (e.currentTarget as HTMLSelectElement).value || null; saveSkinFilters({ query: this.skinQuery, mode: this.skinMode }); void this.loadSkins(); });
-    window.addEventListener("keydown", this.shortcut);
-    this.renderRecentMaps();
   }
 
   destroy(): void {
@@ -873,6 +845,40 @@ export class BrowseView {
     stopPreview();
     this.el.remove();
   }
+}
+
+/** cards added at a time with "Only my maps" */
+const MINE_PAGE = 60;
+
+/** The library's sets that fit a search, in the shape the mirrors' come in. Ones osu! doesn't know
+ * have no page or cover there; the library page has them. */
+function mineFound(q: MirrorQuery): FoundSet[] {
+  const snap = store.snap;
+  if (!snap || !store.index) return [];
+  const found = filterLibrary(store.index, {
+    ...DEFAULT_FILTER, text: q.text, mode: q.mode ?? -1, keys: q.keys, srMin: q.srMin ?? 0, srMax: q.srMax ?? Infinity,
+    // the search's own default leaves nothing of the library out
+    status: sameStatus(q.status, [1, 2, 4]) ? [] : q.status,
+  });
+  const seen = new Set<number>();
+  const rows = found.sets.flatMap((r) => {
+    const s = snap.sets[r.set];
+    if (!s.onlineId || seen.has(s.onlineId)) return [];
+    seen.add(s.onlineId);
+    const maps = r.maps.map((i) => snap.maps[i]).sort((a, b) => a.sr - b.sr);
+    const set: FoundSet = {
+      id: s.onlineId, title: s.title, titleUnicode: s.titleUnicode, artist: s.artist, artistUnicode: s.artistUnicode, creator: s.creator,
+      status: s.status, ranked: s.ranked, plays: 0, favourites: 0, video: false,
+      maps: maps.map((m) => ({ id: m.onlineId ?? 0, mode: m.mode, version: m.version, sr: m.sr, cs: m.cs, ar: m.ar, od: m.od, bpm: m.bpm, length: m.length / 1000, circles: m.objects - m.holds, sliders: m.holds, matches: true })),
+    };
+    return [{ set, added: s.added ?? 0, plays: maps.reduce((n, m) => n + (m.best?.plays ?? 0), 0) }];
+  });
+  const by: Partial<Record<MirrorSort, (a: (typeof rows)[number], b: (typeof rows)[number]) => number>> = {
+    ranked: (a, b) => (b.set.ranked ?? 0) - (a.set.ranked ?? 0),
+    plays: (a, b) => b.plays - a.plays,
+    stars: (a, b) => (a.set.maps[0]?.sr ?? 0) - (b.set.maps[0]?.sr ?? 0),
+  };
+  return rows.sort(by[q.sort] ?? ((a, b) => b.added - a.added)).map((r) => r.set);
 }
 
 interface LibraryIndex {
@@ -905,12 +911,6 @@ function openLibrarySet(id: number): void {
 }
 
 const sameStatus = (a: number[], b: number[]) => a.length === b.length && b.every((v) => a.includes(v));
-const trim = (v: number) => String(Math.round(v * 10) / 10);
-
-function diffTip(m: FoundMap): string {
-  return `${m.mode === 3 ? `${Math.round(m.cs)}K · ` : ""}${m.version}`;
-}
-
 /** A set on its way into osu!lazer: where it is (a click opens Add beatmaps). */
 function stateHtml(st: SetImport): string {
   const share = st.total ? st.done / st.total : 0;
