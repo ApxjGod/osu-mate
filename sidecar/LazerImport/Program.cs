@@ -2,28 +2,28 @@ using System.Collections;
 using System.Reflection;
 using System.Text.Json;
 
-namespace FumenImport;
+namespace LazerImport;
 
 /// Imports beatmap archives into osu!lazer with lazer's own code. Started from a folder that holds
 /// the installed lazer's runtime and assemblies (hard links, see lazer_import.rs), so everything of
 /// lazer is in reach by name; it's used through reflection, which keeps this program independent of
-/// lazer's version — whether a version works is what `selftest` and Fumen's version list are for.
+/// lazer's version — whether a version works is what `selftest` and osu!mate's version list are for.
 ///
-///   fumen-import info                               lazer's version and database schema version
-///   fumen-import import <data-dir> [--repair] <archive>...
+///   osu-mate-import info                               lazer's version and database schema version
+///   osu-mate-import import <data-dir> [--repair] <archive>...
 ///                                                   into lazer's library (lazer must be closed);
 ///                                                   --repair first finishes sets imported earlier
 ///                                                   without their details (see Lazer.Process)
-///   fumen-import collections <data-dir> <json>      collections into lazer's (lazer must be closed)
-///   fumen-import delete <data-dir> <json>           sets deleted the way lazer's Delete does (lazer
+///   osu-mate-import collections <data-dir> <json>      collections into lazer's (lazer must be closed)
+///   osu-mate-import delete <data-dir> <json>           sets deleted the way lazer's Delete does (lazer
 ///                                                   must be closed)
-///   fumen-import selftest <empty-dir> <archive>     into a fresh library, twice
+///   osu-mate-import selftest <empty-dir> <archive>     into a fresh library, twice
 ///
-/// Output for Fumen: lines starting with "@fumen " followed by JSON (anything else is lazer's
+/// Output for osu!mate: lines starting with "@osu-mate " followed by JSON (anything else is lazer's
 /// logging and ignored). Exit codes: 0 done, 1 failed, 2 usage, 3 database schema doesn't match.
 internal static class Program
 {
-    private const string Mark = "@fumen ";
+    private const string Mark = "@osu-mate ";
 
     private static int Main(string[] args)
     {
@@ -58,7 +58,7 @@ internal static class Program
 
     private static int Usage()
     {
-        Console.Error.WriteLine("usage: fumen-import info | import <data-dir> [--repair] <archive>... | collections <data-dir> <json> | delete <data-dir> <json> | selftest <empty-dir> <archive>");
+        Console.Error.WriteLine("usage: osu-mate-import info | import <data-dir> [--repair] <archive>... | collections <data-dir> <json> | delete <data-dir> <json> | selftest <empty-dir> <archive>");
         return 2;
     }
 
@@ -198,7 +198,7 @@ internal static class Program
 
     /// Imports into a fresh lazer library in `dir` (rulesets set up like on lazer's first start),
     /// then again: lazer must keep the one set. What's in the database afterwards is checked by
-    /// Fumen with its own reader (the fumen-realm export).
+    /// osu!mate with its own reader (the osu-mate-reader export).
     private static int SelfTest(string dir, string file)
     {
         Directory.CreateDirectory(dir);
@@ -261,7 +261,7 @@ internal sealed class Lazer : IDisposable
     /// dynamic, which works at any version; the version itself is only on Realm's internal handle).
     public static ulong FileSchemaVersion(string realmFile)
     {
-        var tmp = Path.Combine(Path.GetTempPath(), $"fumen-schema-{Guid.NewGuid():N}");
+        var tmp = Path.Combine(Path.GetTempPath(), $"osu-mate-schema-{Guid.NewGuid():N}");
         Directory.CreateDirectory(tmp);
         try
         {
@@ -342,7 +342,7 @@ internal sealed class Lazer : IDisposable
                                  && a.ParameterType == taskType && b.ParameterType == paramsType && c.ParameterType == typeof(CancellationToken))
             ?? throw new MissingMethodException("BeatmapImporter.Import(ImportTask, ImportParameters, CancellationToken) is gone (lazer changed?)");
         // lazer deletes .osz archives it imported: hand it a copy, never the caller's file
-        var tmp = Path.Combine(Path.GetTempPath(), $"fumen-import-{Guid.NewGuid():N}");
+        var tmp = Path.Combine(Path.GetTempPath(), $"osu-mate-import-{Guid.NewGuid():N}");
         Directory.CreateDirectory(tmp);
         var copy = Path.Combine(tmp, Path.GetFileName(file));
         File.Copy(file, copy);
@@ -365,7 +365,7 @@ internal sealed class Lazer : IDisposable
 
     /// lazer's file for the online data cache (LocalCachedBeatmapMetadataSource), and how old it
     /// may be: lazer fetches a new one when it's older than a month, and making that source with
-    /// an older (or no) file would start the download from here — Fumen leaves that to lazer.
+    /// an older (or no) file would start the download from here — osu!mate leaves that to lazer.
     private const string OnlineCache = "online.db";
 
     private bool OnlineCacheFresh()
@@ -421,7 +421,7 @@ internal sealed class Lazer : IDisposable
         return (maps, status);
     }
 
-    /// Sets lazer's importer put in without what Process adds (by Fumen before it did that):
+    /// Sets lazer's importer put in without what Process adds (by osu!mate before it did that):
     /// a difficulty without a star rating, or with objects but no length and BPM.
     public List<Guid> Unprocessed()
     {

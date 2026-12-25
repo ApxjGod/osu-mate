@@ -170,7 +170,7 @@ mod tests {
     /// A real connection: the whole file, a range of it, and a wrong token.
     #[test]
     fn serves_files_and_ranges() {
-        let dir = std::env::temp_dir().join(format!("fumen-media-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("osu-mate-media-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let song = dir.join("song.ogg");
         let mut data = b"OggS".to_vec();

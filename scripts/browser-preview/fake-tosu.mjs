@@ -1,7 +1,7 @@
 // A stand-in for tosu (lib/tosu) on its port, for "Follow osu!" in the browser preview:
 //   node scripts/browser-preview/fake-tosu.mjs [port]
 // On another port than 24050 (when the real tosu runs), point the preview at it:
-//   localStorage["fumen-preview-tosu"] = "ws://127.0.0.1:<port>/websocket/v2"
+//   localStorage["osu-mate-preview-tosu"] = "ws://127.0.0.1:<port>/websocket/v2"
 // It plays a script like a round of osu!lazer (the MD5 is the preview map's index in hex, which
 // the preview shim takes back): map 9 in song select; started with DT, the menu's music running
 // on for a moment before the lead-in; a pause; the results; back to song select; map 5 started

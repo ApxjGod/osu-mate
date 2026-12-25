@@ -86,7 +86,7 @@ import { closeMenus, initControls, toast } from "./ui/controls";
 import { icon, injectIconSprite } from "./ui/icons";
 import { applyAppearance } from "./ui/theme";
 import {
-  addToCollection, collectionEvents, collectionMaps, DRAG_TYPE, fumenCollection, fumenCollections, initCollections, isSmart, smartFilter,
+  addToCollection, collectionEvents, collectionMaps, DRAG_TYPE, ownCollection, ownCollections, initCollections, isSmart, smartFilter,
 } from "./lib/collections";
 import { goalEvents, initGoals } from "./lib/goals-store";
 import { collectionMenu, newCollection } from "./views/actions";
@@ -341,8 +341,8 @@ function ensureSkills(): SkillsView {
 }
 
 function collectionView(id: string): LibraryView | null {
-  const mine = fumenCollection(id);
-  if (mine) return fumenCollectionView(id);
+  const mine = ownCollection(id);
+  if (mine) return ownCollectionView(id);
   const col = store.snap?.collections.find((c) => c.id === id);
   if (!col) return null;
   let v = collectionViews.get(id);
@@ -370,20 +370,20 @@ function collectionView(id: string): LibraryView | null {
 }
 
 /** One of osu!mate's collections: like lazer's, plus taking maps out, renaming and deleting. */
-function fumenCollectionView(id: string): LibraryView {
+function ownCollectionView(id: string): LibraryView {
   let v = collectionViews.get(id);
   if (!v) {
     const view: LibraryView = new LibraryView({
-      title: () => fumenCollection(id)?.name ?? t("Collection"),
+      title: () => ownCollection(id)?.name ?? t("Collection"),
       restrict: () => {
-        const c = fumenCollection(id);
+        const c = ownCollection(id);
         return c ? collectionMaps(c) : new Set();
       },
       subtitle: () => {
-        const c = fumenCollection(id);
+        const c = ownCollection(id);
         return c?.missing ? t("{n} not in your library", { n: num(c.missing) }) : "";
       },
-      emptyHint: isSmart(fumenCollection(id))
+      emptyHint: isSmart(ownCollection(id))
         ? t("Nothing in your library matches this search right now.")
         : t("Drag sets here from the library, or right-click a beatmap › Add to collection."),
       onQuery: (q) => syncSearchFrom(view, q),
@@ -400,7 +400,7 @@ function fumenCollectionView(id: string): LibraryView {
 
 /** A smart collection's search, into the library's filters to change it. */
 function editSearch(id: string): void {
-  const c = fumenCollection(id);
+  const c = ownCollection(id);
   if (!c) return;
   goSection({ name: "library" });
   ensureLibrary().editSmart(id, c.name, smartFilter(c));
@@ -410,7 +410,7 @@ collectionEvents.on("collections", () => {
   // pages of collections that are gone go; the others show what changed
   for (const [id, v] of collectionViews) {
     const lazer = store.snap?.collections.some((c) => c.id === id);
-    if (fumenCollection(id)) v.refresh();
+    if (ownCollection(id)) v.refresh();
     else if (!lazer) {
       if (active === v) goSection({ name: "library" });
       v.destroy();
@@ -566,13 +566,13 @@ function renderCollections(): void {
   const snap = store.snap;
   const lazer = (snap?.collections ?? []).filter((c) => !c.from);
   const stable = (snap?.collections ?? []).filter((c) => c.from === "stable");
-  const mine = snap ? fumenCollections() : [];
+  const mine = snap ? ownCollections() : [];
   sideBox.hidden = !snap;
-  const item = (id: string, name: string, maps: number[], fumen: boolean, smart = false) => {
+  const item = (id: string, name: string, maps: number[], own: boolean, smart = false) => {
     // cover: the first difficulty in the collection that has a background
     const mi = maps.find((i) => snap!.maps[i].bg ?? snap!.sets[snap!.maps[i].set].bg);
     const bg = mi !== undefined ? (snap!.maps[mi].bg ?? snap!.sets[snap!.maps[mi].set].bg) : undefined;
-    return `<button class="side-item reveal" type="button" data-id="${esc(id)}"${fumen && !smart ? " data-fumen" : ""}${smart ? " data-smart" : ""}>
+    return `<button class="side-item reveal" type="button" data-id="${esc(id)}"${own && !smart ? " data-own" : ""}${smart ? " data-smart" : ""}>
       <span class="side-cover${bg ? "" : " img-missing"}">${bg ? `<img src="${thumbUrl(bg, 160)}" alt="" loading="lazy" decoding="async" />` : icon("collection")}</span>
       <span class="side-label">${esc(name)}</span>${smart ? icon("sliders", "side-smart") : ""}<span class="side-count num">${num(maps.length)}</span>
     </button>`;
@@ -628,7 +628,7 @@ const dragIds = (e: DragEvent): string[] | null => {
     return null;
   }
 };
-const dropTarget = (e: DragEvent) => (e.target as Element).closest<HTMLElement>(".side-item[data-fumen], .side-box-add");
+const dropTarget = (e: DragEvent) => (e.target as Element).closest<HTMLElement>(".side-item[data-own], .side-box-add");
 sideBox.addEventListener("dragover", (e) => {
   if (!e.dataTransfer?.types.includes(DRAG_TYPE)) return;
   const t = dropTarget(e);

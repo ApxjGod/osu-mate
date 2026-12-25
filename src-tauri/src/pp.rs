@@ -310,7 +310,7 @@ mod tests {
                 text += &format!("{x},192,{t},1,0,0:0:0:0:\n");
             }
         }
-        let dir = std::env::temp_dir().join(format!("fumen-pp-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("osu-mate-pp-{tag}-{}", std::process::id()));
         let hash = format!("{:064x}", 0xfeed_u64);
         let path = paths::lazer_file(&dir, &hash).unwrap();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -354,21 +354,21 @@ mod tests {
 
     #[test]
     fn missing_chart() {
-        let dir = std::env::temp_dir().join(format!("fumen-pp-none-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("osu-mate-pp-none-{}", std::process::id()));
         let err = sheet(&paths::Files::lazer(&dir), &format!("{:064x}", 1), &[], 1.0, &[]).unwrap_err();
         assert_eq!(err.code(), "chart-missing");
     }
 
     /// Prices every synced osu! score with pp on a library difficulty of its own ruleset, from its
     /// statistics, and compares with what osu! gave it. Reads osu!mate's database, never writes:
-    /// `FUMEN_TEST_DB=%APPDATA%/dev.fumen.app/library.db FUMEN_TEST_STORAGE=%APPDATA%/osu cargo test pp::tests::real_scores -- --ignored --nocapture`
+    /// `OSU_MATE_TEST_DB=%APPDATA%/dev.osumate.desktop/library.db OSU_MATE_TEST_STORAGE=%APPDATA%/osu cargo test pp::tests::real_scores -- --ignored --nocapture`
     /// osu!stable scores in osu! are left out: osu! prices them with their stable score, which
     /// osu!mate doesn't keep. On 2026-10-21 all 413 others (mania 184, taiko 204, osu! 24, catch 1)
     /// came within 0.1%.
     #[test]
-    #[ignore = "needs FUMEN_TEST_DB (osu!mate's library.db) and FUMEN_TEST_STORAGE (lazer data folder)"]
+    #[ignore = "needs OSU_MATE_TEST_DB (osu!mate's library.db) and OSU_MATE_TEST_STORAGE (lazer data folder)"]
     fn real_scores() {
-        let (Some(db), Some(storage)) = (std::env::var_os("FUMEN_TEST_DB"), std::env::var_os("FUMEN_TEST_STORAGE")) else { return };
+        let (Some(db), Some(storage)) = (std::env::var_os("OSU_MATE_TEST_DB"), std::env::var_os("OSU_MATE_TEST_STORAGE")) else { return };
         let files = paths::Files::lazer(paths::resolve_lazer_storage(std::path::Path::new(&storage)));
         let conn = rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         let mut q = conn

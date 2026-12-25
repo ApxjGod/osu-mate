@@ -80,7 +80,7 @@ mod tests {
     fn osz(files: &[(&str, &str)]) -> std::path::PathBuf {
         static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let path = std::env::temp_dir().join(format!("fumen-archive-{}-{n}.osz", std::process::id()));
+        let path = std::env::temp_dir().join(format!("osu-mate-archive-{}-{n}.osz", std::process::id()));
         let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
         let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
         for (name, body) in files {
@@ -130,7 +130,7 @@ mod tests {
 
     #[test]
     fn not_a_zip_is_refused() {
-        let path = std::env::temp_dir().join(format!("fumen-archive-{}-junk.osz", std::process::id()));
+        let path = std::env::temp_dir().join(format!("osu-mate-archive-{}-junk.osz", std::process::id()));
         std::fs::write(&path, b"PK\x03\x04 not really a zip at all").unwrap();
         assert!(check_set(&path, 1).is_err());
         let _ = std::fs::remove_file(path);

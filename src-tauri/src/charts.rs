@@ -457,11 +457,11 @@ mod tests {
     }
 
     /// Analyses every difficulty of a real lazer install and prints what came out:
-    /// `FUMEN_TEST_STORAGE=%APPDATA%/osu FUMEN_TEST_EXPORT=<fumen-realm export> cargo test real_library -- --ignored --nocapture`
+    /// `OSU_MATE_TEST_STORAGE=%APPDATA%/osu OSU_MATE_TEST_EXPORT=<osu-mate-reader export> cargo test real_library -- --ignored --nocapture`
     #[test]
-    #[ignore = "needs FUMEN_TEST_STORAGE (lazer data folder) and FUMEN_TEST_EXPORT"]
+    #[ignore = "needs OSU_MATE_TEST_STORAGE (lazer data folder) and OSU_MATE_TEST_EXPORT"]
     fn real_library() {
-        let (Some(storage), Some(export)) = (std::env::var_os("FUMEN_TEST_STORAGE"), std::env::var_os("FUMEN_TEST_EXPORT")) else { return };
+        let (Some(storage), Some(export)) = (std::env::var_os("OSU_MATE_TEST_STORAGE"), std::env::var_os("OSU_MATE_TEST_EXPORT")) else { return };
         let storage = std::path::PathBuf::from(storage);
         let export: serde_json::Value = serde_json::from_slice(&std::fs::read(export).unwrap()).unwrap();
         let mut names = std::collections::HashMap::new();
@@ -498,18 +498,18 @@ mod tests {
     }
 
     /// Chart files for the browser preview (scripts/browser-preview), for every difficulty whose
-    /// title contains one of the comma-separated `FUMEN_PREVIEW_TITLES` (and every one already
+    /// title contains one of the comma-separated `OSU_MATE_PREVIEW_TITLES` (and every one already
     /// there, refreshed). osu!mania charts also get `dans`: the dan at every rate the panel offers,
     /// for the preview's `get_dan`, and `msds` the same for `get_msd`; every chart also comes with the mods that change it, as
     /// `<id>+HR.json` and so on:
-    /// `FUMEN_TEST_STORAGE=… FUMEN_TEST_EXPORT=… FUMEN_PREVIEW_TITLES="FREEDOM DiVE,Ready Steady"
-    ///  FUMEN_PREVIEW_CHARTS=../scripts/browser-preview/.cache/charts cargo test preview_charts -- --ignored`
+    /// `OSU_MATE_TEST_STORAGE=… OSU_MATE_TEST_EXPORT=… OSU_MATE_PREVIEW_TITLES="FREEDOM DiVE,Ready Steady"
+    ///  OSU_MATE_PREVIEW_CHARTS=../scripts/browser-preview/.cache/charts cargo test preview_charts -- --ignored`
     #[test]
     #[ignore = "writes chart files for the browser preview"]
     fn preview_charts() {
         let var = std::env::var_os;
         let (Some(storage), Some(export), Some(titles), Some(out)) =
-            (var("FUMEN_TEST_STORAGE"), var("FUMEN_TEST_EXPORT"), var("FUMEN_PREVIEW_TITLES"), var("FUMEN_PREVIEW_CHARTS"))
+            (var("OSU_MATE_TEST_STORAGE"), var("OSU_MATE_TEST_EXPORT"), var("OSU_MATE_PREVIEW_TITLES"), var("OSU_MATE_PREVIEW_CHARTS"))
         else {
             return;
         };

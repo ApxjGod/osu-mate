@@ -1379,7 +1379,7 @@ mod tests {
 
     #[test]
     fn serves_only_its_own_keys() {
-        let dir = std::env::temp_dir().join(format!("fumen-remux-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("osu-mate-remux-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("videos")).unwrap();
         let src = dir.join("v.avi");
         std::fs::write(&src, test_avi()).unwrap();
@@ -1398,13 +1398,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The library's .avi and .flv videos rewrapped into `FUMEN_REMUX_OUT`: run by hand
+    /// The library's .avi and .flv videos rewrapped into `OSU_MATE_REMUX_OUT`: run by hand
     /// (`cargo test --lib real_videos -- --ignored --nocapture`).
     #[test]
     #[ignore]
     fn real_videos() {
-        let out = PathBuf::from(std::env::var("FUMEN_REMUX_OUT").expect("FUMEN_REMUX_OUT"));
-        let files = std::env::var("FUMEN_REMUX_IN").expect("FUMEN_REMUX_IN");
+        let out = PathBuf::from(std::env::var("OSU_MATE_REMUX_OUT").expect("OSU_MATE_REMUX_OUT"));
+        let files = std::env::var("OSU_MATE_REMUX_IN").expect("OSU_MATE_REMUX_IN");
         std::fs::create_dir_all(&out).unwrap();
         let (mut done, mut skipped) = (0, 0);
         for line in std::fs::read_to_string(files).unwrap().lines() {

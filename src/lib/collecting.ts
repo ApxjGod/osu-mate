@@ -3,7 +3,7 @@
  * import, a set tried again, osu!stable reading its Songs folder later or a restart change nothing. */
 import { api, asApiError } from "./api";
 import { arrived } from "./arrived";
-import { collectionEvents, createCollection, fumenCollection, fumenCollections, loadCollections } from "./collections";
+import { collectionEvents, createCollection, ownCollection, ownCollections, loadCollections } from "./collections";
 import { t, tn } from "./i18n";
 import { keep, kept } from "./kept";
 import { events, store } from "./store";
@@ -19,14 +19,14 @@ export interface Collecting {
 /** Starts one: into `into`, the collection this osu!Collector one was put into before, or a new one
  * of the same name. */
 export async function startCollecting(c: CollectorCollection & { into?: string }): Promise<void> {
-  if (!fumenCollections().length) await loadCollections();
-  const before = c.id ? Object.entries(kept("collectors")).find(([id, from]) => from === c.id && fumenCollection(id))?.[0] : undefined;
+  if (!ownCollections().length) await loadCollections();
+  const before = c.id ? Object.entries(kept("collectors")).find(([id, from]) => from === c.id && ownCollection(id))?.[0] : undefined;
   const id = c.into ?? before ?? (await createCollection([...c.name.trim()].slice(0, 100).join("") || "osu!Collector"));
   if (!id) return;
   if (c.id) keep("collectors", { ...kept("collectors"), [id]: c.id });
   const old = kept("collecting").find((x) => x.collection === id)?.beatmaps ?? [];
   keep("collecting", [...kept("collecting").filter((x) => x.collection !== id), { collection: id, beatmaps: [...new Set([...old, ...c.beatmapIds])] }]);
-  toast(t("The maps go into your collection “{name}” as they arrive", { name: fumenCollection(id)?.name ?? c.name }), { kind: "success", timeout: 5000 });
+  toast(t("The maps go into your collection “{name}” as they arrive", { name: ownCollection(id)?.name ?? c.name }), { kind: "success", timeout: 5000 });
   await fill();
 }
 
@@ -38,10 +38,10 @@ async function fill(): Promise<void> {
   filling = true;
   try {
     for (const w of kept("collecting")) {
-      const c = fumenCollection(w.collection);
+      const c = ownCollection(w.collection);
       if (!c) {
         // deleted since; an empty list only means they aren't read yet
-        if (fumenCollections().length) keep("collecting", kept("collecting").filter((x) => x.collection !== w.collection));
+        if (ownCollections().length) keep("collecting", kept("collecting").filter((x) => x.collection !== w.collection));
         continue;
       }
       const { here, rest } = arrived(w.beatmaps, store.snap.maps);

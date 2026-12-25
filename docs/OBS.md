@@ -39,7 +39,7 @@ bigger tournament overlay (the one in Pools stays as it is).
 
 ## Look
 
-Kodama as osu!mate has it, adjusted for OBS:
+The app's design, adjusted for OBS:
 
 - Dark surfaces without outlines, text by white's opacity (t1–t4), small uppercase labels in t3,
   Instrument Sans, tabular numbers with a slightly tight spacing.

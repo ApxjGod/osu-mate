@@ -1,5 +1,5 @@
 /* ===========================================================================
-   The OBS pages (src/obs): transparent around what they show, Kodama's tokens
+   The OBS pages (src/obs): transparent around what they show, the app's tokens
    (tokens.css), no glass (a browser source can't see the scene behind it).
    Sizes in rem, and a rem is 1/67.5 of the source's height: 16px at 1080p, so
    the pages look the same at any size the source has.
@@ -334,7 +334,7 @@ body:not(.edit) .hud[data-results] :is([data-part="title"], [data-part="stars"],
 .hud-kps { position: absolute; top: 0; left: 0; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: rgba(255, 255, 255, 0.64); }
 .hud-part[data-align="end"] .hud-kps { left: auto; right: 0; }
 
-/* ── Fumen's lines: how it ended, letter by letter, and what that means against the tries before ── */
+/* ── osu!mate's lines: how it ended, letter by letter, and what that means against the tries before ── */
 .hud-part[data-part="lines"] .hud-in { position: relative; }
 .hud-endname { min-height: 1.4em; font-size: 1.05rem; font-weight: 700; letter-spacing: 0.32em; white-space: nowrap; color: rgba(255, 255, 255, 0.9); }
 .hud[data-end="fc"] .hud-endname { color: color-mix(in srgb, var(--accent-ink) 75%, white); }
@@ -351,8 +351,8 @@ body:not(.edit) .hud[data-results] :is([data-part="title"], [data-part="stars"],
 /* a fail greys the numbers and the map out; what it means stays in colour */
 .hud[data-end="fail"] .hud-part:is([data-part="title"], [data-part="stars"], [data-part="combo"], [data-part="hp"], [data-part="acc"], [data-part="pp"]) { filter: grayscale(1); opacity: 0.6; }
 
-/* ── being arranged in Fumen (views/hud-editor.ts): the parts stay in sight between maps, and
-   something stands in for Fumen's lines until the end brings the real ones ── */
+/* ── being arranged in osu!mate (views/hud-editor.ts): the parts stay in sight between maps, and
+   something stands in for osu!mate's lines until the end brings the real ones ── */
 .edit .hud:not([data-phase="play"]):not([data-phase="end"]) .hud-in { opacity: 0.4; transform: none; }
 /* the pulse while not playing stays in reach while the moments play */
 .edit .hud .hud-part[data-part="rest"] .hud-in { opacity: 0.4; transform: none; }

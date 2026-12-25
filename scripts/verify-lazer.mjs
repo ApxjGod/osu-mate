@@ -22,7 +22,7 @@ try {
   execFileSync("cargo", ["test", "--lib", test, "--", "--ignored", "--exact", "--nocapture", "--test-threads=1"], {
     cwd: join(root, "src-tauri"),
     stdio: "inherit",
-    env: { ...process.env, FUMEN_VERIFY_WRITE: check ? "" : "1" },
+    env: { ...process.env, OSU_MATE_VERIFY_WRITE: check ? "" : "1" },
   });
 } catch {
   console.error("\nlazer failed the verification; osu!mate's import stays off for this version.");

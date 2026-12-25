@@ -1,6 +1,6 @@
 //! Importing beatmap sets into osu!lazer: the one place osu!mate writes to lazer's data.
 //!
-//! The import itself is lazer's own code: `fumen-import` (sidecar/FumenImport) runs lazer's
+//! The import itself is lazer's own code: `osu-mate-import` (sidecar/LazerImport) runs lazer's
 //! `BeatmapImporter` on its `client.realm`, on the installed lazer's own .NET runtime. For that,
 //! lazer's install folder is hard-linked into osu!mate's cache (`lazer-host/<version>/`, no copies,
 //! nothing of lazer's touched) with the importer next to it.
@@ -37,16 +37,16 @@ use crate::error::{Error, Result};
 /// The tested-versions list as committed (also the fallback while GitHub can't be reached).
 const BUNDLED_COMPAT: &str = include_str!("../../lazer-compat.json");
 
-static IMPORTER_DLL: &[u8] = include_bytes!("../binaries/fumen-import/fumen-import.dll");
+static IMPORTER_DLL: &[u8] = include_bytes!("../binaries/osu-mate-import/osu-mate-import.dll");
 /// the importer's launcher, built for the system (and processor) osu!mate is built for
 #[cfg(windows)]
-static IMPORTER_EXE: &[u8] = include_bytes!("../binaries/fumen-import/fumen-import.exe");
+static IMPORTER_EXE: &[u8] = include_bytes!("../binaries/osu-mate-import/osu-mate-import.exe");
 #[cfg(not(windows))]
-static IMPORTER_EXE: &[u8] = include_bytes!("../binaries/fumen-import/fumen-import");
-const IMPORTER_NAME: &str = if cfg!(windows) { "fumen-import.exe" } else { "fumen-import" };
+static IMPORTER_EXE: &[u8] = include_bytes!("../binaries/osu-mate-import/osu-mate-import");
+const IMPORTER_NAME: &str = if cfg!(windows) { "osu-mate-import.exe" } else { "osu-mate-import" };
 
 /// Lines of the importer meant for osu!mate start with this.
-const MARK: &str = "@fumen ";
+const MARK: &str = "@osu-mate ";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -464,10 +464,10 @@ fn version_key(v: &str) -> Vec<u64> {
 pub fn host_dir(cache: &Path, lazer: &Installed) -> Result<PathBuf> {
     let root = cache.join("lazer-host");
     let dir = root.join(&lazer.version);
-    let ready = dir.join(".fumen-ready");
-    let fresh = std::fs::read(dir.join("fumen-import.dll")).is_ok_and(|b| b == IMPORTER_DLL)
+    let ready = dir.join(".osu-mate-ready");
+    let fresh = std::fs::read(dir.join("osu-mate-import.dll")).is_ok_and(|b| b == IMPORTER_DLL)
         && std::fs::read(dir.join(IMPORTER_NAME)).is_ok_and(|b| b == IMPORTER_EXE)
-        && dir.join("fumen-import.deps.json").is_file();
+        && dir.join("osu-mate-import.deps.json").is_file();
     if ready.is_file() && fresh {
         return Ok(dir);
     }
@@ -477,7 +477,7 @@ pub fn host_dir(cache: &Path, lazer: &Installed) -> Result<PathBuf> {
         }
     }
     link_tree(&lazer.dir, &dir)?;
-    std::fs::write(dir.join("fumen-import.dll"), IMPORTER_DLL)?;
+    std::fs::write(dir.join("osu-mate-import.dll"), IMPORTER_DLL)?;
     std::fs::write(dir.join(IMPORTER_NAME), IMPORTER_EXE)?;
     #[cfg(unix)]
     {
@@ -486,8 +486,8 @@ pub fn host_dir(cache: &Path, lazer: &Installed) -> Result<PathBuf> {
     }
     // started like lazer itself: its runtime settings (its .NET, self-contained) and its list of
     // assemblies and native libraries — without the list, .NET doesn't see a self-contained app
-    std::fs::copy(lazer.dir.join("osu!.runtimeconfig.json"), dir.join("fumen-import.runtimeconfig.json"))?;
-    std::fs::copy(lazer.dir.join("osu!.deps.json"), dir.join("fumen-import.deps.json"))?;
+    std::fs::copy(lazer.dir.join("osu!.runtimeconfig.json"), dir.join("osu-mate-import.runtimeconfig.json"))?;
+    std::fs::copy(lazer.dir.join("osu!.deps.json"), dir.join("osu-mate-import.deps.json"))?;
     std::fs::write(&ready, &lazer.version)?;
     Ok(dir)
 }
@@ -807,15 +807,15 @@ mod tests {
         out
     }
 
-    /// lazer's database at `realm` read by osu!mate's own reader (the fumen-realm sidecar).
+    /// lazer's database at `realm` read by osu!mate's own reader (the osu-mate-reader sidecar).
     fn export(realm: &Path, out: &Path) -> serde_json::Value {
         let bins = Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries");
         let reader = std::fs::read_dir(&bins)
             .unwrap()
             .flatten()
             .map(|e| e.path())
-            .find(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("fumen-realm-")))
-            .expect("the fumen-realm sidecar (npm run sidecar)");
+            .find(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("osu-mate-reader-")))
+            .expect("the osu-mate-reader sidecar (npm run sidecar)");
         let res = Command::new(reader).arg("export").arg(realm).arg(out).output().unwrap();
         assert!(res.status.success(), "export of {}: {}", realm.display(), String::from_utf8_lossy(&res.stderr));
         serde_json::from_slice(&std::fs::read(out).unwrap()).unwrap()
@@ -839,7 +839,7 @@ mod tests {
         let lazer = installed().expect("osu!lazer isn't installed");
         println!("lazer {} at {}", lazer.version, lazer.dir.display());
         assert!(!lazer_running(&lazer.dir), "lazer counts as running");
-        let work = std::env::temp_dir().join("fumen-fresh-lazer");
+        let work = std::env::temp_dir().join("osu-mate-fresh-lazer");
         let _ = std::fs::remove_dir_all(&work);
         std::fs::create_dir_all(&work).unwrap();
 
@@ -858,29 +858,29 @@ mod tests {
         assert_eq!(sets.len(), 1, "sets in the fresh library");
         let s = sets.values().next().unwrap();
         assert_eq!(s["onlineId"].as_u64(), Some(u64::from(set)), "set id");
-        println!("set {set} from {mirror}: imported by lazer's code, read back by fumen-realm ({} charts)", s["maps"].as_array().unwrap().len());
+        println!("set {set} from {mirror}: imported by lazer's code, read back by osu-mate-reader ({} charts)", s["maps"].as_array().unwrap().len());
         let _ = std::fs::remove_dir_all(&work);
     }
 
     /// The import tested against the installed lazer, end to end; on success with
-    /// FUMEN_VERIFY_WRITE=1 (only with lazer closed), its version goes into lazer-compat.json.
-    /// lazer's data folder: FUMEN_VERIFY_LAZER, or the usual one; a test set is downloaded.
+    /// OSU_MATE_VERIFY_WRITE=1 (only with lazer closed), its version goes into lazer-compat.json.
+    /// lazer's data folder: OSU_MATE_VERIFY_LAZER, or the usual one; a test set is downloaded.
     /// Nothing of lazer's is changed: the imports go into a fresh library and a copy of the real one.
     #[test]
     #[ignore = "tests the installed lazer; run with npm run verify-lazer"]
     fn verify_installed_lazer() {
         let lazer = installed().expect("osu!lazer isn't installed");
-        let write = std::env::var_os("FUMEN_VERIFY_WRITE").is_some_and(|v| v == "1");
+        let write = std::env::var_os("OSU_MATE_VERIFY_WRITE").is_some_and(|v| v == "1");
         // the copy of a database lazer has open may catch it mid-write: fine for a look, not for the list
         if lazer_running(&lazer.dir) {
             assert!(!write, "close osu!lazer first");
             println!("lazer is running: only checking");
         }
-        let storage = std::env::var_os("FUMEN_VERIFY_LAZER")
+        let storage = std::env::var_os("OSU_MATE_VERIFY_LAZER")
             .map(PathBuf::from)
             .or_else(|| crate::paths::default_lazer_dir().and_then(|d| crate::paths::inspect_lazer(&d)).map(|i| PathBuf::from(i.storage)))
-            .expect("lazer's data folder wasn't found; set FUMEN_VERIFY_LAZER");
-        let work = std::env::temp_dir().join("fumen-verify-lazer");
+            .expect("lazer's data folder wasn't found; set OSU_MATE_VERIFY_LAZER");
+        let work = std::env::temp_dir().join("osu-mate-verify-lazer");
         let _ = std::fs::remove_dir_all(&work);
         std::fs::create_dir_all(&work).unwrap();
         println!("lazer {} at {}, data at {}", lazer.version, lazer.dir.display(), storage.display());
@@ -1110,7 +1110,7 @@ mod tests {
 
     #[test]
     fn backups_keep_five() {
-        let dir = std::env::temp_dir().join(format!("fumen-backup-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("osu-mate-backup-test-{}", std::process::id()));
         let storage = dir.join("lazer");
         let backups = dir.join("backups");
         std::fs::create_dir_all(&storage).unwrap();

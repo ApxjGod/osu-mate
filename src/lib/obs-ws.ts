@@ -76,7 +76,7 @@ export class ObsSocket {
   request<T = Record<string, unknown>>(type: string, data: Record<string, unknown> = {}): Promise<T> {
     const ws = this.ws;
     if (!ws || !this.on) return Promise.reject(new Error("OBS isn't connected"));
-    const id = `fumen-${++this.n}`;
+    const id = `osu-mate-${++this.n}`;
     return new Promise<T>((ok, fail) => {
       const timer = window.setTimeout(() => {
         this.pending.delete(id);

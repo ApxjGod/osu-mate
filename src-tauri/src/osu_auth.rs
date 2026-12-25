@@ -541,7 +541,7 @@ mod tests {
     }
 
     fn temp(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("fumen-osu-auth-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("osu-mate-osu-auth-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
     }

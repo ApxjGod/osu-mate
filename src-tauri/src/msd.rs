@@ -321,11 +321,11 @@ mod tests {
     }
 
     /// osu!mate's MSD against a reference build of the same sources (mania-ai's DLL), on real charts:
-    /// `FUMEN_MSD_REF=<json: [{"p": .osu path, "m": overall at 1×}]> cargo test msd::tests::matches_reference -- --ignored`
+    /// `OSU_MATE_MSD_REF=<json: [{"p": .osu path, "m": overall at 1×}]> cargo test msd::tests::matches_reference -- --ignored`
     #[test]
     #[ignore = "needs real charts and reference values"]
     fn matches_reference() {
-        let Some(path) = std::env::var_os("FUMEN_MSD_REF") else { return };
+        let Some(path) = std::env::var_os("OSU_MATE_MSD_REF") else { return };
         let refs: Vec<serde_json::Value> = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
         for r in refs {
             let text = std::fs::read_to_string(r["p"].as_str().unwrap()).unwrap();

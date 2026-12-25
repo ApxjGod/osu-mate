@@ -82,7 +82,7 @@ mod tests {
 
     #[test]
     fn renames_only_clips_in_their_folder() {
-        let dir = std::env::temp_dir().join(format!("fumen-clips-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("osu-mate-clips-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("Replay 1.mp4");
         std::fs::write(&a, b"x").unwrap();

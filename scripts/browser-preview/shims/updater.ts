@@ -1,5 +1,5 @@
 // @tauri-apps/plugin-updater in the browser preview: no update, unless localStorage
-// "fumen-preview-update" names a version. Its download runs for a few seconds and then fails,
+// "osu-mate-preview-update" names a version. Its download runs for a few seconds and then fails,
 // since there's nothing to install here.
 type Progress = { event: "Started"; data: { contentLength?: number } } | { event: "Progress"; data: { chunkLength: number } } | { event: "Finished" };
 
@@ -7,7 +7,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function check(): Promise<unknown> {
   await sleep(600);
-  const version = localStorage.getItem("fumen-preview-update");
+  const version = localStorage.getItem("osu-mate-preview-update");
   if (!version) return null;
   return {
     version,

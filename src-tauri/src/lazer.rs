@@ -1,4 +1,4 @@
-//! osu!lazer import: run the `fumen-realm` sidecar, then load its JSON into SQLite.
+//! osu!lazer import: run the `osu-mate-reader` sidecar, then load its JSON into SQLite.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
@@ -12,7 +12,7 @@ use crate::db;
 use crate::error::{Error, Result};
 use crate::paths::LazerInstall;
 
-/// JSON shape version the sidecar writes (`format` field). Must match FumenRealm/Program.cs.
+/// JSON shape version the sidecar writes (`format` field). Must match LazerReader/Program.cs.
 const EXPORT_FORMAT: u32 = 1;
 
 // ── Sidecar ─────────────────────────────────────────────────────────────────
@@ -22,7 +22,7 @@ const EXPORT_FORMAT: u32 = 1;
 fn sidecar_path() -> Result<PathBuf> {
     let exe = std::env::current_exe()?;
     let dir = exe.parent().ok_or_else(|| Error::known("sidecar-missing", "No executable dir"))?;
-    let path = dir.join(if cfg!(windows) { "fumen-realm.exe" } else { "fumen-realm" });
+    let path = dir.join(if cfg!(windows) { "osu-mate-reader.exe" } else { "osu-mate-reader" });
     if path.is_file() {
         Ok(path)
     } else {
@@ -46,7 +46,7 @@ fn sidecar_command() -> Result<Command> {
     Ok(cmd)
 }
 
-/// Runs `fumen-realm export`, forwarding its progress lines.
+/// Runs `osu-mate-reader export`, forwarding its progress lines.
 pub fn run_export(
     storage: &Path,
     out: &Path,
@@ -82,7 +82,7 @@ pub fn run_export(
     Err(sidecar_error(&err_text))
 }
 
-/// Runs `fumen-realm skin-resources`: lazer's built-in skin textures from `dll` into `out`.
+/// Runs `osu-mate-reader skin-resources`: lazer's built-in skin textures from `dll` into `out`.
 pub fn run_skin_resources(dll: &Path, out: &Path) -> Result<()> {
     let mut cmd = sidecar_command()?;
     cmd.arg("skin-resources").arg(dll).arg(out);
@@ -534,12 +534,12 @@ mod tests {
         assert_eq!(most_common(v.into_iter()), None);
     }
 
-    /// End-to-end on a real export: `FUMEN_TEST_EXPORT=<json> cargo test -- --ignored`.
+    /// End-to-end on a real export: `OSU_MATE_TEST_EXPORT=<json> cargo test -- --ignored`.
     #[test]
-    #[ignore = "needs FUMEN_TEST_EXPORT pointing at a fumen-realm export"]
+    #[ignore = "needs OSU_MATE_TEST_EXPORT pointing at a osu-mate-reader export"]
     fn import_real_export() {
-        let Some(json) = std::env::var_os("FUMEN_TEST_EXPORT") else { return };
-        let dir = std::env::temp_dir().join(format!("fumen-import-test-{}", std::process::id()));
+        let Some(json) = std::env::var_os("OSU_MATE_TEST_EXPORT") else { return };
+        let dir = std::env::temp_dir().join(format!("osu-mate-import-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let mut conn = db::open(&dir.join("t.db")).unwrap();
         let install = LazerInstall { path: "x".into(), storage: "x".into(), realm_size: 1, realm_modified: 1 };
@@ -551,8 +551,8 @@ mod tests {
         let again = import(&mut conn, Path::new(&json), &install).unwrap();
         assert_eq!(counts.maps, again.maps);
 
-        // with lazer's files at hand (FUMEN_TEST_STORAGE), the snapshot carries the chart analysis too
-        if let Some(storage) = std::env::var_os("FUMEN_TEST_STORAGE") {
+        // with lazer's files at hand (OSU_MATE_TEST_STORAGE), the snapshot carries the chart analysis too
+        if let Some(storage) = std::env::var_os("OSU_MATE_TEST_STORAGE") {
             let hashes = crate::charts::pending(&conn).unwrap();
             let rows = crate::charts::analyse_batch(&crate::paths::Files::lazer(&storage), &hashes);
             crate::charts::store(&mut conn, &rows).unwrap();
@@ -581,7 +581,7 @@ mod tests {
         assert_eq!(v["maps"].as_array().unwrap().len(), counts.maps);
         assert_eq!(v["collections"].as_array().unwrap().len(), counts.collections);
         // feeds the browser preview (scripts/browser-preview)
-        if let Some(out) = std::env::var_os("FUMEN_SNAPSHOT_OUT") {
+        if let Some(out) = std::env::var_os("OSU_MATE_SNAPSHOT_OUT") {
             std::fs::write(out, &snap).unwrap();
         }
         drop(conn);

@@ -54,12 +54,12 @@ mod tests {
 
     /// Writes this port's numbers for a list of `.osu` files (one path per line), to compare
     /// with ManiaMapAnalyser's own:
-    /// `FUMEN_MMA_LIST=list.txt FUMEN_MMA_OUT=rust.jsonl [FUMEN_MMA_RATE=1.5] cargo test mma::tests::compare -- --ignored`
+    /// `OSU_MATE_MMA_LIST=list.txt OSU_MATE_MMA_OUT=rust.jsonl [OSU_MATE_MMA_RATE=1.5] cargo test mma::tests::compare -- --ignored`
     #[test]
-    #[ignore = "needs FUMEN_MMA_LIST and FUMEN_MMA_OUT"]
+    #[ignore = "needs OSU_MATE_MMA_LIST and OSU_MATE_MMA_OUT"]
     fn compare() {
-        let (Some(list), Some(out)) = (std::env::var_os("FUMEN_MMA_LIST"), std::env::var_os("FUMEN_MMA_OUT")) else { return };
-        let rate: f64 = std::env::var("FUMEN_MMA_RATE").ok().and_then(|r| r.parse().ok()).unwrap_or(1.0);
+        let (Some(list), Some(out)) = (std::env::var_os("OSU_MATE_MMA_LIST"), std::env::var_os("OSU_MATE_MMA_OUT")) else { return };
+        let rate: f64 = std::env::var("OSU_MATE_MMA_RATE").ok().and_then(|r| r.parse().ok()).unwrap_or(1.0);
         let mut lines = Vec::new();
         let t = std::time::Instant::now();
         for path in std::fs::read_to_string(list).unwrap().lines().filter(|l| !l.is_empty()) {

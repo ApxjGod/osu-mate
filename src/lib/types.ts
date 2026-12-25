@@ -100,7 +100,7 @@ export interface CollectionRow {
 
 /** One of osu!mate's own collections: difficulties by the library's ids (it keeps their MD5s, so
  * ones not in the library are kept and counted as missing). */
-export interface FumenCollection {
+export interface OwnCollection {
   id: string;
   name: string;
   /** unix ms */

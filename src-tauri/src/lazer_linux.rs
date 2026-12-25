@@ -49,10 +49,10 @@ pub fn is_lazer_appimage(name: &str) -> bool {
     n.starts_with("osu") && !n.starts_with("osu!mate") && n.ends_with(".appimage")
 }
 
-/// osu!mate's cache for unpacked AppImages: `$XDG_CACHE_HOME/dev.fumen.app/lazer-appimage`.
+/// osu!mate's cache for unpacked AppImages: `$XDG_CACHE_HOME/dev.osumate.desktop/lazer-appimage`.
 fn appimage_cache(home: &Path) -> PathBuf {
     let base = std::env::var_os("XDG_CACHE_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.join(".cache"));
-    base.join("dev.fumen.app").join("lazer-appimage")
+    base.join("dev.osumate.desktop").join("lazer-appimage")
 }
 
 /// one unpacking at a time
@@ -110,7 +110,7 @@ fn unpack_appimage(image: &Path, home: &Path) -> Option<PathBuf> {
     let dir = cache.join(format!("{}-{stamp}", meta.len()));
     let _lock = UNPACKING.lock().unwrap_or_else(|e| e.into_inner());
     let root = dir.join("squashfs-root");
-    if !dir.join(".fumen-ready").is_file() {
+    if !dir.join(".osu-mate-ready").is_file() {
         if let Ok(entries) = std::fs::read_dir(&cache) {
             for e in entries.flatten() {
                 let _ = std::fs::remove_dir_all(e.path());
@@ -129,7 +129,7 @@ fn unpack_appimage(image: &Path, home: &Path) -> Option<PathBuf> {
             let _ = std::fs::remove_dir_all(&dir);
             return None;
         }
-        std::fs::write(dir.join(".fumen-ready"), image.to_string_lossy().as_bytes()).ok()?;
+        std::fs::write(dir.join(".osu-mate-ready"), image.to_string_lossy().as_bytes()).ok()?;
     }
     find_assemblies(&root, 3)
 }
@@ -271,7 +271,7 @@ mod tests {
     fn process_names() {
         assert!(is_lazer_process("osu!\n"));
         assert!(!is_lazer_process("osu-wine\n"));
-        assert!(!is_lazer_process("fumen\n"));
+        assert!(!is_lazer_process("osu-mate\n"));
     }
 
     #[test]
@@ -283,7 +283,7 @@ mod tests {
 
     #[test]
     fn finds_assemblies_below() {
-        let root = std::env::temp_dir().join(format!("fumen-lazer-find-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("osu-mate-lazer-find-{}", std::process::id()));
         let bin = root.join("squashfs-root").join("usr").join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::write(bin.join("osu.Game.dll"), b"").unwrap();

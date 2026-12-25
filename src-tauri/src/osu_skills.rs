@@ -1355,7 +1355,7 @@ pub fn skills(read: impl Fn(&str) -> Option<Vec<u8>>, db: &Mutex<Connection>, ha
             metadata_only_count: missing,
             failed_difficulty_count: failed,
             method: MODEL_VERSION.to_string(),
-            engine: "rosu-pp (fumen backend)".to_string(),
+            engine: "rosu-pp (osu!mate)".to_string(),
             comfort_stars: round2(quantile(&stars, 0.5)),
             peak_stars: round2(quantile(&stars, 0.95)),
             preferred_ar: [round2(quantile(&ars, 0.25)), round2(quantile(&ars, 0.75))],

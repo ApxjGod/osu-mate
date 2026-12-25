@@ -423,7 +423,7 @@ mod tests {
     // one test: the server is one per process
     #[test]
     fn serves_only_what_is_on_stream() {
-        let dir = std::env::temp_dir().join(format!("fumen-overlay-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("osu-mate-overlay-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let art = dir.join("a.jpg");
         std::fs::write(&art, b"jpeg").unwrap();

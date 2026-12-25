@@ -32,7 +32,7 @@ pub fn put(osz: &Path, songs: &Path, set: u32) -> Result<()> {
     if target.exists() {
         return Err(Error::known("stable-waiting", "Already waiting in osu!stable's Songs folder"));
     }
-    let part = songs.join(format!("{set}.osz.fumen-part"));
+    let part = songs.join(format!("{set}.osz.osu-mate-part"));
     let result = std::fs::copy(osz, &part).and_then(|_| std::fs::rename(&part, &target));
     if result.is_err() {
         let _ = std::fs::remove_file(&part);
@@ -48,7 +48,7 @@ mod tests {
 
     #[test]
     fn a_set_goes_into_the_songs_folder_once() {
-        let dir = std::env::temp_dir().join(format!("fumen-stable-songs-drop-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("osu-mate-stable-songs-drop-{}", std::process::id()));
         let songs = dir.join("Songs");
         std::fs::create_dir_all(&songs).unwrap();
         let dl = dir.join("123.osz");
@@ -59,7 +59,7 @@ mod tests {
         assert!(waiting(&songs, 123));
         assert_eq!(std::fs::read(songs.join("123.osz")).unwrap(), b"osz");
         assert!(!dl.exists(), "the download is gone");
-        assert!(!songs.join("123.osz.fumen-part").exists());
+        assert!(!songs.join("123.osz.osu-mate-part").exists());
 
         // never replaced
         std::fs::write(&dl, b"other").unwrap();

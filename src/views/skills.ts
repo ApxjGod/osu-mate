@@ -187,7 +187,7 @@ export class SkillsView {
       () => this.render(),
       () => this.render(),
     );
-    if (import.meta.env.DEV) (window as unknown as { __fumenSkills?: SkillsView }).__fumenSkills = this;
+    if (import.meta.env.DEV) (window as unknown as { __skillsView?: SkillsView }).__skillsView = this;
   }
 
   /** Shows one game's skills. */

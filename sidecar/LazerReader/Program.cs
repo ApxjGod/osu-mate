@@ -1,8 +1,8 @@
-// fumen-realm — exports osu!lazer's library (client.realm) to JSON for Fumen.
+// osu-mate-reader — exports osu!lazer's library (client.realm) to JSON for osu!mate.
 //
-//   fumen-realm export <client.realm> <out.json>   full export, progress lines on stdout
-//   fumen-realm probe  <client.realm>              counts only (diagnostics)
-//   fumen-realm skin-resources <osu.Game.Resources.dll> <out-dir>
+//   osu-mate-reader export <client.realm> <out.json>   full export, progress lines on stdout
+//   osu-mate-reader probe  <client.realm>              counts only (diagnostics)
+//   osu-mate-reader skin-resources <osu.Game.Resources.dll> <out-dir>
 //                                                  lazer's built-in classic/retro skin textures
 //
 // Safety: the live database is never opened. It is copied (sharing read/write with a running
@@ -19,11 +19,11 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using Realms;
 
-namespace FumenRealm;
+namespace LazerReader;
 
 internal static class Program
 {
-    /// Bump when the JSON shape changes; Fumen refuses documents it doesn't understand.
+    /// Bump when the JSON shape changes; osu!mate refuses documents it doesn't understand.
     private const int FormatVersion = 1;
 
     private static int Main(string[] args)
@@ -38,7 +38,7 @@ internal static class Program
                 _ => Usage(),
             };
         }
-        catch (FumenException e)
+        catch (ExportException e)
         {
             Console.Error.WriteLine($"error {e.Code} {e.Message}");
             return e.Code == "unsupported-format" ? 3 : 1;
@@ -52,7 +52,7 @@ internal static class Program
 
     private static int Usage()
     {
-        Console.Error.WriteLine("usage: fumen-realm export <client.realm> <out.json> | probe <client.realm> | skin-resources <dll> <out-dir>");
+        Console.Error.WriteLine("usage: osu-mate-reader export <client.realm> <out.json> | probe <client.realm> | skin-resources <dll> <out-dir>");
         return 2;
     }
 
@@ -124,7 +124,7 @@ internal static class Program
     }
 }
 
-internal sealed class FumenException(string code, string message) : Exception(message)
+internal sealed class ExportException(string code, string message) : Exception(message)
 {
     public string Code { get; } = code;
 }
@@ -144,13 +144,13 @@ internal sealed class RealmSession : IDisposable
     public static RealmSession Open(string realmPath)
     {
         if (!File.Exists(realmPath))
-            throw new FumenException("not-found", $"No database at {realmPath}");
+            throw new ExportException("not-found", $"No database at {realmPath}");
 
         // lazer may commit while we copy; a torn copy fails to open → copy once more.
         Exception? last = null;
         for (var attempt = 0; attempt < 3; attempt++)
         {
-            var dir = Path.Combine(Path.GetTempPath(), "fumen-realm", Guid.NewGuid().ToString("N"));
+            var dir = Path.Combine(Path.GetTempPath(), "osu-mate-reader", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             var copy = Path.Combine(dir, "client.realm");
             try
@@ -167,12 +167,12 @@ internal sealed class RealmSession : IDisposable
                 last = e;
                 TryDelete(dir);
                 if (IsFormatError(e))
-                    throw new FumenException("unsupported-format",
+                    throw new ExportException("unsupported-format",
                         "This osu!lazer version uses a newer database format than osu!mate understands. Update osu!mate.");
                 Thread.Sleep(400);
             }
         }
-        throw new FumenException("open-failed", last?.Message ?? "Could not open the database");
+        throw new ExportException("open-failed", last?.Message ?? "Could not open the database");
     }
 
     private static bool IsFormatError(Exception e)

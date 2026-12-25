@@ -81,7 +81,7 @@ export const compareEvents = new Emitter<{ compare: CompareState | null }>();
 
 export const compareNow = (): CompareState | null => state;
 
-const RECENT_KEY = "fumen-compare-recent";
+const RECENT_KEY = "osu-mate-compare-recent";
 const RECENT_MAX = 6;
 
 /** Players compared lately, newest first. */

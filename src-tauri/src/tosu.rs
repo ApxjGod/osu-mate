@@ -263,7 +263,7 @@ mod tests {
 
     #[test]
     fn only_tosu_is_tosu() {
-        let dir = std::env::temp_dir().join(format!("fumen-tosu-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("osu-mate-tosu-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let name = if cfg!(windows) { "tosu.exe" } else { "tosu" };
         let other = if cfg!(windows) { "osu!.exe" } else { "osu" };

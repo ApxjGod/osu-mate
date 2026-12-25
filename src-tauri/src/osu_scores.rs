@@ -1340,11 +1340,11 @@ fn ssr_missing(conn: &Connection, files: &crate::paths::Files, lib: &Library, pl
 #[cfg(test)]
 mod ssr_tests {
     /// Every osu!mania pass's SSR on a copy of a real library, timed twice (the second from the cache):
-    /// `FUMEN_TEST_DB=<copy of library.db> FUMEN_TEST_STORAGE=<lazer folder> cargo test ssr_tests -- --ignored --nocapture`
+    /// `OSU_MATE_TEST_DB=<copy of library.db> OSU_MATE_TEST_STORAGE=<lazer folder> cargo test ssr_tests -- --ignored --nocapture`
     #[test]
     #[ignore = "needs a copy of a real library"]
     fn real_history() {
-        let (Some(db), Some(storage)) = (std::env::var_os("FUMEN_TEST_DB"), std::env::var_os("FUMEN_TEST_STORAGE")) else { return };
+        let (Some(db), Some(storage)) = (std::env::var_os("OSU_MATE_TEST_DB"), std::env::var_os("OSU_MATE_TEST_STORAGE")) else { return };
         let conn = crate::db::open(std::path::Path::new(&db)).unwrap();
         let files = crate::paths::Files::lazer(storage);
         for round in 0..2 {
@@ -1514,7 +1514,7 @@ mod tests {
     }
 
     fn temp_db(name: &str) -> (std::path::PathBuf, Connection) {
-        let dir = std::env::temp_dir().join(format!("fumen-osu-scores-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("osu-mate-osu-scores-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let conn = db::open(&dir.join("t.db")).unwrap();
         conn.execute_batch(
@@ -1755,15 +1755,15 @@ mod tests {
 
     /// Syncs osu!mate's real library (a copy) with osu! and prints what came back. Uses the stored
     /// login only while its token is fresh: renewing it would rotate the refresh token and log the
-    /// real app out. `FUMEN_HISTORY_OUT` / `FUMEN_SNAPSHOT_OUT`: also write the history / library
+    /// real app out. `OSU_MATE_HISTORY_OUT` / `OSU_MATE_SNAPSHOT_OUT`: also write the history / library
     /// snapshot JSON there (the browser preview's scripts/browser-preview/.cache/history.json and
     /// snapshot.json).
     ///   cargo test --lib osu_scores::tests::real_library -- --ignored --nocapture
     #[test]
     #[ignore]
     fn real_library() {
-        let data = std::path::PathBuf::from(std::env::var("APPDATA").unwrap()).join("dev.fumen.app");
-        let dir = std::env::temp_dir().join(format!("fumen-real-history-{}", std::process::id()));
+        let data = std::path::PathBuf::from(std::env::var("APPDATA").unwrap()).join("dev.osumate.desktop");
+        let dir = std::env::temp_dir().join(format!("osu-mate-real-history-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         for name in ["library.db", "library.db-wal", "osu-account.json"] {
@@ -1792,10 +1792,10 @@ mod tests {
         let t = std::time::Instant::now();
         let files = crate::paths::default_lazer_dir().and_then(|d| crate::paths::inspect_lazer(&d)).map(|i| crate::paths::Files::lazer(i.storage));
         let json = history_json(&conn, crate::osu_auth::account(&dir).as_ref(), files.as_ref()).unwrap();
-        if let Some(out) = std::env::var_os("FUMEN_HISTORY_OUT") {
+        if let Some(out) = std::env::var_os("OSU_MATE_HISTORY_OUT") {
             std::fs::write(out, &json).unwrap();
         }
-        if let Some(out) = std::env::var_os("FUMEN_SNAPSHOT_OUT") {
+        if let Some(out) = std::env::var_os("OSU_MATE_SNAPSHOT_OUT") {
             std::fs::write(out, crate::library::snapshot_json(&conn).unwrap()).unwrap();
         }
         let h: Value = serde_json::from_slice(&json).unwrap();
@@ -1925,7 +1925,7 @@ mod tests {
         assert_eq!(seen, vec![100, 102, 102, 102, 102, 104]);
 
         // a synced score on set 99 (known) and on set 400 (only osu!mate has it)
-        let dir = std::env::temp_dir().join(format!("fumen-played-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("osu-mate-played-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let conn = db::open(&dir.join("t.db")).unwrap();
         conn.execute_batch(

@@ -35,7 +35,7 @@
 .imp-lazer.off { background: var(--danger-soft); color: var(--t1); }
 .imp-lazer.off .imp-lazer-ic { color: var(--danger); }
 
-/* sets an older Fumen left without details: a quiet line with its fix */
+/* sets an older osu!mate left without details: a quiet line with its fix */
 .imp-repair {
   display: flex;
   align-items: center;

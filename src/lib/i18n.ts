@@ -9,6 +9,7 @@
  *   localStorage too, next to the preference in osu!mate's settings. Changing it reloads the window.
  * - Numbers, dates and relative times follow the language (`locale`).
  * - What the Rust side says (errors, lazer's state, import rows) goes through `fromRust()`. */
+import "./saved-names";
 import { de, rust } from "../locales/de";
 
 export type Lang = "en" | "de";
@@ -17,7 +18,7 @@ export const LANGS: { id: Lang; label: string }[] = [
   { id: "de", label: "Deutsch" },
 ];
 
-const KEY = "fumen.lang";
+const KEY = "osu-mate.lang";
 
 const isLang = (v: unknown): v is Lang => v === "en" || v === "de";
 

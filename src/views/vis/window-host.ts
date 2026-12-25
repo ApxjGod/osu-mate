@@ -1,7 +1,7 @@
 /* window-host.ts — the window's visualizer plays from osu!mate's player: its song through the
  * analysers (lib/eq), at the time you hear it, and answers osu! while osu!mate plays along with it
  * (Follow osu!). */
-import { api, fileUrl, fumenUrl, mediaUrl, thumbUrl } from "../../lib/api";
+import { api, fileUrl, appUrl, mediaUrl, thumbUrl } from "../../lib/api";
 import { loadChart } from "../../lib/charts";
 import { analysers, outputLatency } from "../../lib/eq";
 import { follow } from "../../lib/tosu-follow";
@@ -28,6 +28,6 @@ export const windowHost: VisHost = {
     api.mapStoryboard(map).then((s) => {
       if (!s) return null;
       const files = new Map(s.files.map(([name, path]) => [normName(name), path]));
-      return { osu: s.osu, osb: s.osb, url: (name: string) => (files.has(name) ? fumenUrl(files.get(name)!) : null) };
+      return { osu: s.osu, osb: s.osb, url: (name: string) => (files.has(name) ? appUrl(files.get(name)!) : null) };
     }),
 };

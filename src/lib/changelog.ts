@@ -13,7 +13,7 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = data;
 
-const SEEN_KEY = "fumen.seenVersion";
+const SEEN_KEY = "osu-mate.seenVersion";
 
 /** -1, 0 or 1 as `a` is older, the same or newer than `b` ("1.3.10" > "1.3.9") */
 export function compareVersions(a: string, b: string): number {

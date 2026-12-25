@@ -1,7 +1,7 @@
 /* palette.ts — Ctrl+K: type a few letters and go: pages, settings, collections, things to do, and
  * any map in the library. */
 import { thumbUrl } from "../lib/api";
-import { fumenCollections } from "../lib/collections";
+import { ownCollections } from "../lib/collections";
 import { displayArtist, displayTitle, esc, stars } from "../lib/format";
 import { goSection, type Route } from "../lib/router";
 import { DEFAULT_FILTER, filterLibrary } from "../lib/search";
@@ -62,7 +62,7 @@ function places(): Entry[] {
     { label: t("Show the tour"), sub: t("Action"), icon: "compass", run: () => startTour() },
     { label: t("Report a problem"), sub: t("Action"), icon: "flag", run: () => void openReport() },
     { label: t("Play or pause"), sub: t("Action"), icon: "play", run: () => player.toggle() },
-    ...fumenCollections().map((c): Entry => ({ label: c.name, sub: t("Collection"), icon: "collection", run: () => goSection({ name: "collection", id: c.id }) })),
+    ...ownCollections().map((c): Entry => ({ label: c.name, sub: t("Collection"), icon: "collection", run: () => goSection({ name: "collection", id: c.id }) })),
   ];
 }
 

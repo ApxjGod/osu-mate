@@ -13,7 +13,7 @@ import { displayArtist, displayTitle, duration, esc, num, pct, rankInfo, relativ
 import { events, setPrefs, store } from "../lib/store";
 import type { LivePlay, SetRow } from "../lib/types";
 import { isBest, playMods, rankNumber, sessionStart, summary } from "../lib/live";
-import { collectionMaps, collectionEvents, fumenCollections } from "../lib/collections";
+import { collectionMaps, collectionEvents, ownCollections } from "../lib/collections";
 import { currentContext, goalEvents, goalsNow } from "../lib/goals-store";
 import { goalNow, goalTarget, goalTitle, goalValue, progress } from "../lib/goals";
 import { historyEvents, historyNow, loadHistory } from "../lib/history";
@@ -446,7 +446,7 @@ export class HomeView {
       return out;
     };
     const all = [
-      ...fumenCollections().map((c) => {
+      ...ownCollections().map((c) => {
         const maps = collectionMaps(c);
         return { id: c.id, name: c.name, count: maps.size, covers: covers(maps) };
       }),

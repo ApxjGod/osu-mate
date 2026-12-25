@@ -1026,9 +1026,9 @@ mod tests {
     #[ignore]
     fn mirrors_answer() {
         assert_eq!(set_of_beatmap(75).unwrap(), 1);
-        let dir = std::env::temp_dir().join(format!("fumen-mirrors-{}", std::process::id()));
-        // FUMEN_MIRRORS=osu.direct,nekoha.moe: only those
-        let only = std::env::var("FUMEN_MIRRORS").ok();
+        let dir = std::env::temp_dir().join(format!("osu-mate-mirrors-{}", std::process::id()));
+        // OSU_MATE_MIRRORS=osu.direct,nekoha.moe: only those
+        let only = std::env::var("OSU_MATE_MIRRORS").ok();
         for mirror in MIRRORS.iter().filter(|m| only.as_ref().is_none_or(|o| o.split(',').any(|n| n == m.name))) {
             let out = dir.join(format!("{}.part", mirror.name));
             std::fs::create_dir_all(&dir).unwrap();

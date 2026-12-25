@@ -15,7 +15,7 @@ import { icon } from "../ui/icons";
 import { demoParts, obsConfig } from "./obs-feed";
 
 /** the screenshot behind the frame (a JPEG, 1280 × 720, only for arranging) */
-const SHOT_KEY = "fumen.hudShot";
+const SHOT_KEY = "osu-mate.hudShot";
 /** px a part snaps from */
 const SNAP = 7;
 /** the smallest a line or the lamps' area gets, 0–1 of the source */
@@ -64,8 +64,8 @@ const MOMENTS: { id: Moment; label: () => string }[] = [
 
 /** The page in the frame, once it's there (src/obs/main.ts, src/obs/hud.ts). */
 interface ObsWindow extends Window {
-  fumenObs?: { take(name: string, value: unknown): void; play(): void; pause(): void; moment(m: Moment): void; running(): boolean };
-  fumenHud?: { rects(): Partial<Record<HudPartId, Rect>> };
+  mateObs?: { take(name: string, value: unknown): void; play(): void; pause(): void; moment(m: Moment): void; running(): boolean };
+  mateHud?: { rects(): Partial<Record<HudPartId, Rect>> };
 }
 
 interface Drag {
@@ -176,7 +176,7 @@ export function openHudEditor(): void {
   const win = (): ObsWindow | null => frame.contentWindow as ObsWindow | null;
 
   // ── the layout: to the frame at once, to osu!mate's settings (and so to OBS) a little behind ──
-  const tell = (): void => win()?.fumenObs?.take("config", { ...obsConfig(), hud: look });
+  const tell = (): void => win()?.mateObs?.take("config", { ...obsConfig(), hud: look });
   let savedAt = 0;
   let saveTimer = 0;
   let dirty = false;
@@ -274,13 +274,13 @@ export function openHudEditor(): void {
   // ── the page in the frame: told the layout, a stand-in map and tries, then the demo plays ──
   const hook = window.setInterval(() => {
     const w = win();
-    if (!w?.fumenObs) return;
+    if (!w?.mateObs) return;
     clearInterval(hook);
     tell();
     void demoParts().then(({ map, tries }) => {
       if (!open) return;
-      w.fumenObs?.take("tries", tries);
-      w.fumenObs?.take("map", map);
+      w.mateObs?.take("tries", tries);
+      w.mateObs?.take("map", map);
       mapBg = map?.bg ?? null;
       backdrop();
     });
@@ -291,7 +291,7 @@ export function openHudEditor(): void {
   const tick = (): void => {
     raf = requestAnimationFrame(tick);
     const w = win();
-    const hud = w?.fumenHud;
+    const hud = w?.mateHud;
     if (!hud) return;
     rects = hud.rects();
     for (const { id } of HUD_PARTS) {
@@ -308,7 +308,7 @@ export function openHudEditor(): void {
       b.dataset.near = r.y < 0.07 ? "top" : "";
       b.dataset.end = r.x + r.w / 2 > 0.6 ? "1" : "";
     }
-    const running = w.fumenObs?.running() ?? true;
+    const running = w.mateObs?.running() ?? true;
     if (playBtn.dataset.running !== String(running)) {
       playBtn.dataset.running = String(running);
       playBtn.innerHTML = icon(running ? "pause" : "play");
@@ -445,14 +445,14 @@ export function openHudEditor(): void {
     const m = el.closest<HTMLElement>("[data-moment]");
     if (m) {
       moment = m.dataset.moment as Moment;
-      win()?.fumenObs?.moment(moment);
+      win()?.mateObs?.moment(moment);
       for (const b of bd.querySelectorAll<HTMLElement>("[data-moment]")) b.classList.toggle("active", b === m);
       return;
     }
     const act = el.closest<HTMLElement>("[data-act]")?.dataset.act;
     if (act === "done") return close();
     if (act === "play") {
-      const o = win()?.fumenObs;
+      const o = win()?.mateObs;
       if (!o) return;
       if (o.running()) o.pause();
       else {

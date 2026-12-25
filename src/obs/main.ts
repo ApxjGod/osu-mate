@@ -4,7 +4,7 @@
  * osu!mate loads again in osu!mate's.
  *
  * `?edit=1`: the page inside osu!mate's own window, being arranged (views/hud-editor.ts). The window
- * hands it the parts itself (`window.fumenObs.take`) and a made-up try plays instead of osu!'s
+ * hands it the parts itself (`window.mateObs.take`) and a made-up try plays instead of osu!'s
  * (./demo). */
 import "../styles/tokens.css";
 import "../styles/obs.css";
@@ -22,7 +22,7 @@ link.on("config", (c) => {
   if (!c) return;
   if (!editing && c.lang !== lang) {
     try {
-      localStorage.setItem("fumen.lang", c.lang);
+      localStorage.setItem("osu-mate.lang", c.lang);
       location.reload();
       return;
     } catch {
@@ -47,7 +47,7 @@ function arranged(): void {
     (now) => live.take(now),
   );
   demo.start();
-  (window as unknown as { fumenObs: unknown }).fumenObs = {
+  (window as unknown as { mateObs: unknown }).mateObs = {
     md5: DEMO_MD5,
     take,
     play: () => demo.play(),

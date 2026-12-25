@@ -1721,12 +1721,12 @@ mod tests {
 #[cfg(test)]
 mod library_tests {
     /// Every osu!mania chart of a real library through `check` at 1× and 1.5×, timed, with the ones
-    /// found listed: `FUMEN_TEST_DB=<copy of library.db> FUMEN_TEST_STORAGE=<lazer folder>
+    /// found listed: `OSU_MATE_TEST_DB=<copy of library.db> OSU_MATE_TEST_STORAGE=<lazer folder>
     /// cargo test --release vibro::library_tests -- --ignored --nocapture`
     #[test]
     #[ignore = "needs a copy of a real library"]
     fn real_library() {
-        let (Some(db), Some(storage)) = (std::env::var_os("FUMEN_TEST_DB"), std::env::var_os("FUMEN_TEST_STORAGE")) else { return };
+        let (Some(db), Some(storage)) = (std::env::var_os("OSU_MATE_TEST_DB"), std::env::var_os("OSU_MATE_TEST_STORAGE")) else { return };
         let conn = crate::db::open(std::path::Path::new(&db)).unwrap();
         let files = crate::paths::Files::lazer(storage);
         let mut st = conn

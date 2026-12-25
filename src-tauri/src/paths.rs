@@ -197,7 +197,7 @@ mod tests {
 
     #[test]
     fn stable_songs_folder() {
-        let dir = std::env::temp_dir().join(format!("fumen-stable-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("osu-mate-stable-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("Songs")).unwrap();
         std::fs::write(dir.join("osu!.db"), b"x").unwrap();

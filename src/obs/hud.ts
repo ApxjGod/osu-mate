@@ -471,7 +471,7 @@ export function start(): void {
     strip,
     // the whole screen stays the game's: no sweeps, no closing dark (Stage keeps them)
     screen: () => false,
-    fumen: false,
+    own: false,
     prefs,
     play: () => feel,
   });
@@ -771,7 +771,7 @@ export function start(): void {
 
   // being arranged: where each part is, for the editor's handles (0–1 of the page)
   if (editing)
-    (window as unknown as { fumenHud: unknown }).fumenHud = {
+    (window as unknown as { mateHud: unknown }).mateHud = {
       rects(): Partial<Record<HudPartId, { x: number; y: number; w: number; h: number }>> {
         const W = innerWidth;
         const H = innerHeight;

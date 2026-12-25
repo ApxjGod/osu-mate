@@ -3,7 +3,9 @@
 //! a backup or another user on the PC gets nothing usable. Elsewhere the bytes are kept as they are.
 
 /// What a sealed file starts with (older, plain files don't).
-const MARK: &[u8] = b"fumen-sealed-1\n";
+const MARK: &[u8] = b"osu-mate-sealed-1\n";
+/// …and did up to 1.7.1: still read, so nobody has to log in again.
+const OLD_MARK: &[u8] = b"fumen-sealed-1\n";
 
 /// `plain` sealed for this user.
 pub fn seal(plain: &[u8]) -> std::io::Result<Vec<u8>> {
@@ -14,7 +16,7 @@ pub fn seal(plain: &[u8]) -> std::io::Result<Vec<u8>> {
 /// The bytes of a file written by [`seal`]; a file from before sealing comes back as it is, with
 /// `false` (so it gets sealed on the next write).
 pub fn open(stored: &[u8]) -> Option<(Vec<u8>, bool)> {
-    match stored.strip_prefix(MARK) {
+    match stored.strip_prefix(MARK).or_else(|| stored.strip_prefix(OLD_MARK)) {
         Some(sealed) => imp::unprotect(sealed).map(|p| (p, true)),
         None => Some((stored.to_vec(), false)),
     }
@@ -68,6 +70,12 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_login_sealed_by_an_older_version_opens() {
+        let old = [OLD_MARK, &imp::protect(b"abc").unwrap()].concat();
+        assert_eq!(open(&old), Some((b"abc".to_vec(), true)));
+    }
 
     #[test]
     fn sealed_bytes_open_again() {

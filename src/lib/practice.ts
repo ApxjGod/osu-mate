@@ -18,7 +18,7 @@ export interface Section {
 }
 
 /** the parts picked, per difficulty id (this PC only) */
-const KEY = "fumen.practice";
+const KEY = "osu-mate.practice";
 const KEEP = 400;
 
 function saved(): Record<string, Section> {

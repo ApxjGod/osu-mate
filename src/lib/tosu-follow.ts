@@ -20,7 +20,7 @@ import { player } from "../player";
 
 /** tosu's address; the browser preview can point it at scripts/browser-preview/fake-tosu.mjs */
 export const TOSU_URL = (() => {
-  const own = isTauri ? null : safeGet("fumen-preview-tosu");
+  const own = isTauri ? null : safeGet("osu-mate-preview-tosu");
   return own ?? "ws://127.0.0.1:24050/websocket/v2";
 })();
 

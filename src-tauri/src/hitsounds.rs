@@ -995,9 +995,9 @@ mod tests {
 
     /// Every osu!mania chart of a real library: no panics, and how much comes from the sets.
     #[test]
-    #[ignore = "needs FUMEN_TEST_STORAGE and FUMEN_TEST_EXPORT (a fumen-realm export)"]
+    #[ignore = "needs OSU_MATE_TEST_STORAGE and OSU_MATE_TEST_EXPORT (a osu-mate-reader export)"]
     fn library() {
-        let (Some(storage), Some(export)) = (std::env::var_os("FUMEN_TEST_STORAGE"), std::env::var_os("FUMEN_TEST_EXPORT")) else { return };
+        let (Some(storage), Some(export)) = (std::env::var_os("OSU_MATE_TEST_STORAGE"), std::env::var_os("OSU_MATE_TEST_EXPORT")) else { return };
         let storage = std::path::PathBuf::from(storage);
         let export: serde_json::Value = serde_json::from_slice(&std::fs::read(export).unwrap()).unwrap();
         let read = |hash: &str| crate::paths::lazer_file(&storage, hash).and_then(|p| std::fs::read(p).ok()).map(|b| String::from_utf8_lossy(&b).into_owned());

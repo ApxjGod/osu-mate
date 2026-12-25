@@ -512,7 +512,7 @@ mod tests {
     fn real_library() {
         let Some(lazer) = crate::paths::default_lazer_dir() else { return };
         let storage = crate::paths::resolve_lazer_storage(&lazer);
-        let db = std::path::PathBuf::from(std::env::var("APPDATA").unwrap()).join("dev.fumen.app").join("library.db");
+        let db = std::path::PathBuf::from(std::env::var("APPDATA").unwrap()).join("dev.osumate.desktop").join("library.db");
         let conn = rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         let mut st = conn.prepare("SELECT hash FROM maps WHERE ruleset_id = 1 AND hash IS NOT NULL").unwrap();
         let hashes: Vec<String> = st.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();

@@ -423,24 +423,24 @@ mod real {
     use super::*;
 
     /// Writes the chart, replay and lazer's counts of the newest scores of a ruleset
-    /// (FUMEN_REPLAY_RULESET: mania, the default, taiko, osu or fruits) in a sidecar export
-    /// (FUMEN_REPLAY_SCORES) to FUMEN_REPLAY_EXPORT (a folder), for the judging test. Run by hand;
+    /// (OSU_MATE_REPLAY_RULESET: mania, the default, taiko, osu or fruits) in a sidecar export
+    /// (OSU_MATE_REPLAY_SCORES) to OSU_MATE_REPLAY_EXPORT (a folder), for the judging test. Run by hand;
     /// reads lazer's files and the library read-only.
     #[test]
     #[ignore]
     fn export_real_replays() {
         let data = std::path::PathBuf::from(std::env::var("APPDATA").unwrap());
-        let out = std::path::PathBuf::from(std::env::var("FUMEN_REPLAY_EXPORT").unwrap());
-        let export: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(std::env::var("FUMEN_REPLAY_SCORES").unwrap()).unwrap()).unwrap();
+        let out = std::path::PathBuf::from(std::env::var("OSU_MATE_REPLAY_EXPORT").unwrap());
+        let export: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(std::env::var("OSU_MATE_REPLAY_SCORES").unwrap()).unwrap()).unwrap();
         let storage = data.join("osu");
-        let conn = Connection::open_with_flags(data.join("dev.fumen.app").join("library.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let conn = Connection::open_with_flags(data.join("dev.osumate.desktop").join("library.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         let files = crate::paths::Files::lazer(&storage);
-        let ruleset = std::env::var("FUMEN_REPLAY_RULESET").unwrap_or_else(|_| "mania".into());
+        let ruleset = std::env::var("OSU_MATE_REPLAY_RULESET").unwrap_or_else(|_| "mania".into());
         let mut scores: Vec<&serde_json::Value> = export["scores"].as_array().unwrap().iter().filter(|s| s["ruleset"] == ruleset.as_str() && s["replay"].is_string()).collect();
         scores.sort_by_key(|s| -s["date"].as_i64().unwrap_or(0));
         let mut n = 0;
         for s in scores {
-            let limit: usize = std::env::var("FUMEN_REPLAY_LIMIT").ok().and_then(|v| v.parse().ok()).unwrap_or(16);
+            let limit: usize = std::env::var("OSU_MATE_REPLAY_LIMIT").ok().and_then(|v| v.parse().ok()).unwrap_or(16);
             if n >= limit {
                 break;
             }

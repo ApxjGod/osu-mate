@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    fumen-realm: reads osu!lazer's client.realm (a copy of it) in dynamic, read-only mode and
-    writes the parts Fumen needs as one JSON document. Bundled with the app as a Tauri sidecar.
+    osu-mate-reader: reads osu!lazer's client.realm (a copy of it) in dynamic, read-only mode and
+    writes the parts osu!mate needs as one JSON document. Bundled with the app as a Tauri sidecar.
     Keep the Realm version in step with osu!lazer's, otherwise the file format may not match.
   -->
   <PropertyGroup>
@@ -10,8 +10,8 @@
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <AssemblyName>fumen-realm</AssemblyName>
-    <RootNamespace>FumenRealm</RootNamespace>
+    <AssemblyName>osu-mate-reader</AssemblyName>
+    <RootNamespace>LazerReader</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <DebugType>none</DebugType>

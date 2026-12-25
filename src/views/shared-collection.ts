@@ -1,7 +1,7 @@
 /* shared-collection.ts — collections to and from others: as a code to paste, and an osu!Collector
  * collection looked at again for maps that have been added since. */
 import { api, asApiError } from "../lib/api";
-import { addToCollection, collectionEvents, createCollection, fumenCollection } from "../lib/collections";
+import { addToCollection, collectionEvents, createCollection, ownCollection } from "../lib/collections";
 import { needOnline } from "../lib/consent";
 import { num } from "../lib/format";
 import { keep, kept } from "../lib/kept";
@@ -61,7 +61,7 @@ export const collectorOf = (id: string): number | undefined => kept("collectors"
 
 export async function checkCollector(id: string): Promise<void> {
   const from = collectorOf(id);
-  const mine = fumenCollection(id);
+  const mine = ownCollection(id);
   if (!from || !mine || !store.snap || !(await needOnline())) return;
   try {
     const c = await api.getCollectorCollection(from);

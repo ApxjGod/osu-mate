@@ -47,11 +47,11 @@ function addressPrefs(): VisPrefs {
 }
 
 /** What plays now: osu!'s song while it has one going (or nothing else plays), else osu!mate's
- * (`fumen` false: osu!'s only). */
-function current(fumen: boolean): Track | null {
+ * (`own` false: osu!'s only). */
+function current(own: boolean): Track | null {
   const now = live.now;
   const song = live.song();
-  const p = fumen ? parts.player : null;
+  const p = own ? parts.player : null;
   if (now?.md5 && (song?.playing || inMap(now.state) || !p?.playing)) {
     const m = parts.map?.md5 === now.md5 ? parts.map : null;
     return {
@@ -68,7 +68,7 @@ function current(fumen: boolean): Track | null {
   }
   if (p)
     return {
-      key: `fumen ${p.audio ?? ""} ${p.bg ?? ""} ${p.title} ${p.version} ${p.beats.length}`,
+      key: `own ${p.audio ?? ""} ${p.bg ?? ""} ${p.title} ${p.version} ${p.beats.length}`,
       kind: "osumate",
       bg: p.bg,
       audio: p.audio,
@@ -97,7 +97,7 @@ export function mountVisualizer(
     strip?: () => Strip | null;
     /** the whole canvas answers the play (default) or only the lamps */
     screen?: () => boolean;
-    fumen: boolean;
+    own: boolean;
     prefs: () => VisPrefs;
     /** the play to answer this frame (once per frame: Feel's moments are taken as they're read) */
     play: (dt: number, now: number) => FeelFrame | null;
@@ -131,7 +131,7 @@ export function mountVisualizer(
   link.on("config", () => vis.sync());
   return {
     frame(dt, box = { top: 0, bottom: 0 }) {
-      const next = current(o.fumen);
+      const next = current(o.own);
       if ((next?.key ?? "") !== (track?.key ?? "")) {
         track = next;
         if (next) vis.setTrack({ bg: next.bg, mapId: next.key, title: next.title, artist: next.artist, version: next.version });
@@ -161,7 +161,7 @@ export function start(): void {
   const stage = mountVisualizer(canvas, {
     clear: params.get("bg") === "none",
     lamps: true,
-    fumen: idle,
+    own: idle,
     prefs: addressPrefs,
     play: (dt, now) => live.feel.frame(dt, now),
   });

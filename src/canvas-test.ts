@@ -8,7 +8,7 @@
 export {}; // a module: its names aren't the window's (window.frames)
 
 const inApp = "__TAURI_INTERNALS__" in window;
-const songUrl = inApp ? sessionStorage.getItem("fumen.renderTestSong") : "canvas-test.wav";
+const songUrl = inApp ? sessionStorage.getItem("osu-mate.renderTestSong") : "canvas-test.wav";
 
 let mode: "2d" | "webgl" = "2d";
 let size = 1;

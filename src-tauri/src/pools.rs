@@ -452,7 +452,7 @@ mod tests {
     use super::*;
 
     fn db() -> Connection {
-        let path = std::env::temp_dir().join(format!("fumen-pools-{}-{}.db", std::process::id(), new_id()));
+        let path = std::env::temp_dir().join(format!("osu-mate-pools-{}-{}.db", std::process::id(), new_id()));
         let conn = crate::db::open(&path).unwrap();
         conn.execute_batch(
             "INSERT INTO sets (id) VALUES ('s1');
@@ -547,7 +547,7 @@ mod tests {
     #[test]
     fn maps_not_in_the_library() {
         let mut conn = db();
-        let dir = std::env::temp_dir().join(format!("fumen-pool-charts-{}-{}", std::process::id(), new_id()));
+        let dir = std::env::temp_dir().join(format!("osu-mate-pool-charts-{}-{}", std::process::id(), new_id()));
         std::fs::create_dir_all(&dir).unwrap();
         let text = chart_text(4);
         // in the cache already: nothing is downloaded

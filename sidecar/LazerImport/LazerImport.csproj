@@ -1,9 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    fumen-import: imports beatmap archives into osu!lazer with lazer's own code (its
+    osu-mate-import: imports beatmap archives into osu!lazer with lazer's own code (its
     BeatmapImporter on its client.realm). It runs on the installed lazer's own .NET runtime:
-    Fumen hard-links lazer's install folder into its cache and starts this program from there
+    osu!mate hard-links lazer's install folder into its cache and starts this program from there
     (see src-tauri/src/lazer_import.rs). lazer's assemblies are reached by reflection only, so
     nothing of lazer is referenced or shipped here; the runtimeconfig is lazer's own.
   -->
@@ -16,8 +16,8 @@
     <UseAppHost>true</UseAppHost>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <AssemblyName>fumen-import</AssemblyName>
-    <RootNamespace>FumenImport</RootNamespace>
+    <AssemblyName>osu-mate-import</AssemblyName>
+    <RootNamespace>LazerImport</RootNamespace>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <DebugType>none</DebugType>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>

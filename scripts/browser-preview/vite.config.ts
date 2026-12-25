@@ -3,14 +3,14 @@
  *   npx vite --config scripts/browser-preview/vite.config.ts
  *
  * Library data comes from scripts/browser-preview/.cache/snapshot.json (generate with
- * `FUMEN_TEST_EXPORT=<export.json> FUMEN_SNAPSHOT_OUT=<that path> cargo test -- --ignored`; add
- * FUMEN_TEST_STORAGE=<lazer folder> for the chart analysis). Chart panels need
+ * `OSU_MATE_TEST_EXPORT=<export.json> OSU_MATE_SNAPSHOT_OUT=<that path> cargo test -- --ignored`; add
+ * OSU_MATE_TEST_STORAGE=<lazer folder> for the chart analysis). Chart panels need
  * .cache/charts/<map id>.json, written by the `preview_charts` test in src-tauri/src/charts.rs.
  * Skins: .cache/skins.json ({ skins: [{ id, name, creator, kind, protected, files }], selected }) and
- * lazer's built-in textures and hit sounds in .cache/lazer-skins/<skin>/ (`fumen-realm skin-resources`).
- * Library care: .cache/care.json (the `real` test in src-tauri/src/care.rs with FUMEN_CARE_OUT).
+ * lazer's built-in textures and hit sounds in .cache/lazer-skins/<skin>/ (`osu-mate-reader skin-resources`).
+ * Library care: .cache/care.json (the `real` test in src-tauri/src/care.rs with OSU_MATE_CARE_OUT).
  * Plays: .cache/history.json (the `real_library` test in src-tauri/src/osu_scores.rs with
- * FUMEN_HISTORY_OUT); without it the preview has none.
+ * OSU_MATE_HISTORY_OUT); without it the preview has none.
  * Files are read straight from osu!lazer's store, and stable's by .cache/stable-files.json (key → file,
  * from the `preview_library` test in src-tauri/src/stable.rs). Thumbnails are the full images.
  */
@@ -21,7 +21,7 @@ import { defineConfig, type Plugin } from "vite";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
-const lazer = process.env.FUMEN_LAZER ?? join(process.env.APPDATA ?? "", "osu");
+const lazer = process.env.OSU_MATE_LAZER ?? join(process.env.APPDATA ?? "", "osu");
 
 function sniff(path: string): string {
   const fd = readFileSync(path, { flag: "r" }).subarray(0, 12);
@@ -33,13 +33,13 @@ function sniff(path: string): string {
   return "application/octet-stream";
 }
 
-function fumenFiles(): Plugin {
+function previewFiles(): Plugin {
   return {
-    name: "fumen-preview-files",
+    name: "osu-mate-preview-files",
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const url = req.url ?? "";
-        if (url === "/__fumen/snapshot") {
+        if (url === "/__osu_mate/snapshot") {
           const p = join(here, ".cache", "snapshot.json");
           if (!existsSync(p)) {
             res.statusCode = 404;
@@ -48,19 +48,19 @@ function fumenFiles(): Plugin {
           res.setHeader("Content-Type", "application/json");
           return createReadStream(p).pipe(res);
         }
-        if (url === "/__fumen/care") {
+        if (url === "/__osu_mate/care") {
           const p = join(here, ".cache", "care.json");
           res.setHeader("Content-Type", "application/json");
           if (!existsSync(p)) return res.end(JSON.stringify({ sets: [], lazerSize: 0, stableSize: 0 }));
           return createReadStream(p).pipe(res);
         }
-        if (url === "/__fumen/history") {
+        if (url === "/__osu_mate/history") {
           const p = join(here, ".cache", "history.json");
           res.setHeader("Content-Type", "application/json");
           if (!existsSync(p)) return res.end(JSON.stringify({ plays: [], mostPlayed: [], stats: {}, beatmaps: [] }));
           return createReadStream(p).pipe(res);
         }
-        if (url === "/__fumen/skins") {
+        if (url === "/__osu_mate/skins") {
           const p = join(here, ".cache", "skins.json");
           const list = existsSync(p) ? JSON.parse(readFileSync(p, "utf8")) : { skins: [], selected: null };
           for (const [skin, field] of [["classic", "classic"], ["retro", "retro"], ["triangles", "triangles"], ["argon", "argon"], ["argon-pro", "argonPro"]]) {
@@ -70,7 +70,7 @@ function fumenFiles(): Plugin {
           res.setHeader("Content-Type", "application/json");
           return res.end(JSON.stringify(list));
         }
-        const builtin = /^\/__fumen\/skin\/(classic|retro|triangles|argon|argon-pro)\/([\w.@%-]+)$/.exec(url);
+        const builtin = /^\/__osu_mate\/skin\/(classic|retro|triangles|argon|argon-pro)\/([\w.@%-]+)$/.exec(url);
         if (builtin) {
           const name = decodeURIComponent(builtin[2]);
           const p = join(here, ".cache", "lazer-skins", builtin[1], name);
@@ -82,7 +82,7 @@ function fumenFiles(): Plugin {
           return createReadStream(p).pipe(res);
         }
         // plays as they happen, played by the cached replays (one per difficulty)
-        if (url === "/__fumen/live") {
+        if (url === "/__osu_mate/live") {
           const dir = join(here, ".cache", "replays");
           const out: unknown[] = [];
           if (existsSync(dir))
@@ -93,7 +93,7 @@ function fumenFiles(): Plugin {
           res.setHeader("Content-Type", "application/json");
           return res.end(JSON.stringify(out));
         }
-        if (url === "/__fumen/replay-index") {
+        if (url === "/__osu_mate/replay-index") {
           const dir = join(here, ".cache", "replays");
           const all: Record<string, unknown> = {};
           if (existsSync(dir)) for (const f of readdirSync(dir)) Object.assign(all, JSON.parse(readFileSync(join(dir, f), "utf8")).replays);
@@ -101,7 +101,7 @@ function fumenFiles(): Plugin {
           return res.end(JSON.stringify(all));
         }
         // lazer's replays of a difficulty: { entries, replays } (export_real_replays in src-tauri/src/replay.rs)
-        const replays = /^\/__fumen\/replays\/([0-9a-f-]{36})$/.exec(url);
+        const replays = /^\/__osu_mate\/replays\/([0-9a-f-]{36})$/.exec(url);
         if (replays) {
           const p = join(here, ".cache", "replays", `${replays[1]}.json`);
           res.setHeader("Content-Type", "application/json");
@@ -109,7 +109,7 @@ function fumenFiles(): Plugin {
           return createReadStream(p).pipe(res);
         }
         // a chart, or (+EZ, +HRMR …) the chart with the mods that change it
-        const chart = /^\/__fumen\/chart\/([0-9a-f-]{36}(?:\+[A-Z]+)?)$/.exec(url);
+        const chart = /^\/__osu_mate\/chart\/([0-9a-f-]{36}(?:\+[A-Z]+)?)$/.exec(url);
         if (chart) {
           const p = join(here, ".cache", "charts", `${chart[1]}.json`);
           if (!existsSync(p)) {
@@ -119,7 +119,7 @@ function fumenFiles(): Plugin {
           res.setHeader("Content-Type", "application/json");
           return createReadStream(p).pipe(res);
         }
-        const m = /^\/__fumen\/(?:file|thumb\/\d+)\/([0-9a-f]{64})$/.exec(url);
+        const m = /^\/__osu_mate\/(?:file|thumb\/\d+)\/([0-9a-f]{64})$/.exec(url);
         if (!m) return next();
         const hash = m[1];
         const stableFiles = join(here, ".cache", "stable-files.json");
@@ -148,7 +148,7 @@ function fumenFiles(): Plugin {
       });
     },
     transformIndexHtml(html) {
-      return html.replace("<head>", `<head><script>window.__FUMEN_BASE__ = "/__fumen/";</script>`);
+      return html.replace("<head>", `<head><script>window.__OSU_MATE_BASE__ = "/__osu_mate/";</script>`);
     },
   };
 }
@@ -170,5 +170,5 @@ export default defineConfig({
       { find: "@tauri-apps/plugin-updater", replacement: shim("updater.ts") },
     ],
   },
-  plugins: [fumenFiles()],
+  plugins: [previewFiles()],
 });

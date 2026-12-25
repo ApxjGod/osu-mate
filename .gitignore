@@ -7,10 +7,10 @@ src-tauri/gen/
 
 # sidecar build output (rebuilt by `npm run sidecar`)
 sidecar/out/
-sidecar/FumenRealm/bin/
-sidecar/FumenRealm/obj/
-sidecar/FumenImport/bin/
-sidecar/FumenImport/obj/
+sidecar/LazerReader/bin/
+sidecar/LazerReader/obj/
+sidecar/LazerImport/bin/
+sidecar/LazerImport/obj/
 src-tauri/binaries/
 
 

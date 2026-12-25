@@ -1803,8 +1803,8 @@ const SAVE_MAX: usize = 32 * 1024 * 1024;
 
 /// Saves what the window made (a pool as CSV or JSON, a showcase image) where the player picks in
 /// the system's save dialog: only there, and only as the kind it says. The bytes are the
-/// request's body; its headers (URI-encoded) say the rest: x-fumen-kind (csv, json, png),
-/// x-fumen-name (the file name offered), x-fumen-title and x-fumen-filter (the dialog's words).
+/// request's body; its headers (URI-encoded) say the rest: x-osu-mate-kind (csv, json, png),
+/// x-osu-mate-name (the file name offered), x-osu-mate-title and x-osu-mate-filter (the dialog's words).
 /// Returns the file's name, None when cancelled.
 #[tauri::command]
 async fn save_file(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<Option<String>> {
@@ -1813,15 +1813,15 @@ async fn save_file(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<O
         return Err(Error::known("bad-file", "There's nothing to save."));
     }
     let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(uri_decode).unwrap_or_default();
-    let ext: &'static str = match header("x-fumen-kind").as_str() {
+    let ext: &'static str = match header("x-osu-mate-kind").as_str() {
         "csv" => "csv",
         "json" => "json",
         "png" => "png",
         _ => return Err(Error::known("bad-file", "There's nothing to save.")),
     };
     // a name, not a path
-    let name: String = header("x-fumen-name").chars().filter(|c| !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') && !c.is_control()).take(120).collect();
-    let (title, filter, bytes) = (header("x-fumen-title"), header("x-fumen-filter"), bytes.clone());
+    let name: String = header("x-osu-mate-name").chars().filter(|c| !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') && !c.is_control()).take(120).collect();
+    let (title, filter, bytes) = (header("x-osu-mate-title"), header("x-osu-mate-filter"), bytes.clone());
     tauri::async_runtime::spawn_blocking(move || {
         use tauri_plugin_dialog::DialogExt;
         let picked = app.dialog().file().set_title(&title).set_file_name(&name).add_filter(&filter, &[ext]).blocking_save_file();
@@ -3216,7 +3216,7 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn the_window_stays_on_fumen() {
+    fn the_window_stays_on_osu_mate() {
         let ok = |u: &str| super::own_page(&tauri::Url::parse(u).unwrap());
         assert!(ok("tauri://localhost/index.html"));
         assert!(ok("http://tauri.localhost/"));

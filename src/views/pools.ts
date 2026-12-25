@@ -60,7 +60,7 @@ function matchRow(m: Match, pool: Pool, withPool: boolean): string {
 }
 
 /** what a drag of a slot carries: its code */
-const SLOT_DRAG = "application/x-fumen-slot";
+const SLOT_DRAG = "application/x-osu-mate-slot";
 
 /** The art of a slot's difficulty: the library's background, else osu!'s cover of the set. */
 function artUrl(c: SlotChart, width: number): string | null {

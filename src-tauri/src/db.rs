@@ -501,7 +501,7 @@ mod tests {
 
     #[test]
     fn migrations_apply_and_are_idempotent() {
-        let dir = std::env::temp_dir().join(format!("fumen-db-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("osu-mate-db-test-{}", std::process::id()));
         let path = dir.join("t.db");
         let _ = std::fs::remove_dir_all(&dir);
         {
@@ -518,7 +518,7 @@ mod tests {
 
     #[test]
     fn an_early_attempts_table_gets_its_new_columns() {
-        let dir = std::env::temp_dir().join(format!("fumen-db-cols-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("osu-mate-db-cols-{}", std::process::id()));
         let path = dir.join("t.db");
         let _ = std::fs::remove_dir_all(&dir);
         {

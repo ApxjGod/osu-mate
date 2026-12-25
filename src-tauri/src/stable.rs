@@ -1061,11 +1061,11 @@ mod tests {
         assert_eq!(m.statistics(), serde_json::json!({ "perfect": 900, "great": 500, "good": 40, "ok": 20, "meh": 3, "miss": 2 }));
     }
 
-    /// The real scores.db, read only: FUMEN_TEST_STABLE=<osu!stable's folder>
+    /// The real scores.db, read only: OSU_MATE_TEST_STABLE=<osu!stable's folder>
     #[test]
     #[ignore = "reads a real osu!stable"]
     fn real_scores_db() {
-        let Some(dir) = std::env::var_os("FUMEN_TEST_STABLE") else { return };
+        let Some(dir) = std::env::var_os("OSU_MATE_TEST_STABLE") else { return };
         let scores = read_scores_db(&std::fs::read(Path::new(&dir).join("scores.db")).unwrap()).unwrap();
         for s in &scores {
             println!(
@@ -1228,7 +1228,7 @@ mod tests {
 
     #[test]
     fn imports_a_stable_folder() {
-        let root = std::env::temp_dir().join(format!("fumen-stable-import-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("osu-mate-stable-import-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let set = root.join("Songs").join("1 Artist - Title");
         std::fs::create_dir_all(set.join("bg")).unwrap();
@@ -1248,7 +1248,7 @@ mod tests {
         let cols = [crate::collections::Outgoing { key: "k".into(), lazer_id: None, name: "Mine".into(), md5s: vec![md5.clone(), "gone".into()] }];
         std::fs::write(root.join("collection.db"), crate::collections::collection_db(&cols)).unwrap();
 
-        let mut conn = crate::db::open(&root.join("fumen.db")).unwrap();
+        let mut conn = crate::db::open(&root.join("library.db")).unwrap();
         let install = crate::paths::inspect_stable(&root).unwrap();
         let counts = import_into(&mut conn, &install).unwrap();
         assert_eq!((counts.sets, counts.maps, counts.collections), (1, 1, 1));
@@ -1304,14 +1304,14 @@ mod tests {
     }
 
     /// osu!mate's real library (a copy) with the installed stable added, analysed; with
-    /// FUMEN_SNAPSHOT_OUT / FUMEN_STABLE_FILES_OUT it writes the browser preview's snapshot.json and
+    /// OSU_MATE_SNAPSHOT_OUT / OSU_MATE_STABLE_FILES_OUT it writes the browser preview's snapshot.json and
     /// stable-files.json (key → file).
     ///   cargo test --lib stable::tests::preview_library -- --ignored --nocapture
     #[test]
     #[ignore = "reads osu!mate's library and the installed osu!stable"]
     fn preview_library() {
-        let data = std::path::PathBuf::from(std::env::var("APPDATA").unwrap()).join("dev.fumen.app");
-        let dir = std::env::temp_dir().join(format!("fumen-stable-preview-{}", std::process::id()));
+        let data = std::path::PathBuf::from(std::env::var("APPDATA").unwrap()).join("dev.osumate.desktop");
+        let dir = std::env::temp_dir().join(format!("osu-mate-stable-preview-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         for name in ["library.db", "library.db-wal"] {
@@ -1329,10 +1329,10 @@ mod tests {
         let v: serde_json::Value = serde_json::from_slice(&snap).unwrap();
         let stable_sets = v["sets"].as_array().unwrap().iter().filter(|s| s["from"] == "stable").count();
         println!("snapshot: {} sets, {stable_sets} of them stable's (the rest lazer has too)", v["sets"].as_array().unwrap().len());
-        if let Some(out) = std::env::var_os("FUMEN_SNAPSHOT_OUT") {
+        if let Some(out) = std::env::var_os("OSU_MATE_SNAPSHOT_OUT") {
             std::fs::write(out, &snap).unwrap();
         }
-        if let Some(out) = std::env::var_os("FUMEN_STABLE_FILES_OUT") {
+        if let Some(out) = std::env::var_os("OSU_MATE_STABLE_FILES_OUT") {
             let map: serde_json::Map<String, serde_json::Value> =
                 files.stable.keys.iter().map(|(k, rel)| (k.clone(), files.stable.songs.join(rel).to_string_lossy().into_owned().into())).collect();
             std::fs::write(out, serde_json::to_vec(&map).unwrap()).unwrap();
@@ -1352,7 +1352,7 @@ mod tests {
         for m in d.maps.iter().take(5) {
             println!("  {} - {} [{}] mode {} {:?}★ {:.0} BPM in {}", m.artist, m.title, m.version, m.mode, m.stars, m.bpm, m.folder);
         }
-        let path = std::env::temp_dir().join("fumen-stable-real.db");
+        let path = std::env::temp_dir().join("osu-mate-stable-real.db");
         let _ = std::fs::remove_file(&path);
         let mut conn = crate::db::open(&path).unwrap();
         let t = std::time::Instant::now();

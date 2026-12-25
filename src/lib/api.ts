@@ -22,7 +22,7 @@ import type {
   ReplayEntry,
   DanRating,
   PpHits, PpSheet,
-  CollectionPick, FumenCollection,
+  CollectionPick, OwnCollection,
   History,
   ProfileExtras,
   Friend,
@@ -121,7 +121,7 @@ export const api = {
    * file's name, null when cancelled */
   saveFile: (kind: "csv" | "json" | "png", name: string, data: Uint8Array, title: string, filter: string) =>
     invoke<string | null>("save_file", data, {
-      headers: { "x-fumen-kind": kind, "x-fumen-name": encodeURIComponent(name), "x-fumen-title": encodeURIComponent(title), "x-fumen-filter": encodeURIComponent(filter) },
+      headers: { "x-osu-mate-kind": kind, "x-osu-mate-name": encodeURIComponent(name), "x-osu-mate-title": encodeURIComponent(title), "x-osu-mate-filter": encodeURIComponent(filter) },
     }),
   /** osu!'s difficulty by link or number into a slot: the library's, else its chart from the mirrors */
   setPoolSlotOnline: (id: string, slot: string, link: string) => invoke<void>("set_pool_slot_online", { id, slot, link }),
@@ -266,7 +266,7 @@ export const api = {
   skinPreview: (slug: string) => invoke<SkinPreview>("skin_preview", { slug }),
   getPpMapData: (mode: number) => invoke<{ diffs: string; sets: string }>("get_pp_map_data", { mode }),
   getCollectorCollection: (id: number) => invoke<CollectorCollection>("get_collector_collection", { id }),
-  getCollections: () => invoke<FumenCollection[]>("get_collections"),
+  getCollections: () => invoke<OwnCollection[]>("get_collections"),
   createCollection: (name: string, maps: string[] = []) => invoke<string>("create_collection", { name, maps }),
   copyLazerCollection: (id: string, name: string) => invoke<string>("copy_lazer_collection", { id, name }),
   /** a saved search (FilterState as JSON) as a smart collection */
@@ -354,7 +354,7 @@ const BASE =
 
 export const fileUrl = (hash: string): string => `${BASE}file/${hash}`;
 /** an address under osumate://localhost/ as the backend gives it ("file/<hash>", "sb/…") */
-export const fumenUrl = (path: string): string => `${BASE}${path}`;
+export const appUrl = (path: string): string => `${BASE}${path}`;
 /** WebKitGTK (Linux) plays media through GStreamer, which can't read osumate:// itself: the player
  * fetches the file and plays it from memory there (`fetch` reads custom schemes fine). */
 export const mediaFromMemory = !(window as { __OSUMATE_BASE__?: string }).__OSUMATE_BASE__ && /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);

@@ -7,26 +7,26 @@ import { mapIndexOf } from "./history";
 import { num } from "./format";
 import { DEFAULT_FILTER, filterLibrary, type FilterState, type LibIndex } from "./search";
 import { Emitter, events, reloadLibrary, store } from "./store";
-import type { CollectionPick, CollectionRow, FumenCollection } from "./types";
+import type { CollectionPick, CollectionRow, OwnCollection } from "./types";
 import { toast, uiConfirm } from "../ui/controls";
 import { t, tn } from "./i18n";
 
 /** what a drag from the library carries: the difficulties' library ids, as JSON */
-export const DRAG_TYPE = "application/x-fumen-maps";
+export const DRAG_TYPE = "application/x-osu-mate-maps";
 
-export const collectionEvents = new Emitter<{ collections: FumenCollection[] }>();
+export const collectionEvents = new Emitter<{ collections: OwnCollection[] }>();
 
-let list: FumenCollection[] = [];
+let list: OwnCollection[] = [];
 let started = false;
 
-export const fumenCollections = (): FumenCollection[] => list;
-export const fumenCollection = (id: string): FumenCollection | undefined => list.find((c) => c.id === id);
-export const isFumenCollection = (id: string): boolean => list.some((c) => c.id === id);
+export const ownCollections = (): OwnCollection[] => list;
+export const ownCollection = (id: string): OwnCollection | undefined => list.find((c) => c.id === id);
+export const isOwnCollection = (id: string): boolean => list.some((c) => c.id === id);
 
-export const isSmart = (c: FumenCollection | undefined): boolean => c?.query !== undefined;
+export const isSmart = (c: OwnCollection | undefined): boolean => c?.query !== undefined;
 
 /** A smart collection's filters (anything it doesn't say: the defaults). */
-export function smartFilter(c: FumenCollection): FilterState {
+export function smartFilter(c: OwnCollection): FilterState {
   let saved: Partial<FilterState> & { srMax?: number | null } = {};
   try {
     saved = JSON.parse(c.query ?? "{}");
@@ -44,7 +44,7 @@ export const filterJson = (f: FilterState): string =>
 const smartCache = new WeakMap<LibIndex, Map<string, Set<number>>>();
 
 /** A collection's difficulties as snapshot indices (the ones in the library). */
-export function collectionMaps(c: FumenCollection): Set<number> {
+export function collectionMaps(c: OwnCollection): Set<number> {
   if (isSmart(c)) {
     const ix = store.index;
     if (!ix) return new Set();
@@ -103,7 +103,7 @@ export async function createSmartCollection(name: string, filter: FilterState): 
 
 export async function updateSmartCollection(id: string, filter: FilterState): Promise<boolean> {
   const ok = await change(t("Couldn't save the search"), () => api.setCollectionQuery(id, filterJson(filter)).then(() => true));
-  if (ok) toast(t("Saved “{name}”", { name: fumenCollection(id)?.name ?? t("the collection") }), { kind: "success" });
+  if (ok) toast(t("Saved “{name}”", { name: ownCollection(id)?.name ?? t("the collection") }), { kind: "success" });
   return !!ok;
 }
 
@@ -112,7 +112,7 @@ export async function copyLazerCollection(lazerId: string, name: string): Promis
 }
 
 export async function addToCollection(id: string, mapIdxs: number[]): Promise<void> {
-  const name = fumenCollection(id)?.name ?? t("the collection");
+  const name = ownCollection(id)?.name ?? t("the collection");
   const added = await change(t("Couldn't add to the collection"), () => api.addToCollection(id, idsOf(mapIdxs)));
   if (added === null) return;
   if (added === 0) toast(mapIdxs.length === 1 ? t("Already in “{name}”", { name }) : t("All already in “{name}”", { name }));
@@ -120,7 +120,7 @@ export async function addToCollection(id: string, mapIdxs: number[]): Promise<vo
 }
 
 export async function removeFromCollection(id: string, mapIdxs: number[]): Promise<void> {
-  const name = fumenCollection(id)?.name ?? t("the collection");
+  const name = ownCollection(id)?.name ?? t("the collection");
   const removed = await change(t("Couldn't take it out of the collection"), () => api.removeFromCollection(id, idsOf(mapIdxs)));
   if (removed) toast(t("Took {diffs} out of “{name}”", { diffs: diffs(removed), name }));
 }
@@ -136,16 +136,16 @@ export async function deleteCollection(id: string): Promise<void> {
 // ── out of osu!mate ────────────────────────────────────────────────────────
 
 /** What goes out: a smart collection with what it matches now. */
-function pick(c: FumenCollection): CollectionPick {
+function pick(c: OwnCollection): CollectionPick {
   return isSmart(c) ? { id: c.id, maps: idsOf(collectionMaps(c)) } : { id: c.id };
 }
 
 /** How many difficulties a collection takes out of osu!mate (a hand-made one's missing ones too). */
-export const outgoingCount = (c: FumenCollection): number => (isSmart(c) ? collectionMaps(c).size : c.maps.length + c.missing);
+export const outgoingCount = (c: OwnCollection): number => (isSmart(c) ? collectionMaps(c).size : c.maps.length + c.missing);
 
 /** The lazer collection one of osu!mate's goes into: the one it went into before, else lazer's of
  * the same name (as the importer decides it), else none (a new one). */
-export function lazerTarget(c: FumenCollection): CollectionRow | undefined {
+export function lazerTarget(c: OwnCollection): CollectionRow | undefined {
   const lazer = (store.snap?.collections ?? []).filter((l) => !l.from);
   return lazer.find((l) => l.id === c.lazerId) ?? lazer.find((l) => l.name === c.name);
 }
@@ -153,7 +153,7 @@ export function lazerTarget(c: FumenCollection): CollectionRow | undefined {
 let writing = false;
 
 /** Puts collections into osu!lazer's after asking; lazer has to be closed. */
-export async function putIntoLazer(cols: FumenCollection[]): Promise<void> {
+export async function putIntoLazer(cols: OwnCollection[]): Promise<void> {
   if (writing || !cols.length) return;
   let st;
   try {
@@ -210,7 +210,7 @@ export async function putIntoLazer(cols: FumenCollection[]): Promise<void> {
 }
 
 /** Saves collections as a stable collection.db (for stable or Collection Manager). */
-export async function saveCollectionDb(cols: FumenCollection[]): Promise<void> {
+export async function saveCollectionDb(cols: OwnCollection[]): Promise<void> {
   if (!cols.length) return;
   try {
     const n = await api.saveCollectionDb(t("Save as collection.db"), t("osu! collections"), cols.map(pick));

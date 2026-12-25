@@ -1,7 +1,7 @@
 /* Browser-preview stand-in for @tauri-apps/api/core. */
 import { emit } from "./event";
 
-const SETTINGS_KEY = "fumen-preview-settings";
+const SETTINGS_KEY = "osu-mate-preview-settings";
 
 function settings(): Record<string, unknown> {
   try {
@@ -12,14 +12,14 @@ function settings(): Record<string, unknown> {
 }
 
 const install = { path: "C:\\Users\\you\\AppData\\Roaming\\osu", storage: "C:\\Users\\you\\AppData\\Roaming\\osu", realmSize: 31457280, realmModified: Date.now() - 86_400_000 };
-let scanned = localStorage.getItem("fumen-preview-scanned") !== "0";
+let scanned = localStorage.getItem("osu-mate-preview-scanned") !== "0";
 let previewLoginCancelled = false;
 let previewImportCancel = false;
 let previewCompareCancel = false;
 
 // the OBS pages (src/obs): no server here, the parts go over a BroadcastChannel to pages opened
 // at /obs.html?view=…&osumate=preview; a page that comes later says hello and gets them all
-const OVERLAY_KEY = "fumen-preview-overlay";
+const OVERLAY_KEY = "osu-mate-preview-overlay";
 const obsParts = new Map<string, unknown>();
 const obsChannel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("osumate-obs");
 if (obsChannel)
@@ -31,7 +31,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {},
   switch (cmd) {
     case "save_file": {
       // the browser's download in place of the save dialog
-      const name = decodeURIComponent(options?.headers?.["x-fumen-name"] ?? "fumen");
+      const name = decodeURIComponent(options?.headers?.["x-osu-mate-name"] ?? "osu-mate");
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([args as unknown as Uint8Array<ArrayBuffer>]));
       a.download = name;
@@ -68,32 +68,32 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {},
     case "inspect_stable_path":
       return { path: String(args.path), songs: String(args.path) + String.raw`\Songs`, dbSize: 1, dbModified: Date.now() } as T;
     case "get_library": {
-      const res = await fetch("/__fumen/snapshot");
+      const res = await fetch("/__osu_mate/snapshot");
       return (await res.arrayBuffer()) as T;
     }
     case "get_chart": {
       // the mods that change the chart come as files of their own (see preview_charts)
       const m = args.mods as { easy?: boolean; hardRock?: boolean; mirror?: boolean } | null | undefined;
       const mods = m ? (m.easy ? "EZ" : "") + (m.hardRock ? "HR" : "") + (m.mirror ? "MR" : "") : "";
-      const res = await fetch(`/__fumen/chart/${args.id as string}${mods ? `+${mods}` : ""}`);
+      const res = await fetch(`/__osu_mate/chart/${args.id as string}${mods ? `+${mods}` : ""}`);
       if (!res.ok) throw { code: "chart-missing", message: "This chart wasn't exported for the browser preview (see preview_charts)." };
       return (await res.arrayBuffer()) as T;
     }
     case "get_dan": {
       // preview chart files carry the dan at every rate the panel offers (see preview_charts)
-      const res = await fetch(`/__fumen/chart/${args.id as string}`);
+      const res = await fetch(`/__osu_mate/chart/${args.id as string}`);
       if (!res.ok) throw { code: "chart-missing", message: "This chart wasn't exported for the browser preview." };
       const chart = (await res.json()) as { dans?: Record<string, unknown> };
       return (chart.dans?.[(args.rate as number).toFixed(2)] ?? null) as T;
     }
     case "msd_rates": {
-      const snap = (await fetch("/__fumen/snapshot").then((r) => r.json())) as { maps: PreviewMap[] };
+      const snap = (await fetch("/__osu_mate/snapshot").then((r) => r.json())) as { maps: PreviewMap[] };
       const keys = (args as { keys: number }).keys;
       return Object.fromEntries(snap.maps.filter((m) => m.mode === 3 && Math.round(m.cs) === keys).map((m) => [m.id, fakeRates(m.sr, m.shares)])) as T;
     }
     case "get_msd": {
       // preview chart files carry the MSD at every rate the panel offers (see preview_charts)
-      const res = await fetch(`/__fumen/chart/${args.id as string}`);
+      const res = await fetch(`/__osu_mate/chart/${args.id as string}`);
       if (!res.ok) throw { code: "chart-missing", message: "This chart wasn't exported for the browser preview." };
       const chart = (await res.json()) as { msds?: Record<string, unknown> };
       return (chart.msds?.[(args.rate as number).toFixed(2)] ?? null) as T;
@@ -121,11 +121,11 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {},
       return null as T;
     // OBS itself (views/obs-control.ts; scripts/browser-preview/fake-obs.mjs): the password kept here
     case "obs_password_set":
-      if (args.password) localStorage.setItem("fumen-preview-obs-pw", String(args.password));
-      else localStorage.removeItem("fumen-preview-obs-pw");
+      if (args.password) localStorage.setItem("osu-mate-preview-obs-pw", String(args.password));
+      else localStorage.removeItem("osu-mate-preview-obs-pw");
       return null as T;
     case "obs_password_get":
-      return localStorage.getItem("fumen-preview-obs-pw") as T;
+      return localStorage.getItem("osu-mate-preview-obs-pw") as T;
     case "rename_clip":
       return String(args.path).replace(/[^/\\]+(\.\w+)$/, (_m: string, ext: string) => `${String(args.name)}${ext}`) as T;
     case "reveal_clip":
@@ -142,9 +142,9 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {},
     case "set_pool_slot_note":
       return previewPools(cmd, args) as T;
     case "get_pp": {
-      // osu!mania's pp formula on Fumen's star ratings (no Rust here); the other rulesets get a
+      // osu!mania's pp formula on osu!mate's star ratings (no Rust here); the other rulesets get a
       // made-up curve, enough to see the panel
-      const res = await fetch(`/__fumen/chart/${args.id as string}`);
+      const res = await fetch(`/__osu_mate/chart/${args.id as string}`);
       if (!res.ok) throw { code: "chart-missing", message: "This chart wasn't exported for the browser preview." };
       const chart = (await res.json()) as { mode: number; stars: number[]; analysis: { notes: number; holds: number } };
       const rate = args.rate as number;
@@ -168,43 +168,43 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {},
     }
     case "get_hitsounds": {
       // preview chart files carry their hitsounds (see preview_charts)
-      const res = await fetch(`/__fumen/chart/${args.id as string}`);
+      const res = await fetch(`/__osu_mate/chart/${args.id as string}`);
       if (!res.ok) throw { code: "chart-missing", message: "This chart wasn't exported for the browser preview." };
       const chart = (await res.json()) as { hitsounds?: unknown };
       return (chart.hitsounds ?? { samples: [], events: [] }) as T;
     }
     case "replays_for_map": {
-      const r = (await (await fetch(`/__fumen/replays/${args.id as string}`)).json()) as { entries: unknown[] };
+      const r = (await (await fetch(`/__osu_mate/replays/${args.id as string}`)).json()) as { entries: unknown[] };
       return r.entries as T;
     }
     case "get_replay": {
       // every cached replay, by score id
-      const all = (await (await fetch("/__fumen/replay-index")).json()) as Record<string, unknown>;
+      const all = (await (await fetch("/__osu_mate/replay-index")).json()) as Record<string, unknown>;
       const r = all[args.id as string];
       if (!r) throw { code: "replay-missing", message: "Not in the preview cache." };
       return r as T;
     }
     case "get_skins": {
-      const list = (await (await fetch("/__fumen/skins")).json()) as { skins: { files?: unknown }[] };
+      const list = (await (await fetch("/__osu_mate/skins")).json()) as { skins: { files?: unknown }[] };
       return { ...list, skins: list.skins.map(({ files: _files, ...s }) => s) } as T;
     }
     case "get_skin_files": {
-      const list = (await (await fetch("/__fumen/skins")).json()) as { skins: { id: string; files: [string, string][] }[] };
+      const list = (await (await fetch("/__osu_mate/skins")).json()) as { skins: { id: string; files: [string, string][] }[] };
       const skin = list.skins.find((s) => s.id === args.id);
       if (!skin) throw { code: "skin-missing", message: "This skin isn't in the preview data." };
       return skin.files as T;
     }
     case "library_care": {
       // measuring the files, the first time
-      const first = !sessionStorage.getItem("fumen-preview-care");
+      const first = !sessionStorage.getItem("osu-mate-preview-care");
       if (first) {
         for (let i = 0; i <= 10; i++) {
           emit("care-progress", { done: i * 9800, total: 98000 });
           await new Promise((r) => setTimeout(r, 120));
         }
-        sessionStorage.setItem("fumen-preview-care", "1");
+        sessionStorage.setItem("osu-mate-preview-care", "1");
       }
-      return (await (await fetch("/__fumen/care")).json()) as T;
+      return (await (await fetch("/__osu_mate/care")).json()) as T;
     }
     case "scan_library": {
       const stages: [string, number][] = [["copy", 1], ["sets", 4505], ["scores", 1430], ["collections", 5], ["import", 1]];
@@ -215,32 +215,32 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {},
         }
       }
       scanned = true;
-      localStorage.setItem("fumen-preview-scanned", "1");
+      localStorage.setItem("osu-mate-preview-scanned", "1");
       return { sets: 4505, maps: 21756, scores: 1430, collections: 5 } as T;
     }
     case "osu_account":
     case "osu_refresh_account":
-      return JSON.parse(localStorage.getItem("fumen-preview-osu") ?? "null") as T;
+      return JSON.parse(localStorage.getItem("osu-mate-preview-osu") ?? "null") as T;
     case "osu_login": {
       previewLoginCancelled = false;
       for (let i = 0; i < 25 && !previewLoginCancelled; i++) await new Promise((r) => setTimeout(r, 100));
       if (previewLoginCancelled) throw { code: "login-cancelled", message: "The login was cancelled." };
       const account = { id: 2, username: "Preview Player", avatar: null, country: "DE", mode: "mania", rank: 12345, countryRank: 678, pp: 7890.4 };
-      localStorage.setItem("fumen-preview-osu", JSON.stringify(account));
+      localStorage.setItem("osu-mate-preview-osu", JSON.stringify(account));
       return account as T;
     }
     case "osu_login_cancel":
       previewLoginCancelled = true;
       return undefined as T;
     case "osu_logout":
-      localStorage.removeItem("fumen-preview-osu");
+      localStorage.removeItem("osu-mate-preview-osu");
       emit("history-changed", true);
       return undefined as T;
     case "get_history": {
-      const res = await fetch("/__fumen/history");
+      const res = await fetch("/__osu_mate/history");
       const history = (await res.json()) as { syncedAt?: number; plays: { map?: string; mode: number; failed?: boolean; rate?: number; acc: number; wife?: number; ssr?: number[] }[] };
       // osu!mania passes get made-up SSRs from their chart
-      const snap = (await fetch("/__fumen/snapshot").then((r) => r.json())) as { maps: PreviewMap[] };
+      const snap = (await fetch("/__osu_mate/snapshot").then((r) => r.json())) as { maps: PreviewMap[] };
       const byId = new Map(snap.maps.map((m) => [m.id, m]));
       // the plays that just happened are in the history too (as live_plays in the app)
       for (const lp of await previewPlays()) {
@@ -253,7 +253,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {},
         Object.assign(p, fakeSsr(m.sr, m.shares, p.rate ?? 1, p.acc));
       }
       // a sync in this preview moves the time on
-      const synced = Number(localStorage.getItem("fumen-preview-synced") ?? 0);
+      const synced = Number(localStorage.getItem("osu-mate-preview-synced") ?? 0);
       if (synced) history.syncedAt = synced;
       return history as T;
     }
@@ -271,7 +271,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {},
         emit("compare-progress", { stage: "scores", done: i, total: 12 });
         await wait(120);
       }
-      const snap = (await fetch("/__fumen/snapshot").then((r) => r.json())) as {
+      const snap = (await fetch("/__osu_mate/snapshot").then((r) => r.json())) as {
         maps: { id: string; mode: number; cs: number; sr: number; srHt?: number; srDt?: number; shares?: number[]; version: string; set: number; onlineId?: number }[];
         sets: { title: string; artist: string; creator: string; onlineId?: number }[];
       };
@@ -334,14 +334,14 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {},
       previewCompareCancel = true;
       return undefined as T;
     case "sync_osu_scores": {
-      if (!localStorage.getItem("fumen-preview-osu")) throw { code: "osu-logged-out", message: "You're not logged in to osu!." };
+      if (!localStorage.getItem("osu-mate-preview-osu")) throw { code: "osu-logged-out", message: "You're not logged in to osu!." };
       await new Promise((r) => setTimeout(r, 1500));
       const at = Date.now();
-      localStorage.setItem("fumen-preview-synced", String(at));
+      localStorage.setItem("osu-mate-preview-synced", String(at));
       emit("history-changed", false);
       return { added: 0, total: 567, at } as T;
     }
-    // Fumen's collections live in localStorage here (by library id; the app keeps MD5s)
+    // osu!mate's collections live in localStorage here (by library id; the app keeps MD5s)
     case "get_collections":
       return cols() as T;
     case "create_collection":
@@ -401,65 +401,65 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {},
     }
     // goals live in localStorage here
     case "get_goals":
-      return JSON.parse(localStorage.getItem("fumen-preview-goals") ?? "[]") as T;
+      return JSON.parse(localStorage.getItem("osu-mate-preview-goals") ?? "[]") as T;
     case "put_goal": {
       const goal = (args as { goal: { id: string } }).goal;
-      const all = JSON.parse(localStorage.getItem("fumen-preview-goals") ?? "[]") as { id: string }[];
+      const all = JSON.parse(localStorage.getItem("osu-mate-preview-goals") ?? "[]") as { id: string }[];
       const i = all.findIndex((g) => g.id === goal.id);
       if (i >= 0) all[i] = goal;
       else all.push(goal);
-      localStorage.setItem("fumen-preview-goals", JSON.stringify(all));
+      localStorage.setItem("osu-mate-preview-goals", JSON.stringify(all));
       return null as T;
     }
     case "delete_goal": {
-      const all = JSON.parse(localStorage.getItem("fumen-preview-goals") ?? "[]") as { id: string }[];
-      localStorage.setItem("fumen-preview-goals", JSON.stringify(all.filter((g) => g.id !== (args as { id: string }).id)));
+      const all = JSON.parse(localStorage.getItem("osu-mate-preview-goals") ?? "[]") as { id: string }[];
+      localStorage.setItem("osu-mate-preview-goals", JSON.stringify(all.filter((g) => g.id !== (args as { id: string }).id)));
       return null as T;
     }
     case "sync_map_scores":
       return 0 as T;
     case "lazer_import_status": {
-      // localStorage "fumen-preview-lazer": ready (default) | running | untested
-      const mode = localStorage.getItem("fumen-preview-lazer") ?? "ready";
+      // localStorage "osu-mate-preview-lazer": ready (default) | running | untested
+      const mode = localStorage.getItem("osu-mate-preview-lazer") ?? "ready";
       const version = "2026.1005.0-lazer";
       const reasons: Record<string, [string, string]> = {
         running: ["running", "osu!lazer is running. Close it to import."],
-        untested: ["untested", "osu!lazer 2026.1012.0 isn't tested with Fumen's import yet; importing stays off until it is."],
+        untested: ["untested", "osu!lazer 2026.1012.0 isn't tested with osu!mate's import yet; importing stays off until it is."],
       };
       const [reason, message] = reasons[mode] ?? [null, null];
-      // localStorage "fumen-preview-unfinished": sets an older Fumen left without details
-      const unfinished = Number(localStorage.getItem("fumen-preview-unfinished") ?? "0");
+      // localStorage "osu-mate-preview-unfinished": sets an older osu!mate left without details
+      const unfinished = Number(localStorage.getItem("osu-mate-preview-unfinished") ?? "0");
       return { ready: !reason, reason, message, version, tested: mode !== "untested", running: mode === "running", testedVersions: [version], unfinished } as T;
     }
     case "close_osu":
     case "close_lazer": {
       // lazer closes a moment later, as the real one does after its exit animation
-      if (localStorage.getItem("fumen-preview-lazer") !== "running") return 0 as T;
-      setTimeout(() => localStorage.setItem("fumen-preview-lazer", "ready"), 2500);
+      if (localStorage.getItem("osu-mate-preview-lazer") !== "running") return 0 as T;
+      setTimeout(() => localStorage.setItem("osu-mate-preview-lazer", "ready"), 2500);
       return 1 as T;
     }
     case "map_video": {
-      // localStorage "fumen-preview-video": {"file": <lazer hash>, "offset": ms}, for any difficulty
-      const v = localStorage.getItem("fumen-preview-video");
+      // localStorage "osu-mate-preview-video": {"file": <lazer hash>, "offset": ms}, for any difficulty
+      const v = localStorage.getItem("osu-mate-preview-video");
       return (v ? JSON.parse(v) : null) as T;
     }
     case "map_storyboard": {
-      // localStorage "fumen-preview-storyboard": {"<map id>": {"osu": <hash>, "osb": <hash> | null, "files": [[name, hash]]}}
-      const all = JSON.parse(localStorage.getItem("fumen-preview-storyboard") ?? "{}") as Record<string, { osu: string; osb: string | null; files: [string, string][] }>;
+      // localStorage "osu-mate-preview-storyboard": {"<map id>": {"osu": <hash>, "osb": <hash> | null, "files": [[name, hash]]}}
+      const all = JSON.parse(localStorage.getItem("osu-mate-preview-storyboard") ?? "{}") as Record<string, { osu: string; osb: string | null; files: [string, string][] }>;
       const sb = all[args.id as string];
       if (!sb) return null as T;
-      const text = (h: string) => fetch(`/__fumen/file/${h}`).then((r) => r.text());
+      const text = (h: string) => fetch(`/__osu_mate/file/${h}`).then((r) => r.text());
       return { osu: await text(sb.osu), osb: sb.osb ? await text(sb.osb) : null, files: sb.files.map(([n, h]) => [n, `file/${h}`]) } as T;
     }
     case "launch_osu":
-      localStorage.setItem("fumen-preview-lazer", "running");
+      localStorage.setItem("osu-mate-preview-lazer", "running");
       return null as T;
     case "osu_running":
-      return { lazer: localStorage.getItem("fumen-preview-lazer") === "running", stable: false } as T;
+      return { lazer: localStorage.getItem("osu-mate-preview-lazer") === "running", stable: false } as T;
     case "repair_lazer_sets": {
-      const finished = Number(localStorage.getItem("fumen-preview-unfinished") ?? "0");
+      const finished = Number(localStorage.getItem("osu-mate-preview-unfinished") ?? "0");
       await new Promise((r) => setTimeout(r, 1800));
-      localStorage.setItem("fumen-preview-unfinished", "0");
+      localStorage.setItem("osu-mate-preview-unfinished", "0");
       return { finished, failed: 0 } as T;
     }
     case "cancel_import":
@@ -479,8 +479,8 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {},
       if (q.mode !== null) p.set("mode", String(q.mode));
       if (q.status.length) p.set("status", q.status.join(","));
       if (sort) p.set("sort", sort);
-      // localStorage "fumen-preview-mirrors" = "down": no mirror answers
-      if (localStorage.getItem("fumen-preview-mirrors") === "down") throw { code: "search-failed", message: "The mirrors couldn't search right now (osu.direct HTTP 503, catboy.best HTTP 503)" };
+      // localStorage "osu-mate-preview-mirrors" = "down": no mirror answers
+      if (localStorage.getItem("osu-mate-preview-mirrors") === "down") throw { code: "search-failed", message: "The mirrors couldn't search right now (osu.direct HTTP 503, catboy.best HTTP 503)" };
       const res = await fetch(`https://osu.direct/api/v2/search?${p}`);
       if (!res.ok) throw { code: "search-failed", message: `The mirrors couldn't search right now (osu.direct HTTP ${res.status})` };
       const raw = (await res.json()) as Record<string, any>[];
@@ -501,7 +501,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {},
       return { sets, more: raw.length >= 50, mirror: "osu.direct", plain: false } as T;
     }
     case "find_played_sets": {
-      // localStorage "fumen-preview-osu" decides the login; real set ids, so covers load
+      // localStorage "osu-mate-preview-osu" decides the login; real set ids, so covers load
       const ids = [1, 39804, 41823, 320118, 352570, 372245, 413674, 431271, 539697, 553734, 580215, 627629, 654936, 703008, 774965, 853167, 920979, 1010865, 1068436, 1159279];
       const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
       for (let read = 100; read <= 1240; read += 100) {
@@ -606,7 +606,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {},
       // to an MD5's 32 characters with zeros in front
       // (the preview's plays, previewPlays, have the map's own id as theirs)
       const md5 = String(args.md5);
-      const snap = (await fetch("/__fumen/snapshot").then((r) => r.json())) as { maps: { id: string }[] };
+      const snap = (await fetch("/__osu_mate/snapshot").then((r) => r.json())) as { maps: { id: string }[] };
       const n = /^0{26}([0-9a-f]{6})$/.exec(md5);
       if (!n) return (snap.maps.some((m) => m.id === md5) ? md5 : null) as T;
       return (snap.maps[parseInt(n[1], 16)]?.id ?? null) as T;
@@ -616,7 +616,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {},
       const all = previewAttempts();
       const id = Number(all[0]?.id ?? 0) + 1;
       all.unshift({ ...(args.attempt as Record<string, unknown>), id });
-      localStorage.setItem("fumen-preview-attempts", JSON.stringify(all.slice(0, 2000)));
+      localStorage.setItem("osu-mate-preview-attempts", JSON.stringify(all.slice(0, 2000)));
       return id as T;
     }
     case "attempts_for_map":
@@ -626,7 +626,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {},
     case "attempts_since":
       return previewAttempts().filter((a) => (a.started as number) >= (args.since as number)) as T;
     case "tries_between": {
-      const snap = (await fetch("/__fumen/snapshot").then((r) => r.json())) as { maps: { id: string }[] };
+      const snap = (await fetch("/__osu_mate/snapshot").then((r) => r.json())) as { maps: { id: string }[] };
       return previewAttempts()
         .filter((a) => (a.started as number) >= (args.from as number) && (a.started as number) < (args.to as number))
         .reverse()
@@ -641,20 +641,20 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {},
     case "live_play":
       return ((await previewPlays()).find((p) => p.id === args.id) ?? null) as T;
     case "live_replay": {
-      const all = (await (await fetch("/__fumen/replay-index")).json()) as Record<string, unknown>;
+      const all = (await (await fetch("/__osu_mate/replay-index")).json()) as Record<string, unknown>;
       const r = all[args.id as string];
       if (!r) throw { code: "replay-missing", message: "Not in the preview cache." };
       return r as T;
     }
     case "pool_choices": {
-      const snap = await fetch("/__fumen/snapshot").then((r) => r.json());
+      const snap = await fetch("/__osu_mate/snapshot").then((r) => r.json());
       return [
-        ...cols().filter((c) => !c.query).map((c) => ({ id: `f:${c.id}`, name: c.name, source: "fumen", count: c.maps.length })),
+        ...cols().filter((c) => !c.query).map((c) => ({ id: `f:${c.id}`, name: c.name, source: "osu-mate", count: c.maps.length })),
         ...snap.collections.map((c: { id: string; name: string; maps: number[]; source?: string }) => ({ id: `l:${c.id}`, name: c.name, source: c.source ?? "lazer", count: c.maps.length })),
       ] as T;
     }
     case "pool_rows": {
-      const snap = await fetch("/__fumen/snapshot").then((r) => r.json());
+      const snap = await fetch("/__osu_mate/snapshot").then((r) => r.json());
       const id = String(args.id);
       const ids: string[] = id.startsWith("f:") ? (cols().find((c) => c.id === id.slice(2))?.maps ?? []) : await lazerCollectionIds(id.slice(2));
       const plays = await previewPlays();
@@ -687,7 +687,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {},
           return { id: a.id, md5: a.md5, mode: a.mode, started: a.started, outcome: a.outcome, mods: a.mods, avg: h.avg, max: h.max, min: h.min, fast: h.fast };
         }) as T;
     case "open_companion":
-      window.open("/companion.html", "fumen-companion", "width=300,height=440");
+      window.open("/companion.html", "osu-mate-companion", "width=300,height=440");
       return undefined as T;
     case "close_companion":
     case "fit_companion":
@@ -749,11 +749,11 @@ function fakeHeart(name: string | null): void {
 }
 
 type PreviewCollection = { id: string; name: string; created: number; maps: string[]; missing: number; query?: string; lazerId?: string };
-const cols = (): PreviewCollection[] => JSON.parse(localStorage.getItem("fumen-preview-collections") ?? "[]");
-const saveCols = (c: PreviewCollection[]) => localStorage.setItem("fumen-preview-collections", JSON.stringify(c));
+const cols = (): PreviewCollection[] => JSON.parse(localStorage.getItem("osu-mate-preview-collections") ?? "[]");
+const saveCols = (c: PreviewCollection[]) => localStorage.setItem("osu-mate-preview-collections", JSON.stringify(c));
 /** a lazer collection's difficulties, by library id, from the snapshot */
 async function lazerCollectionIds(id: string): Promise<string[]> {
-  const snap = await fetch("/__fumen/snapshot").then((r) => r.json());
+  const snap = await fetch("/__osu_mate/snapshot").then((r) => r.json());
   const c = snap.collections.find((x: { id: string }) => x.id === id);
   return c ? c.maps.map((i: number) => snap.maps[i].id) : [];
 }
@@ -764,7 +764,7 @@ const previewStarted = Date.now();
 /** the tries kept in the preview (newest first) */
 function previewAttempts(): Record<string, unknown>[] {
   try {
-    return JSON.parse(localStorage.getItem("fumen-preview-attempts") ?? "[]");
+    return JSON.parse(localStorage.getItem("osu-mate-preview-attempts") ?? "[]");
   } catch {
     return [];
   }
@@ -772,7 +772,7 @@ function previewAttempts(): Record<string, unknown>[] {
 
 /** the cached replays as plays of the last few minutes, newest first */
 async function previewPlays(): Promise<PreviewPlay[]> {
-  const [live, snap] = await Promise.all([fetch("/__fumen/live").then((r) => r.json()), fetch("/__fumen/snapshot").then((r) => r.json())]);
+  const [live, snap] = await Promise.all([fetch("/__osu_mate/live").then((r) => r.json()), fetch("/__osu_mate/snapshot").then((r) => r.json())]);
   // the same moment for every call, so a play is the same play in the history and on its score page
   const now = previewStarted;
   return (live as { mapId: string; entry: Record<string, unknown> }[]).map(({ mapId, entry }, i) => {
@@ -825,7 +825,7 @@ interface PreviewPool {
   slots: { slot: string; map?: string; md5?: string; onlineId?: number; note: string; online?: Record<string, unknown> }[];
 }
 
-const POOLS_KEY = "fumen-preview-pools";
+const POOLS_KEY = "osu-mate-preview-pools";
 const slotCodes = (kinds: PreviewKind[]) => kinds.flatMap((k) => (k.count === 1 ? [k.code] : Array.from({ length: k.count }, (_, i) => `${k.code}${i + 1}`)));
 
 async function previewPools(cmd: string, args: Record<string, unknown>): Promise<unknown> {
@@ -864,7 +864,7 @@ async function previewPools(cmd: string, args: Record<string, unknown>): Promise
       return null;
     case "set_pool_slot": {
       if (!pool) return fail("That pool doesn't exist any more.");
-      const snap = (await (await fetch("/__fumen/snapshot")).json()) as { maps: { id: string; onlineId?: number }[] };
+      const snap = (await (await fetch("/__osu_mate/snapshot")).json()) as { maps: { id: string; onlineId?: number }[] };
       const m = snap.maps.find((x) => x.id === args.map);
       pool.slots = pool.slots.filter((s) => s.map !== args.map && s.slot !== args.slot);
       pool.slots.push({ slot: String(args.slot), map: String(args.map), md5: String(args.map), onlineId: m?.onlineId, note: "" });
@@ -911,9 +911,9 @@ async function previewPools(cmd: string, args: Record<string, unknown>): Promise
   return null;
 }
 
-// ── matches (localStorage "fumen-preview-matches"); a room's games made up from the pool's slots ──
+// ── matches (localStorage "osu-mate-preview-matches"); a room's games made up from the pool's slots ──
 
-const MATCHES_KEY = "fumen-preview-matches";
+const MATCHES_KEY = "osu-mate-preview-matches";
 
 async function previewMatches(cmd: string, args: Record<string, unknown>): Promise<unknown> {
   const all = JSON.parse(localStorage.getItem(MATCHES_KEY) ?? "[]") as Record<string, any>[];
@@ -958,7 +958,7 @@ async function previewMatches(cmd: string, args: Record<string, unknown>): Promi
       // a made-up room: the pool's maps in order, red winning the odd ones
       const pools = JSON.parse(localStorage.getItem(POOLS_KEY) ?? "[]") as PreviewPool[];
       const pool = pools.find((p) => p.id === m!.poolId);
-      const played = (localStorage.getItem("fumen-preview-played") ?? "4").split(",").map(Number)[0];
+      const played = (localStorage.getItem("osu-mate-preview-played") ?? "4").split(",").map(Number)[0];
       const ids = (pool?.slots ?? []).map((sl) => sl.onlineId).filter((x): x is number => !!x).slice(0, played + 1);
       const t0 = Date.parse("2026-08-01T18:00:00Z");
       const games = ids.map((b, i) => ({

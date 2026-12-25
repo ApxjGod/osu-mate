@@ -9,7 +9,7 @@ import { follow } from "../lib/tosu-follow";
 import { heart, type HeartDevice } from "../lib/heart";
 import { lang, LANGS, switchLang, t, tn } from "../lib/i18n";
 import { esc, fixed, MODE_LABEL, num, relativeTime } from "../lib/format";
-import { collectionEvents, fumenCollections, putIntoLazer, saveCollectionDb } from "../lib/collections";
+import { collectionEvents, ownCollections, putIntoLazer, saveCollectionDb } from "../lib/collections";
 import { syncHistory } from "../lib/history";
 import { needOnline } from "../lib/consent";
 import { canUpdate, checkForUpdate, downloadText, installUpdate, updateEvents, updateState } from "../lib/updater";
@@ -885,7 +885,7 @@ export class SettingsView {
   private renderCollections(): void {
     const row = this.el.querySelector<HTMLElement>('[data-row="collections"]');
     if (!row) return;
-    const n = fumenCollections().length;
+    const n = ownCollections().length;
     row.innerHTML = `
       <div class="setting-text">
         <div class="setting-title">${t("Your collections in osu!")}</div>
@@ -1077,10 +1077,10 @@ export class SettingsView {
       void heart.forget().catch(() => {});
       return this.renderHeart();
     }
-    if (target.closest(".s-cols-lazer")) return void putIntoLazer(fumenCollections());
+    if (target.closest(".s-cols-lazer")) return void putIntoLazer(ownCollections());
     if (target.closest(".s-backup")) return void this.backup();
     if (target.closest(".s-restore")) return void this.restore();
-    if (target.closest(".s-cols-db")) return void saveCollectionDb(fumenCollections());
+    if (target.closest(".s-cols-db")) return void saveCollectionDb(ownCollections());
     const sw = target.closest<HTMLElement>(".swatch");
     if (sw) {
       this.el.querySelectorAll(".swatch").forEach((b) => b.classList.toggle("active", b === sw));
@@ -1094,7 +1094,7 @@ export class SettingsView {
     if (target.closest(".s-changelog")) return openChangelog();
     if (target.closest(".s-render-test")) {
       // the song that's loaded, for the test with sound
-      if (player.audio.currentSrc) sessionStorage.setItem("fumen.renderTestSong", player.audio.currentSrc);
+      if (player.audio.currentSrc) sessionStorage.setItem("osu-mate.renderTestSong", player.audio.currentSrc);
       return void (location.href = "/canvas-test.html");
     }
     if (target.closest(".s-inspector")) return void api.openInspector().catch((e) => toast(asApiError(e).message, { kind: "danger" }));

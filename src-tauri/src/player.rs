@@ -838,7 +838,7 @@ mod tests {
     #[test]
     fn practice_chart_cache_reuses_downloads_and_rejects_stale_revisions() {
         use md5::Digest;
-        let dir = std::env::temp_dir().join(format!("fumen-practice-cache-{}-{}", std::process::id(), crate::lazer::now_ms()));
+        let dir = std::env::temp_dir().join(format!("osu-mate-practice-cache-{}-{}", std::process::id(), crate::lazer::now_ms()));
         let text = "osu file format v14\n[HitObjects]\n256,192,0,1,0\n";
         let sum = format!("{:x}", md5::Md5::digest(text.as_bytes()));
         let downloaded = cached_chart(&dir, 42, Some(&sum), || Ok(Some(text.into()))).unwrap();
@@ -939,7 +939,7 @@ mod tests {
 
     #[test]
     fn build_analyses_cached_charts() {
-        let dir = std::env::temp_dir().join(format!("fumen-player-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("osu-mate-player-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let conn = crate::db::open(&dir.join("library.db")).unwrap();

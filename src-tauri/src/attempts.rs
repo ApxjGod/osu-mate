@@ -309,7 +309,7 @@ mod tests {
 
     #[test]
     fn keeps_and_finds_tries() {
-        let dir = std::env::temp_dir().join(format!("fumen-attempts-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("osu-mate-attempts-{}", std::process::id()));
         let conn = crate::db::open(&dir.join("t.db")).unwrap();
         let a = store(&conn, &attempt("fail", 1000)).unwrap();
         let b = store(&conn, &attempt("pass", 5000)).unwrap();
@@ -352,7 +352,7 @@ mod tests {
 
     #[test]
     fn odd_tries_are_turned_away() {
-        let dir = std::env::temp_dir().join(format!("fumen-attempts-bad-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("osu-mate-attempts-bad-{}", std::process::id()));
         let conn = crate::db::open(&dir.join("t.db")).unwrap();
         let mut a = attempt("fail", 1000);
         a.outcome = "drop table".into();

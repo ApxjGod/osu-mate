@@ -1339,7 +1339,7 @@ mod timeline_real {
     #[ignore]
     fn timeline_on_real_charts() {
         let data = std::path::PathBuf::from(std::env::var("APPDATA").unwrap());
-        let conn = rusqlite::Connection::open_with_flags(data.join("dev.fumen.app").join("library.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let conn = rusqlite::Connection::open_with_flags(data.join("dev.osumate.desktop").join("library.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         let files = crate::paths::Files::lazer(data.join("osu"));
         let mut st = conn.prepare("SELECT hash, version FROM maps WHERE ruleset_id = 3 AND hash IS NOT NULL ORDER BY random() LIMIT 14").unwrap();
         let rows: Vec<(String, String)> = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<rusqlite::Result<_>>().unwrap();

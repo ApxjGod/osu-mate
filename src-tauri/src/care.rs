@@ -745,7 +745,7 @@ mod tests {
 
     #[test]
     fn songs_and_backgrounds_missing_or_broken() {
-        let dir = std::env::temp_dir().join(format!("fumen-broken-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("osu-mate-broken-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let hash = |c: char| c.to_string().repeat(64);
         let put = |h: &str, bytes: &[u8]| {
@@ -757,7 +757,7 @@ mod tests {
         put(&song, b"ID3\x04\0\0\0\0\0\0");
         put(&bg, b"\xFF\xD8\xFF\xE0\0\x10JFIF");
         put(&junk, b"<html>not found</html>");
-        let conn = crate::db::open(&dir.join("fumen.db")).unwrap();
+        let conn = crate::db::open(&dir.join("library.db")).unwrap();
         let files = serde_json::to_string(&[
             ("audio.mp3", &song),
             ("bg.jpg", &bg),
@@ -803,9 +803,9 @@ mod tests {
 
     #[test]
     fn duplicates_by_kind() {
-        let dir = std::env::temp_dir().join(format!("fumen-dupes-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("osu-mate-dupes-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let conn = crate::db::open(&dir.join("fumen.db")).unwrap();
+        let conn = crate::db::open(&dir.join("library.db")).unwrap();
         conn.execute_batch(
             "INSERT INTO sets (id, source, online_id, creator, audio, date_added) VALUES
                 ('L1', 'lazer', 10, 'a', 'song1', 1), ('S1', 'stable', 10, 'a', 'k1', 0),
@@ -841,7 +841,7 @@ mod tests {
 
     #[test]
     fn lazer_sets_count_shared_files_once() {
-        let dir = std::env::temp_dir().join(format!("fumen-care-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("osu-mate-care-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let hash = |c: char| c.to_string().repeat(64);
         let put = |h: &str, len: usize| {
@@ -854,7 +854,7 @@ mod tests {
         put(&bg, 200);
         put(&video, 5000);
         put(&shared, 30);
-        let conn = crate::db::open(&dir.join("fumen.db")).unwrap();
+        let conn = crate::db::open(&dir.join("library.db")).unwrap();
         let files = |v: &[(&str, &str)]| serde_json::to_string(v).unwrap();
         conn.execute(
             "INSERT INTO sets (id, source, files) VALUES ('s1', 'lazer', ?1), ('s2', 'lazer', ?2)",
@@ -878,19 +878,19 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// On a real export and lazer's files, read only: `FUMEN_TEST_EXPORT=<json> FUMEN_TEST_STORAGE=<lazer>
-    /// cargo test care::tests::real -- --ignored`; FUMEN_TEST_STABLE (osu!stable's folder) adds its
-    /// sets; with FUMEN_CARE_OUT, the report goes there (the browser preview's .cache/care.json).
+    /// On a real export and lazer's files, read only: `OSU_MATE_TEST_EXPORT=<json> OSU_MATE_TEST_STORAGE=<lazer>
+    /// cargo test care::tests::real -- --ignored`; OSU_MATE_TEST_STABLE (osu!stable's folder) adds its
+    /// sets; with OSU_MATE_CARE_OUT, the report goes there (the browser preview's .cache/care.json).
     #[test]
     #[ignore = "reads a real lazer library"]
     fn real() {
-        let (Some(json), Some(storage)) = (std::env::var_os("FUMEN_TEST_EXPORT"), std::env::var_os("FUMEN_TEST_STORAGE")) else { return };
-        let dir = std::env::temp_dir().join(format!("fumen-care-real-{}", std::process::id()));
+        let (Some(json), Some(storage)) = (std::env::var_os("OSU_MATE_TEST_EXPORT"), std::env::var_os("OSU_MATE_TEST_STORAGE")) else { return };
+        let dir = std::env::temp_dir().join(format!("osu-mate-care-real-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let mut conn = crate::db::open(&dir.join("t.db")).unwrap();
         let install = crate::paths::LazerInstall { path: "x".into(), storage: "x".into(), realm_size: 1, realm_modified: 1 };
         crate::lazer::import(&mut conn, Path::new(&json), &install).unwrap();
-        let stable = std::env::var_os("FUMEN_TEST_STABLE").and_then(|p| crate::paths::inspect_stable(Path::new(&p)));
+        let stable = std::env::var_os("OSU_MATE_TEST_STABLE").and_then(|p| crate::paths::inspect_stable(Path::new(&p)));
         let db = std::sync::Mutex::new(conn);
         if let Some(st) = &stable {
             crate::stable::import(|| db.lock().unwrap(), st, |_, _| {}).unwrap();
@@ -938,7 +938,7 @@ mod tests {
                     eprintln!("  {} {} {:?} x{}: {}", b.what, b.how, b.name, b.count, name(&b.set));
                 }
             }
-            if let (1, Some(out)) = (round, std::env::var_os("FUMEN_CARE_OUT")) {
+            if let (1, Some(out)) = (round, std::env::var_os("OSU_MATE_CARE_OUT")) {
                 std::fs::write(out, serde_json::to_string(&r).unwrap()).unwrap();
             }
         }

@@ -315,7 +315,7 @@ pub fn collection_db(cols: &[Outgoing]) -> Vec<u8> {
 /// Writes `collection.db` at `path` (via a temporary file next to it, so a failed write leaves
 /// whatever was there).
 pub fn save_collection_db(path: &Path, cols: &[Outgoing]) -> Result<()> {
-    let tmp = path.with_extension("db.fumen-tmp");
+    let tmp = path.with_extension("db.osu-mate-tmp");
     {
         let mut f = std::fs::File::create(&tmp)?;
         f.write_all(&collection_db(cols))?;
@@ -474,7 +474,7 @@ mod tests {
         let (version, read) = read_db(&collection_db(&cols));
         assert_eq!(version, STABLE_DB_VERSION);
         assert_eq!(read, vec![("Jacks ★".to_string(), vec!["a".repeat(32), "b".repeat(32)]), (long, vec![])]);
-        let dir = std::env::temp_dir().join(format!("fumen-coldb-{}", new_id()));
+        let dir = std::env::temp_dir().join(format!("osu-mate-coldb-{}", new_id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("collection.db");
         std::fs::write(&path, b"old").unwrap();

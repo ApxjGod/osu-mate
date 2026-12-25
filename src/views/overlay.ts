@@ -14,7 +14,7 @@ import { closeAnimated, toast } from "../ui/controls";
 import { icon } from "../ui/icons";
 import { chartStars } from "./pool-picker";
 
-const STREAM_KEY = "fumen.onStream";
+const STREAM_KEY = "osu-mate.onStream";
 
 export const overlayEvents = new Emitter<{ change: void }>();
 

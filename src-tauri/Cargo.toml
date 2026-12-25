@@ -8,7 +8,7 @@ license = "GPL-3.0-or-later"
 
 [lib]
 # `_lib` keeps the lib name distinct from the bin name (cargo#8519 on Windows).
-name = "fumen_lib"
+name = "osu_mate_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

@@ -467,7 +467,7 @@ mod tests {
 
     #[test]
     fn matches_keep_what_they_are_given() {
-        let path = std::env::temp_dir().join(format!("fumen-matches-{}-{}.db", std::process::id(), new_id()));
+        let path = std::env::temp_dir().join(format!("osu-mate-matches-{}-{}.db", std::process::id(), new_id()));
         let conn = crate::db::open(&path).unwrap();
         let pool = crate::pools::create(&conn, "Cup", 3, Some(4), &[crate::pools::Category { code: "RC".into(), count: 2, mods: vec![] }]).unwrap();
         assert_eq!(create(&conn, "nope", &MatchPatch::default()).unwrap_err().code(), "no-pool");

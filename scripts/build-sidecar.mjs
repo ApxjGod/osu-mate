@@ -1,7 +1,7 @@
 // Builds the .NET helpers and places them where the app expects them:
-//   src-tauri/binaries/fumen-realm-<target-triple>.exe      lazer reader, Tauri's `externalBin`
-//   src-tauri/binaries/fumen-import/fumen-import.dll + its launcher (fumen-import.exe on
-//                                                           Windows, fumen-import elsewhere): lazer
+//   src-tauri/binaries/osu-mate-reader-<target-triple>.exe      lazer reader, Tauri's `externalBin`
+//   src-tauri/binaries/osu-mate-import/osu-mate-import.dll + its launcher (osu-mate-import.exe on
+//                                                           Windows, osu-mate-import elsewhere): lazer
 //                                                           importer, embedded into the app (it runs
 //                                                           on lazer's own runtime, see
 //                                                           src-tauri/src/lazer_import.rs)
@@ -16,10 +16,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const project = join(root, "sidecar", "FumenRealm");
-const importProject = join(root, "sidecar", "FumenImport");
+const project = join(root, "sidecar", "LazerReader");
+const importProject = join(root, "sidecar", "LazerImport");
 const outDir = join(root, "sidecar", "out");
-const importOut = join(root, "src-tauri", "binaries", "fumen-import");
+const importOut = join(root, "src-tauri", "binaries", "osu-mate-import");
 
 const targetArg = process.argv.indexOf("--target");
 const triple =
@@ -43,7 +43,7 @@ const rid = RIDS[triple];
 if (!rid) throw new Error(`No .NET runtime identifier known for ${triple}`);
 
 const ext = triple.includes("windows") ? ".exe" : "";
-const target = join(root, "src-tauri", "binaries", `fumen-realm-${triple}${ext}`);
+const target = join(root, "src-tauri", "binaries", `osu-mate-reader-${triple}${ext}`);
 
 function newestSource(dir) {
   return readdirSync(dir)
@@ -57,21 +57,21 @@ const ifMissing = process.argv.includes("--if-missing");
 if (ifMissing && upToDate(target, project)) {
   console.log(`sidecar up to date: ${target}`);
 } else {
-  console.log("building fumen-realm sidecar…");
+  console.log("building osu-mate-reader sidecar…");
   execFileSync("dotnet", ["publish", project, "-c", "Release", "-r", rid, "-o", outDir, "--nologo"], { stdio: "inherit" });
   mkdirSync(dirname(target), { recursive: true });
-  copyFileSync(join(outDir, `fumen-realm${ext}`), target);
+  copyFileSync(join(outDir, `osu-mate-reader${ext}`), target);
   console.log(`sidecar → ${target}`);
 }
 
-const importDll = join(importOut, "fumen-import.dll");
+const importDll = join(importOut, "osu-mate-import.dll");
 if (ifMissing && upToDate(importDll, importProject)) {
   console.log(`importer up to date: ${importOut}`);
 } else {
-  console.log("building fumen-import…");
+  console.log("building osu-mate-import…");
   const built = join(importProject, "bin", "Release", "net8.0", rid);
   execFileSync("dotnet", ["build", importProject, "-c", "Release", "-r", rid, "--nologo", "-v", "q"], { stdio: "inherit" });
   mkdirSync(importOut, { recursive: true });
-  for (const f of ["fumen-import.dll", `fumen-import${ext}`]) copyFileSync(join(built, f), join(importOut, f));
+  for (const f of ["osu-mate-import.dll", `osu-mate-import${ext}`]) copyFileSync(join(built, f), join(importOut, f));
   console.log(`importer → ${importOut}`);
 }

@@ -2,7 +2,7 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { osuGameUrl, osuMapUrl, osuSetUrl } from "../lib/api";
 import {
-  addToCollection, collectionMaps, copyLazerCollection, createCollection, deleteCollection, fumenCollection, fumenCollections,
+  addToCollection, collectionMaps, copyLazerCollection, createCollection, deleteCollection, ownCollection, ownCollections,
   isSmart, lazerTarget, putIntoLazer, removeFromCollection, renameCollection, saveCollectionDb,
 } from "../lib/collections";
 import { num } from "../lib/format";
@@ -78,7 +78,7 @@ export function setMenu(
   const picked = mapIdx !== undefined ? [mapIdx] : [...set.maps];
   entries.push("sep", { label: t("Add to collection…"), icon: "collection", action: () => collectionPicker(at, picked) });
   if (mapIdx !== undefined && map && map.mode >= 0 && map.mode <= 3) entries.push({ label: t("Add to pool…"), icon: "flag", action: () => poolPicker(at, mapIdx) });
-  if (opts.collection && fumenCollection(opts.collection) && !isSmart(fumenCollection(opts.collection))) {
+  if (opts.collection && ownCollection(opts.collection) && !isSmart(ownCollection(opts.collection))) {
     const id = opts.collection;
     entries.push({ label: map ? t("Remove from collection") : t("Remove set from collection"), icon: "x", action: () => void removeFromCollection(id, picked) });
   }
@@ -115,7 +115,7 @@ export function setMenu(
 /** Which collection to put difficulties in: osu!mate's, each marked when they're all in it already,
  * or a new one. */
 export function collectionPicker(at: Element | { x: number; y: number }, mapIdxs: number[]): void {
-  const cols = fumenCollections().filter((c) => !isSmart(c));
+  const cols = ownCollections().filter((c) => !isSmart(c));
   const entries: MenuEntry[] = [];
   if (cols.length) entries.push({ group: t("Add to") });
   for (const c of cols) {
@@ -151,7 +151,7 @@ export function collectionMenu(
   id: string,
   after?: { deleted?: () => void; copied?: (id: string) => void; editSearch?: (id: string) => void },
 ): void {
-  const mine = fumenCollection(id);
+  const mine = ownCollection(id);
   if (mine) {
     openMenu(at, [
       ...(isSmart(mine) && after?.editSearch ? [{ label: t("Edit search"), icon: "sliders" as const, hint: t("in the library"), action: () => after.editSearch!(id) }] : []),

@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Realms;
 
-namespace FumenRealm;
+namespace LazerReader;
 
 /// Writes the lazer library as JSON. Every field read goes through <see cref="F"/>, which
 /// tolerates missing properties and unexpected types, so a lazer schema change degrades a field

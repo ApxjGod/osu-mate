@@ -1,7 +1,7 @@
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 
-namespace FumenRealm;
+namespace LazerReader;
 
 /// lazer's built-in "classic" and "retro" skins aren't in the database: their textures are
 /// embedded in osu.Game.Resources.dll (as `osu.Game.Resources.Skins.Legacy.<file>`), and so are
@@ -29,13 +29,13 @@ internal static class Resources
     public static int ExtractSkins(string dllPath, string outDir)
     {
         if (!File.Exists(dllPath))
-            throw new FumenException("not-found", $"No file at {dllPath}");
+            throw new ExportException("not-found", $"No file at {dllPath}");
 
         using var stream = File.OpenRead(dllPath);
         using var pe = new PEReader(stream);
         var md = pe.GetMetadataReader();
         var dir = pe.PEHeaders.CorHeader?.ResourcesDirectory
-                  ?? throw new FumenException("bad-dll", "Not a .NET assembly");
+                  ?? throw new ExportException("bad-dll", "Not a .NET assembly");
         var block = pe.GetSectionData(dir.RelativeVirtualAddress);
 
         var count = 0;

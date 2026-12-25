@@ -166,11 +166,11 @@ mod tests {
     }
 
     /// Wife% next to osu!'s accuracy for the real library's osu!mania plays:
-    /// `FUMEN_TEST_DB=<library.db> cargo test wife::tests::real_plays -- --ignored --nocapture`
+    /// `OSU_MATE_TEST_DB=<library.db> cargo test wife::tests::real_plays -- --ignored --nocapture`
     #[test]
     #[ignore = "reads a real library"]
     fn real_plays() {
-        let Some(path) = std::env::var_os("FUMEN_TEST_DB") else { return };
+        let Some(path) = std::env::var_os("OSU_MATE_TEST_DB") else { return };
         let conn = rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         let mut st = conn
             .prepare("SELECT s.statistics, s.accuracy, s.mods, m.od FROM scores s JOIN maps m ON m.md5 = s.map_md5 WHERE s.ruleset = 'mania' AND m.od IS NOT NULL LIMIT 4000")

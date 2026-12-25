@@ -663,7 +663,7 @@ mod tests {
 
     #[test]
     fn plays_pools_and_bests() {
-        let dir = std::env::temp_dir().join(format!("fumen-live-db-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("osu-mate-live-db-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let conn = crate::db::open(&dir.join("t.db")).unwrap();
         conn.execute_batch(
@@ -696,7 +696,7 @@ mod tests {
 
     #[test]
     fn a_fresh_replay_in_lazers_files_is_a_play() {
-        let dir = std::env::temp_dir().join(format!("fumen-live-watch-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("osu-mate-live-watch-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("files").join("a").join("ab")).unwrap();
         let (tx, rx) = mpsc::channel();
@@ -743,14 +743,14 @@ mod tests {
 mod real {
     use super::*;
 
-    /// lazer's own accuracy and rank of the newest scores (a sidecar export: FUMEN_LIVE_EXPORT)
+    /// lazer's own accuracy and rank of the newest scores (a sidecar export: OSU_MATE_LIVE_EXPORT)
     /// against osu!mate's, from their replays in lazer's files (read only). Run by hand:
     ///   cargo test --lib live::real -- --ignored --nocapture
     #[test]
     #[ignore]
     fn accuracy_matches_lazers() {
         let storage = PathBuf::from(std::env::var("APPDATA").unwrap()).join("osu");
-        let export: Value = serde_json::from_str(&std::fs::read_to_string(std::env::var("FUMEN_LIVE_EXPORT").unwrap()).unwrap()).unwrap();
+        let export: Value = serde_json::from_str(&std::fs::read_to_string(std::env::var("OSU_MATE_LIVE_EXPORT").unwrap()).unwrap()).unwrap();
         let mut scores: Vec<&Value> = export["scores"].as_array().unwrap().iter().filter(|s| s["replay"].is_string()).collect();
         scores.sort_by_key(|s| -s["date"].as_i64().unwrap_or(0));
         let (mut ok, mut off, mut lazer, mut ranks, mut dates) = (0, 0, 0, 0, 0);

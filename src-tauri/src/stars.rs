@@ -171,11 +171,11 @@ mod tests {
     }
 
     /// Compares 1.0× against the star rating lazer stored for every osu!mania difficulty:
-    /// `FUMEN_TEST_STORAGE=%APPDATA%/osu FUMEN_TEST_EXPORT=<fumen-realm export> cargo test stars_match_lazer -- --ignored --nocapture`
+    /// `OSU_MATE_TEST_STORAGE=%APPDATA%/osu OSU_MATE_TEST_EXPORT=<osu-mate-reader export> cargo test stars_match_lazer -- --ignored --nocapture`
     #[test]
-    #[ignore = "needs FUMEN_TEST_STORAGE (lazer data folder) and FUMEN_TEST_EXPORT"]
+    #[ignore = "needs OSU_MATE_TEST_STORAGE (lazer data folder) and OSU_MATE_TEST_EXPORT"]
     fn stars_match_lazer() {
-        let (Some(storage), Some(export)) = (std::env::var_os("FUMEN_TEST_STORAGE"), std::env::var_os("FUMEN_TEST_EXPORT")) else { return };
+        let (Some(storage), Some(export)) = (std::env::var_os("OSU_MATE_TEST_STORAGE"), std::env::var_os("OSU_MATE_TEST_EXPORT")) else { return };
         let storage = std::path::PathBuf::from(storage);
         let export: serde_json::Value = serde_json::from_slice(&std::fs::read(export).unwrap()).unwrap();
         let mut diffs: Vec<(f64, String)> = Vec::new();

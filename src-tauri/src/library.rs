@@ -375,7 +375,7 @@ mod tests {
 
     #[test]
     fn stable_copies_of_lazers_stay_out() {
-        let dir = std::env::temp_dir().join(format!("fumen-snap-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("osu-mate-snap-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let conn = crate::db::open(&dir.join("f.db")).unwrap();
         conn.execute_batch(
