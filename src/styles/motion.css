@@ -21,7 +21,7 @@ body.drawer-open .sidebar { pointer-events: auto; }
 .drawer-tile:nth-child(even) { translate: calc(var(--mx, 0) * -14px) calc(var(--my, 0) * 52px - 26px); }
 /* the pictures up top, the collections under them (over them once there are many) */
 .drawer-art { top: 17%; grid-template-columns: repeat(2, minmax(100px, min(13vw, 23vh))); }
-.sidebar .side-box { align-self: end; background: color-mix(in srgb, var(--surface-1) 94%, var(--accent)); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.sidebar .cols { align-self: end; background: color-mix(in srgb, var(--surface-1) 94%, var(--accent)); -webkit-backdrop-filter: none; backdrop-filter: none; }
 /* two tones: the picture's light, the accent's colour */
 .drawer-tile img { mix-blend-mode: luminosity; opacity: .92; filter: contrast(1.08); }
 .nav .nav-item { font-size: clamp(1.2rem, 2.45vw, 2.5rem); text-transform: uppercase; letter-spacing: -.05em; }

@@ -1,44 +1,36 @@
-//! Imports into osu!stable: the one exception to "osu!mate never writes stable's files". A set
-//! downloaded from the mirrors (checked by `archive::check_set` like every download) goes into
-//! stable's Songs folder as `<set id>.osz`; stable imports it the next time it starts, with its own
-//! code, and osu!mate's library picks it up from osu!.db after that.
-//!
-//! Only while `Settings::stable_import` is on (turned on behind two warnings in Settings ›
-//! osu!stable). Nothing in the Songs folder is ever replaced or removed: a set whose file is
-//! already there is left alone.
+//! Hands downloaded sets to osu!stable, when the player has turned that on. stable takes in every
+//! `.osz` it finds in its Songs folder when it starts, so that's where they go. This is the only
+//! thing osu!mate ever writes there, and it only adds: what's there already stays as it is.
 
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
 
-/// Where a set's .osz goes in stable's Songs folder.
-pub fn target(songs: &Path, set: u32) -> PathBuf {
-    songs.join(format!("{set}.osz"))
+fn place(songs: &Path, set: u32) -> PathBuf {
+    songs.join(set.to_string()).with_extension("osz")
 }
 
-/// The set is already waiting in the Songs folder for stable's next start.
+/// Whether set `set` lies in the Songs folder until stable starts.
 pub fn waiting(songs: &Path, set: u32) -> bool {
-    target(songs, set).exists()
+    place(songs, set).exists()
 }
 
-/// Puts a downloaded .osz into stable's Songs folder. It's copied under a name stable doesn't
-/// look at first and renamed when it's all there, so stable never sees half a file; the download
-/// is removed afterwards.
+/// Moves a download into the Songs folder. Until it's complete it has an ending stable ignores.
 pub fn put(osz: &Path, songs: &Path, set: u32) -> Result<()> {
+    let refuse = |code, why: &str| Err(Error::known(code, why));
     if !songs.is_dir() {
-        return Err(Error::known("stable-not-found", "osu!stable's Songs folder wasn't found."));
+        return refuse("stable-not-found", "osu!stable's Songs folder wasn't found.");
     }
-    let target = target(songs, set);
-    if target.exists() {
-        return Err(Error::known("stable-waiting", "Already waiting in osu!stable's Songs folder"));
+    if waiting(songs, set) {
+        return refuse("stable-waiting", "Already waiting in osu!stable's Songs folder");
     }
-    let part = songs.join(format!("{set}.osz.osu-mate-part"));
-    let result = std::fs::copy(osz, &part).and_then(|_| std::fs::rename(&part, &target));
-    if result.is_err() {
-        let _ = std::fs::remove_file(&part);
+    let unfinished = place(songs, set).with_extension("osz.osu-mate-part");
+    if let Err(e) = fs::copy(osz, &unfinished).and_then(|_| fs::rename(&unfinished, place(songs, set))) {
+        fs::remove_file(&unfinished).ok();
+        return Err(e.into());
     }
-    result?;
-    let _ = std::fs::remove_file(osz);
+    fs::remove_file(osz).ok();
     Ok(())
 }
 
@@ -47,27 +39,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_set_goes_into_the_songs_folder_once() {
-        let dir = std::env::temp_dir().join(format!("osu-mate-stable-songs-drop-{}", std::process::id()));
-        let songs = dir.join("Songs");
-        std::fs::create_dir_all(&songs).unwrap();
-        let dl = dir.join("123.osz");
-        std::fs::write(&dl, b"osz").unwrap();
+    fn adds_new_sets_and_leaves_the_rest_alone() {
+        let root = std::env::temp_dir().join(format!("osu-mate-to-stable-{}", std::process::id()));
+        fs::remove_dir_all(&root).ok();
+        let (songs, download) = (root.join("Songs"), root.join("download"));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(&download, "first").unwrap();
+        assert_eq!(put(&download, &songs, 8).unwrap_err().code(), "stable-not-found");
+        assert!(download.exists(), "a refused download stays");
 
-        assert!(!waiting(&songs, 123));
-        put(&dl, &songs, 123).unwrap();
-        assert!(waiting(&songs, 123));
-        assert_eq!(std::fs::read(songs.join("123.osz")).unwrap(), b"osz");
-        assert!(!dl.exists(), "the download is gone");
-        assert!(!songs.join("123.osz.osu-mate-part").exists());
+        fs::create_dir(&songs).unwrap();
+        put(&download, &songs, 8).unwrap();
+        assert!(waiting(&songs, 8) && !waiting(&songs, 80) && !download.exists());
 
-        // never replaced
-        std::fs::write(&dl, b"other").unwrap();
-        assert_eq!(put(&dl, &songs, 123).unwrap_err().code(), "stable-waiting");
-        assert_eq!(std::fs::read(songs.join("123.osz")).unwrap(), b"osz");
-
-        // no Songs folder, nothing written
-        assert_eq!(put(&dl, &dir.join("nope"), 5).unwrap_err().code(), "stable-not-found");
-        std::fs::remove_dir_all(&dir).unwrap();
+        fs::write(&download, "second").unwrap();
+        assert_eq!(put(&download, &songs, 8).unwrap_err().code(), "stable-waiting");
+        let there: Vec<_> = fs::read_dir(&songs).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(there, ["8.osz"], "nothing half finished is left");
+        assert_eq!(fs::read_to_string(songs.join("8.osz")).unwrap(), "first");
+        fs::remove_dir_all(root).ok();
     }
 }

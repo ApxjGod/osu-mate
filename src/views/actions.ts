@@ -1,15 +1,11 @@
 /* actions.ts — things you can do with a set or difficulty, shared by every view. */
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { osuGameUrl, osuMapUrl, osuSetUrl } from "../lib/api";
-import {
-  addToCollection, collectionMaps, copyLazerCollection, createCollection, deleteCollection, ownCollection, ownCollections,
-  isSmart, lazerTarget, putIntoLazer, removeFromCollection, renameCollection, saveCollectionDb,
-} from "../lib/collections";
-import { num } from "../lib/format";
+import { isSmart, ownCollection, removeFromCollection } from "../lib/collections";
 import { go } from "../lib/router";
 import { store } from "../lib/store";
 import { player } from "../player";
-import { openMenu, toast, uiConfirm, uiPrompt, type MenuEntry } from "../ui/controls";
+import { openMenu, toast, type MenuEntry } from "../ui/controls";
 import type { PatternName } from "../lib/types";
 import { openDeleteWindow } from "./delete-window";
 import { poolPicker } from "./pool-picker";
@@ -17,8 +13,8 @@ import { isLater, toggleLater } from "../lib/kept";
 import { challengeFriend } from "./challenge-friend";
 import { editNote } from "./note";
 import { practiceChart } from "./fullscreen";
-import { checkCollector, collectorOf, copyCollectionCode } from "./shared-collection";
-import { t, tn } from "../lib/i18n";
+import { collectionPicker } from "./collection-menu";
+import { t } from "../lib/i18n";
 
 export function openSet(setIdx: number, mapIdx?: number, opts: { similar?: boolean } = {}): void {
   const snap = store.snap;
@@ -110,101 +106,4 @@ export function setMenu(
     );
   }
   openMenu(at, entries, { minWidth: 220 });
-}
-
-/** Which collection to put difficulties in: osu!mate's, each marked when they're all in it already,
- * or a new one. */
-export function collectionPicker(at: Element | { x: number; y: number }, mapIdxs: number[]): void {
-  const cols = ownCollections().filter((c) => !isSmart(c));
-  const entries: MenuEntry[] = [];
-  if (cols.length) entries.push({ group: t("Add to") });
-  for (const c of cols) {
-    const has = collectionMaps(c);
-    entries.push({
-      label: c.name,
-      icon: "collection",
-      hint: num(c.maps.length),
-      checked: mapIdxs.every((i) => has.has(i)),
-      action: () => void addToCollection(c.id, mapIdxs),
-    });
-  }
-  if (cols.length) entries.push("sep");
-  entries.push({ label: t("New collection…"), icon: "plus", action: () => void newCollection(mapIdxs) });
-  // after the menu that asked has closed
-  setTimeout(() => openMenu(at, entries, { minWidth: 220 }), 0);
-}
-
-/** Asks for a name and makes a collection, with these difficulties in it. */
-export async function newCollection(mapIdxs: number[] = []): Promise<string | null> {
-  const name = await uiPrompt(mapIdxs.length ? tn(mapIdxs.length, "With {n} difficulty in it.", "With {n} difficulties in it.") : "", {
-    title: t("New collection"),
-    placeholder: t("Name"),
-    confirmLabel: t("Make"),
-  });
-  return name ? createCollection(name, mapIdxs) : null;
-}
-
-/** The menu of a collection (sidebar, collection page): osu!mate's can be renamed and deleted; one of
- * lazer's can be copied into osu!mate to change it. */
-export function collectionMenu(
-  at: Element | { x: number; y: number },
-  id: string,
-  after?: { deleted?: () => void; copied?: (id: string) => void; editSearch?: (id: string) => void },
-): void {
-  const mine = ownCollection(id);
-  if (mine) {
-    openMenu(at, [
-      ...(isSmart(mine) && after?.editSearch ? [{ label: t("Edit search"), icon: "sliders" as const, hint: t("in the library"), action: () => after.editSearch!(id) }] : []),
-      {
-        label: t("Rename…"),
-        icon: "tag",
-        action: () => void (async () => {
-          const name = await uiPrompt("", { title: t("Rename collection"), value: mine.name, confirmLabel: t("Rename") });
-          if (name && name !== mine.name) await renameCollection(id, name);
-        })(),
-      },
-      "sep",
-      {
-        label: lazerTarget(mine) ? t("Update in osu!lazer") : t("Put into osu!lazer"),
-        icon: "arrow-right",
-        hint: t("lazer closed"),
-        action: () => void putIntoLazer([mine]),
-      },
-      { label: t("Save as collection.db…"), icon: "download", hint: "stable", action: () => void saveCollectionDb([mine]) },
-      { label: t("Copy as a code for friends"), icon: "copy", action: () => void copyCollectionCode(mine.name, collectionMaps(mine)) },
-      ...(collectorOf(id) ? [{ label: t("Check for new maps"), icon: "refresh" as const, hint: "osu!Collector", action: () => void checkCollector(id) }] : []),
-      "sep",
-      {
-        label: t("Delete collection"),
-        icon: "trash",
-        danger: true,
-        action: () => void (async () => {
-          const ok = await uiConfirm(t("\"{name}\" goes, the beatmaps stay.", { name: mine.name }), { title: t("Delete this collection?"), confirmLabel: t("Delete"), danger: true });
-          if (!ok) return;
-          await deleteCollection(id);
-          after?.deleted?.();
-        })(),
-      },
-    ], { minWidth: 200 });
-    return;
-  }
-  const lazer = store.snap?.collections.find((c) => c.id === id);
-  if (!lazer) return;
-  openMenu(at, [
-    {
-      label: t("Copy into osu!mate"),
-      icon: "copy",
-      hint: t("to change it"),
-      action: () => void (async () => {
-        const name = await uiPrompt(lazer.from === "stable" ? t("A osu!mate collection you can add to and take from. stable's stays as it is.") : t("A osu!mate collection you can add to and take from. lazer's stays as it is."), {
-          title: t("Copy into osu!mate"),
-          value: lazer.name,
-          confirmLabel: t("Copy"),
-        });
-        if (!name) return;
-        const copy = await copyLazerCollection(id, name);
-        if (copy) after?.copied?.(copy);
-      })(),
-    },
-  ], { minWidth: 210 });
 }

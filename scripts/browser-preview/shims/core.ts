@@ -378,9 +378,33 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {},
     case "rename_collection":
       saveCols(cols().map((c) => (c.id === args.id ? { ...c, name: String(args.name).trim() } : c)));
       return null as T;
-    case "delete_collection":
+    case "delete_collection": {
+      const at = cols().findIndex((c) => c.id === args.id);
+      const was = cols()[at];
       saveCols(cols().filter((c) => c.id !== args.id));
+      return { ...was, at } as T;
+    }
+    case "bring_back_collection": {
+      const { at, ...was } = args.was as ReturnType<typeof cols>[number] & { at: number };
+      saveCols([...cols().slice(0, at), was, ...cols().slice(at)]);
       return null as T;
+    }
+    case "duplicate_collection": {
+      const id = Math.random().toString(16).slice(2);
+      saveCols(cols().flatMap((c) => (c.id === args.id ? [c, { ...c, id, name: String(args.name), lazerId: undefined }] : [c])));
+      return id as T;
+    }
+    case "combine_collections": {
+      const id = Math.random().toString(16).slice(2);
+      const maps = (args.picks as { id: string; maps?: string[] }[]).flatMap((p) => p.maps ?? cols().find((c) => c.id === p.id)!.maps);
+      saveCols([...cols(), { id, name: String(args.name), created: Date.now(), maps: [...new Set(maps)], missing: 0 }]);
+      return id as T;
+    }
+    case "arrange_collections": {
+      const order = args.order as string[];
+      saveCols([...cols()].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)));
+      return null as T;
+    }
     case "add_to_collection":
     case "remove_from_collection": {
       const maps = args.maps as string[];

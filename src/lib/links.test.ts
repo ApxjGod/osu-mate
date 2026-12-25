@@ -1,43 +1,35 @@
-import { describe, expect, it } from "vitest";
-import { parseLink, readLinks } from "./links";
+import { expect, test } from "vitest";
+import { parseLink, readCollectorIds, readLinks } from "./links";
 
-describe("parseLink", () => {
-  // the same cases as the backend's (src-tauri/src/downloads.rs, `links`)
-  const cases: [string, ReturnType<typeof parseLink>][] = [
-    ["https://osu.ppy.sh/beatmapsets/1225016#mania/2549232", { kind: "set", id: 1225016 }],
-    ["https://osu.ppy.sh/beatmapsets/1225016", { kind: "set", id: 1225016 }],
-    ["http://osu.ppy.sh/s/39804", { kind: "set", id: 39804 }],
-    ["https://osu.ppy.sh/b/75", { kind: "beatmap", id: 75 }],
-    ["https://osu.ppy.sh/beatmaps/2549232?mode=mania", { kind: "beatmap", id: 2549232 }],
-    ["https://osu.ppy.sh/p/beatmap?b=75&m=0", { kind: "beatmap", id: 75 }],
-    ["osu://s/39804", { kind: "set", id: 39804 }],
-    ["osu://b/75", { kind: "beatmap", id: 75 }],
-    ["osu://dl/39804", { kind: "set", id: 39804 }],
-    ["  1225016  ", { kind: "set", id: 1225016 }],
-    ["<https://www.osu.ppy.sh/beatmapsets/7>", { kind: "set", id: 7 }],
-    ["https://example.com/beatmapsets/1", null],
-    ["https://osu.ppy.sh.example.com/beatmapsets/1", null],
-    ["https://osu.ppy.sh/users/2", null],
-    ["https://osu.ppy.sh/p/beatmap?b=0", null],
-    ["0", null],
-    ["hello", null],
-    ["", null],
-  ];
-  it.each(cases)("%s", (line, want) => expect(parseLink(line)).toEqual(want));
+const set = (id: number) => ({ kind: "set", id });
+const beatmap = (id: number) => ({ kind: "beatmap", id });
+
+test("every way to write a map's link", () => {
+  expect(parseLink("https://osu.ppy.sh/beatmapsets/320118#osu/712376")).toEqual(set(320118));
+  expect(parseLink("osu.ppy.sh/s/5")).toBeNull();
+  expect(parseLink("HTTP://WWW.OSU.PPY.SH/S/5/")).toEqual(set(5));
+  expect(parseLink("osu://dl/5")).toEqual(set(5));
+  expect(parseLink("osu://b/712376")).toEqual(beatmap(712376));
+  expect(parseLink("https://osu.ppy.sh/beatmaps/712376?mode=osu")).toEqual(beatmap(712376));
+  expect(parseLink("https://osu.ppy.sh/p/beatmap?m=3&b=712376")).toEqual(beatmap(712376));
+  expect(parseLink(' <https://osu.ppy.sh/b/9>" ')).toEqual(beatmap(9));
+  expect(parseLink(" 320118 ")).toEqual(set(320118));
 });
 
-describe("readLinks", () => {
-  it("finds links between words, once each", () => {
-    const text = [
-      "https://osu.ppy.sh/beatmapsets/1225016#mania/2549232",
-      "",
-      "try this one https://osu.ppy.sh/b/75 and 39804",
-      "https://osu.ppy.sh/beatmapsets/1225016",
-      "not a link at all",
-    ].join("\n");
-    expect(readLinks(text)).toEqual({
-      links: ["https://osu.ppy.sh/beatmapsets/1225016#mania/2549232", "https://osu.ppy.sh/b/75", "39804"],
-      unknown: ["not a link at all"],
-    });
-  });
+test("other pages, other sites and impossible numbers aren't maps", () => {
+  for (const text of [
+    "", "camellia", "0", "-4", "4294967296", "https://osu.ppy.sh", "https://osu.ppy.sh/users/320118", "https://osu.ppy.sh/s/abc",
+    "https://osu.ppy.sh/p/beatmap", "https://osu.ppy.sh.fake.example/s/5", "https://notosu.ppy.sh/s/5", "https://a.example/?u=osu.ppy.sh/s/5",
+  ]) expect(parseLink(text), text).toBeNull();
+});
+
+test("a chat with links in it", () => {
+  const chat = "have you tried https://osu.ppy.sh/s/5 or osu://b/5 ?\r\n\r\nno, this: https://osu.ppy.sh/beatmapsets/5\nok\nhttps://osucollector.com/collections/77/x";
+  expect(readLinks(chat)).toEqual({ links: ["https://osu.ppy.sh/s/5", "osu://b/5"], unknown: ["ok"] });
+  expect(readLinks("  \n ")).toEqual({ links: [], unknown: [] });
+});
+
+test("osu!Collector collections", () => {
+  const text = "https://osucollector.com/collections/77/stream-maps?tab=1 <https://www.osucollector.com/collections/8> https://osucollector.com/collections/77 https://osucollector.com/users/3 77";
+  expect(readCollectorIds(text)).toEqual([77, 8]);
 });

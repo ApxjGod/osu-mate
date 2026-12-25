@@ -1930,8 +1930,28 @@ fn rename_collection(state: State<AppState>, id: String, name: String) -> Result
 }
 
 #[tauri::command]
-fn delete_collection(state: State<AppState>, id: String) -> Result<()> {
-    collections::delete(&state.db(), &id)
+fn delete_collection(state: State<AppState>, id: String) -> Result<collections::Deleted> {
+    collections::delete(&mut state.db(), &id)
+}
+
+#[tauri::command]
+fn bring_back_collection(state: State<AppState>, was: collections::Deleted) -> Result<()> {
+    collections::bring_back(&mut state.db(), &was)
+}
+
+#[tauri::command]
+fn duplicate_collection(state: State<AppState>, id: String, name: String) -> Result<String> {
+    collections::duplicate(&mut state.db(), &id, &name)
+}
+
+#[tauri::command]
+fn combine_collections(state: State<AppState>, picks: Vec<collections::Pick>, name: String) -> Result<String> {
+    collections::combine(&mut state.db(), &picks, &name)
+}
+
+#[tauri::command]
+fn arrange_collections(state: State<AppState>, order: Vec<String>) -> Result<()> {
+    collections::arrange(&mut state.db(), &order)
 }
 
 #[tauri::command]
@@ -3180,6 +3200,10 @@ pub fn run() {
             save_file,
             set_online,
             copy_lazer_collection,
+            bring_back_collection,
+            duplicate_collection,
+            combine_collections,
+            arrange_collections,
             rename_collection,
             delete_collection,
             add_to_collection,

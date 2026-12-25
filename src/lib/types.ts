@@ -119,6 +119,9 @@ export interface CollectionPick {
   maps?: string[];
 }
 
+/** What deleting a collection gives back; only the backend looks inside. */
+export type DeletedCollection = { id: string; name: string } & Record<string, unknown>;
+
 export interface Snapshot {
   source: "lazer";
   scannedAt?: number;
@@ -495,8 +498,6 @@ export interface UiPrefs {
   /** mania key filter, empty = any */
   keys: number[];
   sidebarCollapsed: boolean;
-  /** collapsible sidebar groups that are closed */
-  collapsedGroups: string[];
   shuffle: boolean;
   repeat: RepeatMode;
   /** a new song starts where its sound does, past the silence at its start */

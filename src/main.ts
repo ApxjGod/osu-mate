@@ -26,6 +26,7 @@ import "./styles/score.css";
 import "./styles/consent.css";
 import "./styles/profile.css";
 import "./styles/training.css";
+import "./styles/collections.css";
 import "./styles/motion.css";
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -86,11 +87,13 @@ import { closeMenus, initControls, toast } from "./ui/controls";
 import { icon, injectIconSprite } from "./ui/icons";
 import { applyAppearance } from "./ui/theme";
 import {
-  addToCollection, collectionEvents, collectionMaps, DRAG_TYPE, ownCollection, ownCollections, initCollections, isSmart, smartFilter,
+  collectionEvents, collectionMaps, ownCollection, initCollections, isSmart, smartFilter,
 } from "./lib/collections";
 import { goalEvents, initGoals } from "./lib/goals-store";
-import { collectionMenu, newCollection } from "./views/actions";
-import { historyEvents, initHistory, mapIndexOf, syncIfStale } from "./lib/history";
+import { initCollectionDock } from "./views/collection-dock";
+import { collectionMenu } from "./views/collection-menu";
+import { CollectionList } from "./views/collection-list";
+import { historyEvents, initHistory, syncIfStale } from "./lib/history";
 import { downloadText, initUpdater, installUpdate, updateEvents, type UpdateState } from "./lib/updater";
 import { HistoryView } from "./views/history";
 import { HomeView } from "./views/home";
@@ -152,15 +155,7 @@ app.innerHTML = `
       <button class="nav-item reveal" type="button" data-nav="settings">${icon("settings")}<span class="nav-label"><span class="nav-roll" data-text="${t("Settings")}">${t("Settings")}</span></span></button>
     </div>
     <div class="side-sep"></div>
-    <section class="side-box" data-group="collections" hidden>
-      <div class="side-box-bar">
-        <button class="side-box-head" type="button" aria-expanded="true">
-          ${icon("collection", "side-box-ic")}<span class="side-box-label">${t("Collections")}</span>${icon("chevron-down", "side-box-chev")}
-        </button>
-        <button class="icon-btn sm side-box-add" type="button" data-tip="${t("New collection")}" aria-label="${t("New collection")}">${icon("plus")}</button>
-      </div>
-      <div class="side-list"></div>
-    </section>
+    <section class="cols" hidden></section>
     <div class="side-foot">
       ${launchHtml()}
       <button class="side-update" type="button" hidden>
@@ -230,8 +225,6 @@ function renderSideUpdate(s: UpdateState): void {
 updateEvents.on("change", renderSideUpdate);
 sideUpdate.addEventListener("click", () => void installUpdate());
 const content = $<HTMLElement>(".content");
-const sideList = $<HTMLElement>(".side-list");
-const sideBox = $<HTMLElement>(".side-box");
 const searchInput = $<HTMLInputElement>(".side-search input");
 const searchClear = $<HTMLButtonElement>(".side-search .search-clear");
 const refreshBtn = $<HTMLButtonElement>(".side-refresh");
@@ -387,7 +380,7 @@ function ownCollectionView(id: string): LibraryView {
         ? t("Nothing in your library matches this search right now.")
         : t("Drag sets here from the library, or right-click a beatmap › Add to collection."),
       onQuery: (q) => syncSearchFrom(view, q),
-      menu: (at) => collectionMenu(at, id, { deleted: () => goSection({ name: "library" }), editSearch }),
+      menu: (at) => collectionMenu(at, id, { deleted: () => goSection({ name: "library" }), copied: (copy) => goSection({ name: "collection", id: copy }), editSearch }),
       collection: id,
     });
     v = view;
@@ -550,6 +543,12 @@ function show(route: Route): void {
 }
 
 followScroll(content);
+
+const collections = new CollectionList($<HTMLElement>(".cols"), (id) => goSection({ name: "collection", id }), {
+  copied: (id) => goSection({ name: "collection", id }),
+  editSearch,
+});
+initCollectionDock();
 router.on("change", show);
 
 function syncNav(route: Route): void {
@@ -557,34 +556,11 @@ function syncNav(route: Route): void {
   const r = route.name === "set" ? sectionRoot() : route;
   const section = r.name === "welcome" ? "home" : r.name;
   app.querySelectorAll<HTMLElement>("[data-nav]").forEach((b) => b.classList.toggle("active", b.dataset.nav === section));
-  sideList.querySelectorAll<HTMLElement>(".side-item").forEach((b) => {
-    b.classList.toggle("active", r.name === "collection" && b.dataset.id === r.id);
-  });
+  collections.setActive(r.name === "collection" ? r.id : "");
 }
 
 function renderCollections(): void {
-  const snap = store.snap;
-  const lazer = (snap?.collections ?? []).filter((c) => !c.from);
-  const stable = (snap?.collections ?? []).filter((c) => c.from === "stable");
-  const mine = snap ? ownCollections() : [];
-  sideBox.hidden = !snap;
-  const item = (id: string, name: string, maps: number[], own: boolean, smart = false) => {
-    // cover: the first difficulty in the collection that has a background
-    const mi = maps.find((i) => snap!.maps[i].bg ?? snap!.sets[snap!.maps[i].set].bg);
-    const bg = mi !== undefined ? (snap!.maps[mi].bg ?? snap!.sets[snap!.maps[mi].set].bg) : undefined;
-    return `<button class="side-item reveal" type="button" data-id="${esc(id)}"${own && !smart ? " data-own" : ""}${smart ? " data-smart" : ""}>
-      <span class="side-cover${bg ? "" : " img-missing"}">${bg ? `<img src="${thumbUrl(bg, 160)}" alt="" loading="lazy" decoding="async" />` : icon("collection")}</span>
-      <span class="side-label">${esc(name)}</span>${smart ? icon("sliders", "side-smart") : ""}<span class="side-count num">${num(maps.length)}</span>
-    </button>`;
-  };
-  sideList.innerHTML = [
-    ...mine.map((c) => item(c.id, c.name, [...collectionMaps(c)], true, isSmart(c))),
-    !mine.length ? `<div class="side-empty">${t("Make one with + or drag a set here.")}</div>` : "",
-    lazer.length ? `<div class="side-sub">${t("In osu!lazer")}</div>` : "",
-    ...lazer.map((c) => item(c.id, c.name, c.maps, false)),
-    stable.length ? `<div class="side-sub">${t("In osu!stable")}</div>` : "",
-    ...stable.map((c) => item(c.id, c.name, c.maps, false)),
-  ].join("");
+  collections.render();
   syncNav(current());
   renderLaunch(app);
 }
@@ -608,51 +584,6 @@ if (!import.meta.env.DEV) {
   });
 }
 
-$(".side-box-add").addEventListener("click", () => void newCollection().then((id) => id && goSection({ name: "collection", id })));
-sideList.addEventListener("contextmenu", (e) => {
-  const b = (e.target as Element).closest<HTMLElement>(".side-item");
-  if (!b) return;
-  e.preventDefault();
-  collectionMenu({ x: e.clientX, y: e.clientY }, b.dataset.id!, {
-    deleted: () => {},
-    copied: (copy) => goSection({ name: "collection", id: copy }),
-    editSearch,
-  });
-});
-
-// drops from the library: onto one of osu!mate's collections, or the box's + for a new one
-const dragIds = (e: DragEvent): string[] | null => {
-  try {
-    return JSON.parse(e.dataTransfer?.getData(DRAG_TYPE) || "null");
-  } catch {
-    return null;
-  }
-};
-const dropTarget = (e: DragEvent) => (e.target as Element).closest<HTMLElement>(".side-item[data-own], .side-box-add");
-sideBox.addEventListener("dragover", (e) => {
-  if (!e.dataTransfer?.types.includes(DRAG_TYPE)) return;
-  const t = dropTarget(e);
-  sideBox.querySelectorAll(".drop-over").forEach((x) => x !== t && x.classList.remove("drop-over"));
-  if (!t) return;
-  e.preventDefault();
-  e.dataTransfer.dropEffect = "copy";
-  t.classList.add("drop-over");
-});
-sideBox.addEventListener("dragleave", (e) => {
-  const t = dropTarget(e);
-  if (t && !t.contains(e.relatedTarget as Node)) t.classList.remove("drop-over");
-});
-sideBox.addEventListener("drop", (e) => {
-  const t = dropTarget(e);
-  sideBox.querySelectorAll(".drop-over").forEach((x) => x.classList.remove("drop-over"));
-  const ids = dragIds(e);
-  if (!t || !ids?.length) return;
-  e.preventDefault();
-  const idx = ids.map((id) => mapIndexOf(id)).filter((i): i is number => i !== undefined);
-  if (t.classList.contains("side-box-add")) void newCollection(idx);
-  else void addToCollection(t.dataset.id!, idx);
-});
-
 app.querySelector(".nav")!.addEventListener("click", (e) => {
   if ((e.target as Element).closest("[data-act=\"import\"]")) { closeDrawer(false); openImport(); return; }
   const b = (e.target as Element).closest<HTMLElement>("[data-nav]");
@@ -661,37 +592,6 @@ app.querySelector(".nav")!.addEventListener("click", (e) => {
   goSection({ name: b.dataset.nav as "library" | "training" | "insights" | "friends" | "history" | "skills" | "browse" | "pp-farm" | "care" | "pools" | "settings" });
 });
 $(".profile-open").addEventListener("click", () => goSection({ name: "profile" }));
-sideList.addEventListener("click", (e) => {
-  const b = (e.target as Element).closest<HTMLElement>(".side-item");
-  if (b) goSection({ name: "collection", id: b.dataset.id! });
-});
-sideList.addEventListener("error", (e) => {
-  const img = e.target as HTMLElement;
-  if (img.tagName === "IMG") {
-    img.parentElement?.classList.add("img-missing");
-    img.remove();
-  }
-}, true);
-
-// collapsible groups
-function applyGroups(): void {
-  app.querySelectorAll<HTMLElement>(".side-box[data-group]").forEach((box) => {
-    const closed = store.prefs.collapsedGroups.includes(box.dataset.group!);
-    box.classList.toggle("closed", closed);
-    box.querySelector(".side-box-head")!.setAttribute("aria-expanded", String(!closed));
-  });
-}
-app.querySelectorAll<HTMLElement>(".side-box-head").forEach((head) =>
-  head.addEventListener("click", () => {
-    const group = head.closest<HTMLElement>(".side-box")!.dataset.group!;
-    const set = new Set(store.prefs.collapsedGroups);
-    if (set.has(group)) set.delete(group);
-    else set.add(group);
-    setPrefs({ collapsedGroups: [...set] });
-    applyGroups();
-  }),
-);
-
 // ── animated navigation drawer ──────────────────────────────────────────────
 const drawer = $<HTMLElement>("#app-drawer");
 const menuTrigger = $<HTMLButtonElement>(".menu-trigger");
@@ -1097,7 +997,6 @@ async function boot(): Promise<void> {
   if (adoptLang(store.prefs.lang)) return;
   applyAppearance();
   renderLaunch(app);
-  applyGroups();
   renderProfile();
 
   let st: Awaited<ReturnType<typeof refreshStatus>> | undefined;

@@ -24,7 +24,8 @@ import { icon } from "../ui/icons";
 import { starRange } from "../ui/star-range";
 import { VirtualList } from "../ui/virtual";
 import { createSmartCollection, DRAG_TYPE, updateSmartCollection } from "../lib/collections";
-import { collectionPicker, openSet, setMenu } from "./actions";
+import { openSet, setMenu } from "./actions";
+import { collectionPicker } from "./collection-menu";
 import { openDeleteWindow } from "./delete-window";
 import { t, tn } from "../lib/i18n";
 
@@ -675,7 +676,7 @@ export class LibraryView {
       setMenu({ x: e.clientX, y: e.clientY }, +item.dataset.set!, mi, { onSearch: (q) => this.setQuery(q), collection: this.o.collection });
     });
 
-    // dragging a set (its matching difficulties) or a difficulty, onto a collection in the sidebar
+    // dragging a set (its matching difficulties) or a difficulty, onto a collection (collection-dock.ts)
     el.addEventListener("dragstart", (e) => {
       const item = (e.target as Element).closest<HTMLElement>(".card, .lrow");
       if (!item || !e.dataTransfer) return;
@@ -684,9 +685,7 @@ export class LibraryView {
       e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(maps.map((mi) => store.snap!.maps[mi].id)));
       e.dataTransfer.setData("text/plain", displayTitle(store.snap!.sets[si], store.prefs.unicode));
       e.dataTransfer.effectAllowed = "copy";
-      document.body.classList.add("dragging-maps");
     });
-    el.addEventListener("dragend", () => document.body.classList.remove("dragging-maps"));
 
     // fade images in once decoded; mark failures
     this.body.addEventListener("load", (e) => (e.target as HTMLElement).classList?.add("loaded"), true);

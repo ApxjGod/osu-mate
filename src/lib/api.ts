@@ -22,7 +22,7 @@ import type {
   ReplayEntry,
   DanRating,
   PpHits, PpSheet,
-  CollectionPick, OwnCollection,
+  CollectionPick, DeletedCollection, OwnCollection,
   History,
   ProfileExtras,
   Friend,
@@ -280,7 +280,13 @@ export const api = {
   /** opens the save dialog itself; null when it was cancelled */
   saveCollectionDb: (title: string, filter: string, picks: CollectionPick[]) => invoke<number | null>("save_collection_db", { title, filter, picks }),
   renameCollection: (id: string, name: string) => invoke<void>("rename_collection", { id, name }),
-  deleteCollection: (id: string) => invoke<void>("delete_collection", { id }),
+  /** gives back what bringBackCollection needs to undo it */
+  deleteCollection: (id: string) => invoke<DeletedCollection>("delete_collection", { id }),
+  bringBackCollection: (was: DeletedCollection) => invoke<void>("bring_back_collection", { was }),
+  duplicateCollection: (id: string, name: string) => invoke<string>("duplicate_collection", { id, name }),
+  combineCollections: (picks: CollectionPick[], name: string) => invoke<string>("combine_collections", { picks, name }),
+  /** all ids in their new order */
+  arrangeCollections: (order: string[]) => invoke<void>("arrange_collections", { order }),
   /** how many weren't in it yet */
   addToCollection: (id: string, maps: string[]) => invoke<number>("add_to_collection", { id, maps }),
   /** how many were in it */

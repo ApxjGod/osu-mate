@@ -294,8 +294,8 @@ export class Sheet {
       this.el.animate(UNCOVER, { duration: 620, fill: "both" }),
       ...at(".drawer-tile", 260, 80, (el, d) => uncover(el, d, 640)),
       ...at(".nav .nav-label, .nav .ic", 330, 18, (el, d) => unmask(el, d, 460)),
-      ...at(".side-search, .side-box, .side-foot > :not(.side-sep)", 380, 70, (el, d) => unmask(el, d, 480)),
-      ...at(".drawer-heading, .profile-name, .profile-sub, .side-box-label", 460, 60, (el, d) => bar(el, d, 640)),
+      ...at(".side-search, .cols, .side-foot > :not(.side-sep)", 380, 70, (el, d) => unmask(el, d, 480)),
+      ...at(".drawer-heading, .profile-name, .profile-sub, .cols-title", 460, 60, (el, d) => bar(el, d, 640)),
     ];
     // all as long as the longest, so played backwards they start together
     const end = Math.max(...this.runs.map((a) => +(a.effect!.getComputedTiming().endTime ?? 0)));

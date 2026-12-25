@@ -35,7 +35,6 @@ export const shell: Record<string, string> = {
     "Zieh Sets aus der Bibliothek hierher, oder Rechtsklick auf eine Beatmap › Zu Sammlung hinzufügen.",
 
   // collections in the sidebar
-  "Make one with + or drag a set here.": "Leg eine mit + an oder zieh ein Set hierher.",
   "In osu!lazer": "In osu!lazer",
   "In osu!stable": "In osu!stable",
 

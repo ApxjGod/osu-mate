@@ -8,6 +8,7 @@ import { common } from "./de/common";
 import { shell } from "./de/shell";
 import { settings } from "./de/settings";
 import { player } from "./de/player";
+import { collections } from "./de/collections";
 import { menus } from "./de/menus";
 import { home } from "./de/home";
 import { library } from "./de/library";
@@ -32,4 +33,4 @@ import { training } from "./de/training";
 /** what osu!mate's Rust side says, for fromRust() (apart: the code doesn't name these texts) */
 export { rust } from "./de/rust";
 
-export const de: Record<string, string> = { ...common, ...shell, ...settings, ...player, ...menus, ...home, ...library, ...set, ...chart, ...history, ...skills, ...osuStandard, ...manage, ...live, ...companion, ...pools, ...matches, ...visualizer, ...obs, ...browse, ...ppFarm, ...profile, ...osuMate, ...training };
+export const de: Record<string, string> = { ...common, ...shell, ...settings, ...player, ...menus, ...collections, ...home, ...library, ...set, ...chart, ...history, ...skills, ...osuStandard, ...manage, ...live, ...companion, ...pools, ...matches, ...visualizer, ...obs, ...browse, ...ppFarm, ...profile, ...osuMate, ...training };

@@ -1,92 +1,85 @@
-/* links.ts — pasted osu! links → what they point at. Same rules as parse_link in
-   src-tauri/src/downloads.rs (the backend decides; this is for showing what was recognised). */
+/* links.ts: finds maps in pasted text. A set or a difficulty can be written as a web link in
+ * several ways, as an osu:// link, or as a bare set number; osu!Collector links name a whole
+ * collection. What's downloaded in the end is decided by src-tauri/src/downloads.rs. */
 
 export interface LinkTarget {
   kind: "set" | "beatmap";
   id: number;
 }
 
-const id = (v: string | undefined): number | null => (v && /^\d{1,10}$/.test(v) && +v > 0 && +v <= 0xffffffff ? +v : null);
-
-/** osu! set and beatmap links in their forms, osu://s/… and osu://b/…, or a bare set ID. */
-export function parseLink(line: string): LinkTarget | null {
-  const s = line.trim().replace(/^[<>"]+|[<>"]+$/g, "");
-  if (!s) return null;
-  if (/^\d+$/.test(s)) {
-    const n = id(s);
-    return n ? { kind: "set", id: n } : null;
-  }
-  const lower = s.toLowerCase();
-  const web = /^https?:\/\/(?:www\.)*osu\.ppy\.sh(.*)$/.exec(lower);
-  const rest = web ? web[1] : lower.startsWith("osu:/") ? lower.slice(5) : null;
-  if (rest === null) return null;
-  const path = rest.split("#")[0];
-  const q = path.indexOf("?");
-  const [p, query] = q < 0 ? [path, ""] : [path.slice(0, q), path.slice(q + 1)];
-  const parts = p.split("/").filter(Boolean);
-  const target = (kind: LinkTarget["kind"], v: string | undefined): LinkTarget | null => {
-    const n = id(v);
-    return n ? { kind, id: n } : null;
-  };
-  switch (parts[0]) {
-    case "beatmapsets":
-    case "s":
-      return target("set", parts[1]);
-    case "beatmaps":
-    case "b":
-      return target("beatmap", parts[1]);
-    case "p":
-      if (parts.length !== 2 || parts[1] !== "beatmap") return null;
-      return target("beatmap", query.split("&").find((kv) => kv.startsWith("b="))?.slice(2));
-    case "dl":
-      return parts.length === 2 ? target("set", parts[1]) : null;
-    default:
-      return null;
-  }
-}
-
 export interface PastedLinks {
-  /** the recognised links, each target once, in order */
+  /** links to maps, the first of each kind and id */
   links: string[];
-  /** lines with nothing recognisable in them */
+  /** lines without any link */
   unknown: string[];
 }
 
-const collectorId = (token: string): number | null => {
-  const m = /^https?:\/\/(?:www\.)?osucollector\.com\/collections\/(\d+)(?:\/[^?#]*)?(?:[?#].*)?$/i.exec(token.trim().replace(/^[<>\"]+|[<>\"]+$/g, ""));
-  return m ? id(m[1]) : null;
-};
+const LARGEST_ID = 2 ** 32 - 1;
 
-/** osu!Collector collection IDs from pasted collection links, deduplicated in order. */
-export function readCollectorIds(text: string): number[] {
-  const seen = new Set<number>();
-  for (const token of text.trim().split(/\s+/)) {
-    const n = collectorId(token);
-    if (n) seen.add(n);
-  }
-  return [...seen];
+/** the first folder of a link's path says what the number after it is */
+const FOLDERS = new Map<string, LinkTarget["kind"]>([
+  ["beatmapsets", "set"], ["s", "set"], ["dl", "set"],
+  ["beatmaps", "beatmap"], ["b", "beatmap"],
+]);
+
+function toId(text: string | null | undefined): number | null {
+  if (!text || !/^\d+$/.test(text)) return null;
+  const id = Number(text);
+  return id >= 1 && id <= LARGEST_ID ? id : null;
 }
 
-/** Links out of pasted text: any number per line, between other words. */
+/** A link's address, without what chats like to put around it. */
+function address(text: string): URL | null {
+  const bare = text.trim().replace(/^[<"]+|[>"]+$/g, "");
+  // osu://b/75 has "b" where a web link has its site: read as if it were on osu!'s
+  const web = bare.replace(/^osu:\/\/?/i, "https://osu.ppy.sh/");
+  return /^https?:\/\//i.test(web) && URL.canParse(web) ? new URL(web) : null;
+}
+
+const site = (url: URL): string => url.hostname.replace(/^(www\.)+/, "");
+
+const folders = (url: URL): string[] => url.pathname.toLowerCase().split("/").filter(Boolean);
+
+export function parseLink(text: string): LinkTarget | null {
+  const number = toId(text.trim());
+  if (number) return { kind: "set", id: number };
+  const url = address(text);
+  if (!url || site(url) !== "osu.ppy.sh") return null;
+  const path = folders(url);
+  // the oldest form: /p/beatmap?b=75
+  const old = path.join("/") === "p/beatmap";
+  const kind = old ? "beatmap" : FOLDERS.get(path[0]);
+  const id = toId(old ? url.searchParams.get("b") : path[1]);
+  return kind && id ? { kind, id } : null;
+}
+
+function collectorId(text: string): number | null {
+  const url = address(text);
+  if (!url || site(url) !== "osucollector.com") return null;
+  const [folder, id] = folders(url);
+  return folder === "collections" ? toId(id) : null;
+}
+
+const words = (text: string): string[] => text.split(/\s+/).filter(Boolean);
+
+/** The osu!Collector collections linked in a text. */
+export const readCollectorIds = (text: string): number[] => [...new Set(words(text).map(collectorId).filter((id) => id !== null))];
+
+/** The maps linked in a text, in between any other words. */
 export function readLinks(text: string): PastedLinks {
-  const links: string[] = [];
+  const links = new Map<string, string>();
   const unknown: string[] = [];
-  const seen = new Set<string>();
-  for (const line of text.split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    let found = false;
-    for (const token of line.trim().split(/\s+/)) {
-      if (collectorId(token)) { found = true; continue; }
-      const t = parseLink(token);
-      if (!t) continue;
-      found = true;
-      const key = `${t.kind}:${t.id}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        links.push(token);
+  for (const line of text.split("\n").map((l) => l.trim()).filter(Boolean)) {
+    let any = false;
+    for (const word of words(line)) {
+      const target = parseLink(word);
+      if (target) {
+        const name = target.kind + target.id;
+        links.set(name, links.get(name) ?? word);
       }
+      any ||= !!target || collectorId(word) !== null;
     }
-    if (!found) unknown.push(line.trim());
+    if (!any) unknown.push(line);
   }
-  return { links, unknown };
+  return { links: [...links.values()], unknown };
 }

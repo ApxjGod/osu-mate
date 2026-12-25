@@ -17,7 +17,6 @@ export const menus: Record<string, string> = {
   "More by this artist": "Mehr von diesem Artist",
   "More from {mapper}": "Mehr von {mapper}",
   "More from this mapper": "Mehr von diesem Mapper",
-  "Add to": "Hinzufügen zu",
   "New collection…": "Neue Sammlung…",
   "With {n} difficulty in it.|With {n} difficulties in it.": "Mit {n} Schwierigkeitsgrad darin.|Mit {n} Schwierigkeitsgraden darin.",
   Make: "Anlegen",
@@ -30,12 +29,6 @@ export const menus: Record<string, string> = {
   "lazer closed": "lazer geschlossen",
   "Save as collection.db…": "Als collection.db speichern…",
   "Delete collection": "Sammlung löschen",
-  '"{name}" goes, the beatmaps stay.': "„{name}“ wird gelöscht, die Beatmaps bleiben.",
-  "Delete this collection?": "Diese Sammlung löschen?",
   "Copy into osu!mate": "In osu!mate kopieren",
   "to change it": "um sie zu ändern",
-  "A osu!mate collection you can add to and take from. stable's stays as it is.":
-    "Eine osu!mate-Sammlung, die du ändern kannst. Die aus stable bleibt, wie sie ist.",
-  "A osu!mate collection you can add to and take from. lazer's stays as it is.":
-    "Eine osu!mate-Sammlung, die du ändern kannst. Die aus lazer bleibt, wie sie ist.",
 };
