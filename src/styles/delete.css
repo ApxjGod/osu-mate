@@ -1,107 +1,37 @@
-/* Deleting sets in osu!lazer: the window (views/delete-window.ts) and the smoke (ui/dissolve.ts). */
-
-.dw {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  width: 560px;
-  padding: 22px 22px 18px;
-}
-.dw-head { padding-right: 36px; }
-.dw-title {
-  font-size: var(--fs-16);
-  font-weight: 700;
-  letter-spacing: -.01em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.dw-sub { margin-top: 4px; font-size: var(--fs-12); color: var(--t3); }
-
-/* everything between the title and the buttons: it keeps its size from start to end (what
-   happened shows over it), so the window never moves */
-.dw-stage { position: relative; display: flex; flex-direction: column; gap: 14px; }
-.dw-stage > :not(.dw-done) { transition: opacity .3s var(--ease-std); }
-.dw[data-state="gone"] .dw-stage > :is(.dw-lazer, .dw-note, .dw-error),
-.dw[data-state="done"] .dw-stage > :not(.dw-done) { opacity: 0; pointer-events: none; }
-
-/* the sets: a list that keeps its height the whole time, so nothing moves when they go */
-.dw-list-wrap {
-  position: relative;
-  flex: none;
-  border-radius: var(--r-xl);
-  background: var(--surface-1);
-}
-.dw-list {
-  position: absolute;
-  inset: 0;
-  overflow-y: auto;
-  border-radius: inherit;
-  scrollbar-width: thin;
-}
-.dw[data-state="gone"] .dw-list,
-.dw[data-state="done"] .dw-list { overflow: hidden; }
-.dw[data-state="done"] .dw-list { visibility: hidden; }
-.dw-body { position: relative; }
-.dw-row {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr) auto;
-  column-gap: 12px;
-  align-items: center;
-  height: 52px;
-  padding: 0 14px 0 10px;
-  font-size: var(--fs-12);
-  transition: opacity .2s var(--ease-std);
-}
-.dw-row > * { min-width: 0; }
-.dw[data-state="working"] .dw-row { opacity: .55; }
-.dw-size { color: var(--t2); font-weight: 600; white-space: nowrap; }
-
-/* what happened, where the sets were */
-.dw-done {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 0 28px;
-  text-align: center;
-  animation: dw-done-in .45s var(--ease-out);
-}
-.dw-done[hidden] { display: none; }
-.dw-done-num { font-size: 40px; font-weight: 700; line-height: 1.05; letter-spacing: -.02em; color: var(--t1); }
-.dw-done-what { margin-top: 2px; font-size: var(--fs-13); font-weight: 600; color: var(--t2); }
-.dw-done-sub { max-width: 380px; margin-top: 10px; font-size: var(--fs-12); line-height: 1.5; color: var(--t3); }
-.dw-done-sub b { color: var(--t1); font-weight: 600; }
-@keyframes dw-done-in { from { opacity: 0; transform: translateY(6px); } }
-
-.dw-note { font-size: var(--fs-12); line-height: 1.5; color: var(--t3); }
-.dw-note p + p { margin-top: 6px; }
-.dw-left { color: var(--t2); }
-.dw-error {
-  padding: 9px 14px;
-  border-radius: var(--r-xl);
-  background: var(--danger-soft);
-  font-size: var(--fs-12);
-  color: var(--t1);
-}
-.dw-error[hidden] { display: none; }
-.dw-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.dw-actions [hidden] { display: none; }
-
-/* the smoke, over everything, never in the way */
-.dissolve-canvas {
-  position: fixed;
-  inset: 0;
-  z-index: 6000;
-  width: 100vw;
-  height: 100vh;
-  pointer-events: none;
-}
-
-:root.reduce-motion .dw-done { animation: none; }
+/* The window that deletes sets (views/delete-window.ts) and the light they go in (ui/vanish.ts). */
+.del { display: flex; flex-direction: column; gap: 16px; width: 540px; padding: 26px; border-radius: 26px; }
+.del-head { position: relative; display: flex; align-items: center; gap: 24px; min-height: 76px; padding: 4px 36px 4px 12px; }
+.del-head .fan { --open: .7; width: 66px; }
+.del-head > div { min-width: 0; }
+.del h2 { display: -webkit-box; margin: 0; overflow: hidden; font-size: var(--fs-20); letter-spacing: -.03em; line-height: 1.2; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.del-head p { margin: 5px 0 0; color: var(--t3); }
+.del-list { position: relative; flex: none; overflow: hidden auto; border-radius: 16px; background: var(--fill-subtle); }
+.del-list[hidden] { display: none; }
+.del-body { position: relative; }
+.del-row { position: absolute; top: 0; left: 0; display: grid; grid-template-columns: 64px minmax(0, 1fr) auto 22px; align-items: center; gap: 13px; width: 100%; padding: 0 14px 0 10px; color: var(--t2); font-size: var(--fs-12); text-align: left; }
+.del-row:hover { background: var(--fill-subtle); }
+.del-row > .t-art { border-radius: 10px; transition: filter .3s; }
+.del-name { display: flex; flex-direction: column; min-width: 0; }
+.del-name > * { overflow: hidden; color: var(--t3); text-overflow: ellipsis; white-space: nowrap; }
+.del-name b { color: var(--t1); font-size: var(--fs-13); }
+.del-tick { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--danger); color: var(--bg-base); transition: background .2s, scale .35s var(--ease-spring); }
+.del-tick .ic { width: 13px; height: 13px; }
+.del-row.kept .del-tick { background: none; box-shadow: inset 0 0 0 1.5px var(--stroke-med); color: transparent; scale: .85; }
+.del-row.kept > :is(.t-art, .del-name) { filter: grayscale(1); opacity: .45; }
+.del-note { margin: 0; color: var(--t3); font-size: var(--fs-12); line-height: 1.55; }
+.del-note b { color: var(--t2); font-weight: 600; }
+.del-lazer:not(.wait, .bad) { display: none; }
+.del-lazer { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 8px 10px 8px 14px; border-radius: 14px; background: var(--warning-soft); font-size: var(--fs-12); animation: lib-empty-in .35s var(--ease-soft); }
+.del-lazer > .ic { flex: none; width: 17px; height: 17px; color: var(--warning); }
+.del-lazer > span { flex: 1; }
+.del-lazer.bad { background: var(--danger-soft); }
+.del-lazer.bad > .ic { color: var(--danger); }
+.del footer { display: flex; justify-content: flex-end; gap: 8px; }
+.vanish { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; pointer-events: none; }
+.del.done { justify-content: center; }
+.del-done { display: grid; justify-items: center; gap: 8px; text-align: center; animation: lib-empty-in .5s var(--ease-soft); }
+.del-done p { max-width: 340px; margin: 0 0 14px; color: var(--t2); line-height: 1.5; }
+.del-check { display: grid; place-items: center; width: 64px; height: 64px; margin-bottom: 8px; border-radius: 50%; background: var(--accent); color: var(--on-accent); animation: del-check .6s var(--ease-spring); }
+.del-check .ic { width: 30px; height: 30px; }
+@keyframes del-check { from { scale: 0; rotate: -60deg; } }
+:root.reduce-motion :is(.del-check, .del-done, .del-lazer) { animation: none; }

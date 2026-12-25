@@ -34,7 +34,7 @@ import { listen } from "@tauri-apps/api/event";
 import { api, asApiError, isMac, isTauri, onAnalysis, onLivePlay, thumbUrl } from "./lib/api";
 import { playMods } from "./lib/live";
 import { adoptLang, t, tn } from "./lib/i18n";
-import { esc, num, pct } from "./lib/format";
+import { num, pct } from "./lib/format";
 import { current, go, goSection, initRouterInput, lastTravel, router, sectionRoot, type Route } from "./lib/router";
 import { describeScan, isScanning, runScan } from "./lib/scan";
 import { clearSkins, loadSkinList } from "./lib/skin/skins";
@@ -98,6 +98,7 @@ import { downloadText, initUpdater, installUpdate, updateEvents, type UpdateStat
 import { HistoryView } from "./views/history";
 import { HomeView } from "./views/home";
 import { SkillsView } from "./views/skills";
+import { searchField } from "./ui/search-field";
 import { LibraryView } from "./views/library";
 import { SetView } from "./views/set";
 import { OnlineSetView } from "./views/online-set";
@@ -133,11 +134,7 @@ app.innerHTML = `
       <button class="icon-btn side-refresh" type="button" aria-label="${t("Update library")}">${icon("refresh")}</button>
     </div>
     <div class="side-search">
-      <label class="search">
-        ${icon("search", "search-ic")}
-        <input type="text" spellcheck="false" autocomplete="off" placeholder="${t("Search…")}" aria-label="${t("Search the library")}" />
-        <button class="icon-btn sm search-clear" type="button" data-tip="${t("Clear")}" aria-label="${t("Clear search")}" hidden>${icon("x")}</button>
-      </label>
+      <label class="search"></label>
       <button class="nav-item side-search-btn reveal" type="button" data-tip="${t("Search")}" aria-label="${t("Search")}">${icon("search")}</button>
     </div>
     <div class="nav">
@@ -225,8 +222,6 @@ function renderSideUpdate(s: UpdateState): void {
 updateEvents.on("change", renderSideUpdate);
 sideUpdate.addEventListener("click", () => void installUpdate());
 const content = $<HTMLElement>(".content");
-const searchInput = $<HTMLInputElement>(".side-search input");
-const searchClear = $<HTMLButtonElement>(".side-search .search-clear");
 const refreshBtn = $<HTMLButtonElement>(".side-refresh");
 
 let home: HomeView | null = null;
@@ -266,7 +261,7 @@ function ensureLibrary(): LibraryView {
       title: t("Library"),
       persistent: true,
       emptyHint: t("Import your osu!lazer library from Settings."),
-      onQuery: (q) => syncSearchFrom(library, q),
+      onQuery: (text) => menuSearch.set(text),
       onSmartSaved: (id) => goSection({ name: "collection", id }),
     });
     library.el.hidden = true;
@@ -351,7 +346,7 @@ function collectionView(id: string): LibraryView | null {
         return c?.missing ? t("{n} not in your library", { n: num(c.missing) }) : "";
       },
       emptyHint: t("Add maps to this collection in osu!lazer."),
-      onQuery: (q) => syncSearchFrom(view, q),
+      onQuery: (text) => menuSearch.set(text),
       menu: (at) => collectionMenu(at, id, { copied: (copy) => goSection({ name: "collection", id: copy }) }),
     });
     v = view;
@@ -379,7 +374,7 @@ function ownCollectionView(id: string): LibraryView {
       emptyHint: isSmart(ownCollection(id))
         ? t("Nothing in your library matches this search right now.")
         : t("Drag sets here from the library, or right-click a beatmap › Add to collection."),
-      onQuery: (q) => syncSearchFrom(view, q),
+      onQuery: (text) => menuSearch.set(text),
       menu: (at) => collectionMenu(at, id, { deleted: () => goSection({ name: "library" }), copied: (copy) => goSection({ name: "collection", id: copy }), editSearch }),
       collection: id,
     });
@@ -539,7 +534,7 @@ function show(route: Route): void {
   beginPage(view.el, covered ? UNDER_SHEET : wiped ? UNDER_WIPE : 60);
   document.body.dataset.view = route.name;
   syncNav(route);
-  syncSearchToRoute(route);
+  menuSearch.set(searchedPage()?.query ?? "");
 }
 
 followScroll(content);
@@ -649,157 +644,31 @@ drawer.addEventListener("keydown", (event) => {
 });
 $(".app-brand").addEventListener("click", () => goSection({ name: store.snap ? "home" : "welcome" }));
 
-// ── search (lives in the sidebar, drives the library / collection on screen) ──
+// ── search: the menu's field and the page's own show the same ──────────────
 
-function searchTarget(): LibraryView | null {
-  const r = current();
-  if (r.name === "collection") return collectionViews.get(r.id) ?? null;
-  if (r.name === "library") return library;
-  return null;
+/** The library or collection on screen. */
+function searchedPage(): LibraryView | null {
+  const route = current();
+  return route.name === "library" ? library : route.name === "collection" ? (collectionViews.get(route.id) ?? null) : null;
 }
 
-function setSearchValue(q: string): void {
-  if (searchInput.value !== q) searchInput.value = q;
-  searchClear.hidden = !q;
-  document.body.classList.toggle("searching", !!q);
-}
-
-/** A view changed its own query (reset button, "more by this mapper"). */
-function syncSearchFrom(view: LibraryView | null, q: string): void {
-  if (view && view === searchTarget()) setSearchValue(q);
-}
-
-function syncSearchToRoute(route: Route): void {
-  const view = route.name === "collection" ? collectionViews.get(route.id) : library;
-  setSearchValue(view?.query ?? "");
-}
-
-let searchTimer = 0;
-function applySearch(): void {
-  const view = searchTarget();
-  const q = searchInput.value;
-  if (view) return view.setQuery(q);
-  if (!q.trim() || !store.snap) return;
-  // query first, then navigate: the route sync then finds the same text and leaves the caret alone
-  ensureLibrary().setQuery(q);
-  goSection({ name: "library" });
-}
-searchInput.addEventListener("input", () => {
-  searchClear.hidden = !searchInput.value;
-  document.body.classList.toggle("searching", !!searchInput.value);
-  if (searchInput.value) hideHints();
-  else showHints();
-  clearTimeout(searchTimer);
-  searchTimer = window.setTimeout(applySearch, 70);
-});
-searchClear.addEventListener("click", () => {
-  searchInput.value = "";
-  applySearch();
-  setSearchValue("");
-  searchInput.focus();
+const menuSearch = searchField($(".side-search .search"), t("Search the library"), (text) => {
+  const page = searchedPage();
+  if (page) page.setQuery(text);
+  else if (text.trim() && store.snap) {
+    ensureLibrary().setQuery(text);
+    goSection({ name: "library" });
+  }
 });
 
 function focusSearch(): void {
+  const page = searchedPage();
+  if (page && !drawerOpen) return page.focusSearch();
   if (!drawerOpen) openDrawer(false);
-  searchInput.focus();
-  searchInput.select();
+  menuSearch.input.focus();
+  menuSearch.input.select();
 }
 $(".side-search-btn").addEventListener("click", focusSearch);
-
-// filter syntax hints under the search field while it's empty
-const HINTS: { token: string; label: string }[] = [
-  { token: "keys=7", label: t("Mania key count") },
-  { token: "sr>5", label: t("Star rating") },
-  { token: "status=ranked", label: t("ranked, loved, local…") },
-  { token: "bpm>=180", label: t("Tempo") },
-  { token: "length<2:00", label: t("Length") },
-  { token: "pattern=jumpstream", label: t("stream, chordjack, ln, stamina…") },
-  { token: "peak>15", label: t("Densest notes per second") },
-  { token: "played=no", label: t("Never played") },
-  { token: "grade>=a", label: t("Your best grade") },
-  { token: "creator=", label: t("Mapper") },
-  { token: "-word", label: t("Leave out a word") },
-];
-let hintsEl: HTMLElement | null = null;
-let hintIdx = -1;
-
-function showHints(): void {
-  if (hintsEl || searchInput.value || document.activeElement !== searchInput || !store.snap) return;
-  const el = document.createElement("div");
-  el.className = "menu search-hints";
-  el.setAttribute("role", "listbox");
-  el.innerHTML = `<div class="menu-group">${t("Filter like this")}</div>${HINTS.map(
-    (h, i) => `<div class="menu-item mi" role="option" data-i="${i}" style="--k:${i}"><span class="menu-label hint-token">${esc(h.token)}</span><span class="menu-hint">${esc(h.label)}</span></div>`,
-  ).join("")}`;
-  const r = searchInput.closest(".search")!.getBoundingClientRect();
-  el.style.left = `${Math.round(r.left)}px`;
-  el.style.top = `${Math.round(r.bottom + 6)}px`;
-  el.style.width = `${Math.max(280, Math.round(r.width))}px`;
-  el.addEventListener("pointerdown", (e) => e.preventDefault()); // keep focus in the input
-  el.addEventListener("click", (e) => {
-    const it = (e.target as Element).closest<HTMLElement>("[data-i]");
-    if (it) insertHint(+it.dataset.i!);
-  });
-  el.addEventListener("pointermove", (e) => {
-    const it = (e.target as Element).closest<HTMLElement>("[data-i]");
-    if (it) highlightHint(+it.dataset.i!);
-  });
-  document.body.appendChild(el);
-  hintsEl = el;
-  hintIdx = -1;
-}
-
-function hideHints(): void {
-  const el = hintsEl;
-  if (!el) return;
-  hintsEl = null;
-  el.classList.add("closing");
-  setTimeout(() => el.remove(), 150);
-}
-
-function highlightHint(i: number): void {
-  hintIdx = i;
-  hintsEl?.querySelectorAll<HTMLElement>("[data-i]").forEach((n) => n.classList.toggle("hl", +n.dataset.i! === i));
-}
-
-function insertHint(i: number): void {
-  const { token } = HINTS[i];
-  searchInput.value = token;
-  // select the example value so typing replaces it
-  const m = /^(-|[a-z]+(?:>=|<=|==|!=|=|<|>))(.*)$/.exec(token);
-  const from = m ? m[1].length : token.length;
-  searchInput.focus();
-  searchInput.setSelectionRange(from, token.length);
-  hideHints();
-  searchClear.hidden = false;
-  document.body.classList.add("searching");
-  clearTimeout(searchTimer);
-  searchTimer = window.setTimeout(applySearch, 70);
-}
-
-searchInput.addEventListener("focus", showHints);
-searchInput.addEventListener("blur", hideHints);
-searchInput.addEventListener("keydown", (e) => {
-  if (hintsEl && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-    e.preventDefault();
-    const n = HINTS.length;
-    highlightHint(hintIdx < 0 ? (e.key === "ArrowDown" ? 0 : n - 1) : (hintIdx + (e.key === "ArrowDown" ? 1 : -1) + n) % n);
-  } else if (hintsEl && e.key === "Enter" && hintIdx >= 0) {
-    e.preventDefault();
-    insertHint(hintIdx);
-  } else if (e.key === "Escape") {
-    e.stopPropagation();
-    if (hintsEl) hideHints();
-    else if (searchInput.value) {
-      searchInput.value = "";
-      applySearch();
-      setSearchValue("");
-    } else searchInput.blur();
-  } else if (e.key === "Enter") {
-    clearTimeout(searchTimer);
-    applySearch();
-  }
-});
 
 // ── profile + library state ────────────────────────────────────────────────
 

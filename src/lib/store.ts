@@ -19,6 +19,7 @@ export const DEFAULT_PREFS: UiPrefs = {
   theme: "dark",
   volume: 0.6,
   layout: "grid",
+  coverSize: "medium",
   sort: "added",
   sortDesc: true,
   mode: -1,

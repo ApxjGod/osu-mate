@@ -272,34 +272,8 @@ export const manage: Record<string, string> = {
   Broken: "Kaputt",
 
   // deleting
-  "Nothing to delete here: osu!mate never touches osu!stable's sets.": "Hier gibt es nichts zu löschen: osu!mate fasst die Sets von osu!stable nie an.",
-  "Nothing to delete here.": "Hier gibt es nichts zu löschen.",
-  "osu!lazer was opened: close it, then delete again.": "osu!lazer wurde geöffnet: Schließ es und lösch dann nochmal.",
-  "osu!lazer couldn't delete them: {error}": "osu!lazer konnte sie nicht löschen: {error}",
-  "Deleted “{title}”": "„{title}“ gelöscht",
-  "Deleted {n} {what}": "{n} {what} gelöscht",
   "Delete “{title}”?": "„{title}“ löschen?",
   "Delete {n} {what}?": "{n} {what} löschen?",
-  "measuring…": "wird gemessen…",
-  "{size} on disk": "{size} auf der Platte",
-  "osu!lazer is running. Close it to delete.": "osu!lazer läuft. Schließ es, um zu löschen.",
-  "osu!lazer {version} isn't tested with osu!mate yet; deleting through it stays off until it is.":
-    "osu!lazer {version} ist noch nicht mit osu!mate getestet; Löschen darüber bleibt aus, bis es das ist.",
-  "{n} osu!stable set stays: osu!mate never touches osu!stable's files.|{n} osu!stable sets stay: osu!mate never touches osu!stable's files.":
-    "{n} osu!stable-Set bleibt: osu!mate fasst die Dateien von osu!stable nie an.|{n} osu!stable-Sets bleiben: osu!mate fasst die Dateien von osu!stable nie an.",
-  "{n} of osu!lazer's own sets stays (protected).|{n} of osu!lazer's own sets stay (protected).":
-    "{n} von osu!lazers eigenen Sets bleibt (geschützt).|{n} von osu!lazers eigenen Sets bleiben (geschützt).",
-  "osu!lazer's own Delete: it's gone from osu!lazer at once, and the next time osu!lazer starts it removes it and its files for good. Your scores on it stay. osu!lazer's database is backed up first.":
-    "Das Löschen von osu!lazer selbst: Es ist sofort aus osu!lazer verschwunden, und beim nächsten Start entfernt osu!lazer es samt Dateien endgültig. Deine Scores darauf bleiben. Die Datenbank von osu!lazer wird vorher gesichert.",
-  "osu!lazer's own Delete: they're gone from osu!lazer at once, and the next time osu!lazer starts it removes them and their files for good. Your scores on them stay. osu!lazer's database is backed up first.":
-    "Das Löschen von osu!lazer selbst: Sie sind sofort aus osu!lazer verschwunden, und beim nächsten Start entfernt osu!lazer sie samt Dateien endgültig. Deine Scores darauf bleiben. Die Datenbank von osu!lazer wird vorher gesichert.",
-  "set deleted": "Set gelöscht",
-  "sets deleted": "Sets gelöscht",
-  "osu!lazer frees up to {size} the next time it starts.": "osu!lazer gibt beim nächsten Start bis zu {size} frei.",
-  "osu!lazer removes the files the next time it starts.": "osu!lazer entfernt die Dateien beim nächsten Start.",
-  "Your scores on it stay.": "Deine Scores darauf bleiben.",
-  "Your scores on them stay.": "Deine Scores darauf bleiben.",
-  "{n} was already gone.|{n} were already gone.": "{n} war schon weg.|{n} waren schon weg.",
   "Deleting…": "Lösche…",
 
   // collections
@@ -332,10 +306,6 @@ export const manage: Record<string, string> = {
   "Reading the charts · {done} of {total}": "Lese die Charts · {done} von {total}",
   "Goal reached: {goal}, {target}": "Ziel erreicht: {goal}, {target}",
   "Already reading your scores from osu!.": "Deine Scores werden schon von osu! gelesen.",
-  "Minimum stars": "Mindeststerne",
-  "Maximum stars": "Höchststerne",
-  "{sr}+ stars": "{sr}+ Sterne",
-  "{lo} – {hi} stars": "{lo} – {hi} Sterne",
   "Single notes in quick succession": "Einzelne Noten schnell hintereinander",
   "Streams with two-note chords mixed in": "Streams mit eingestreuten Zweier-Akkorden",
   "Streams with chords of three or more notes": "Streams mit Akkorden aus drei oder mehr Noten",

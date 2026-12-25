@@ -205,7 +205,7 @@ function introduce(els: Element[]): void {
   }
 }
 
-const ROWS = ".vrow";
+const ROWS = ".lib-item";
 const drawn = new MutationObserver((changes) => {
   const found = new Set<Element>();
   for (const c of changes)
@@ -254,7 +254,7 @@ function settle(): void {
   if (el) {
     // on the cards themselves: a variable on the page would restyle everything in it
     if (el.classList.contains("lib-view"))
-      for (const card of el.querySelectorAll<HTMLElement>(".card:nth-child(even)")) card.style.translate = lag ? `0 ${lag.toFixed(1)}px` : "";
+      for (const card of el.querySelectorAll<HTMLElement>(".card.odd")) card.style.translate = lag ? `0 ${lag.toFixed(1)}px` : "";
   }
   lagFrame = rest ? 0 : requestAnimationFrame(settle);
 }

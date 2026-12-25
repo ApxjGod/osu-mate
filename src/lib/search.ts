@@ -1,494 +1,416 @@
-/* search.ts — osu!-style query language + filtering and sorting over the in-memory library.
+/* search.ts: finds, filters and orders what's in the library.
  *
- * Query syntax (same spirit as osu!'s song select):
- *   free text           every word must appear in title/artist/creator/source/tags/difficulty name
- *   "quoted phrase"     phrase match;  -word excludes
- *   key<op>value        op: = == != < <= > >= :   e.g.  keys=7  sr>4.5  bpm<=200  length<2:30
- *                       status=ranked  mode=mania  creator=Shoegazer  grade>=A  played=no  ln>30
- *                       pattern=jumpstream  peak>15  dt=5  ht<3   (from the chart analysis)
- *                       dan=gamma  dan>=13  dan>="reform 8"  category=jumpstream   (osu!mania dan / report)
- *                       msd>25  skillset=jackspeed   (Etterna's MSD at 1×, 4K to 7K)
- *                       game=stable  game=lazer   (which osu! it's in)
- */
+ * A search is words, "phrases", -words to leave out, and conditions like sr>5. Every condition is
+ * a field from FIELDS below; it takes one value, several (keys=4,7) or, for numbers, a range
+ * (bpm=170-190). Something that looks like a condition but isn't one is searched for as text. */
 import { danNumber } from "./dan";
 import type { MapRow, SetRow, Snapshot } from "./types";
 
-// ── query parsing ──────────────────────────────────────────────────────────
+// ── what a condition looks at ──────────────────────────────────────────────
 
-type Op = "=" | "==" | "!=" | "<" | "<=" | ">" | ">=";
-
-type NumKey =
-  | "sr" | "bpm" | "length" | "od" | "hp" | "ar" | "cs" | "keys" | "objects" | "ln" | "nps"
-  | "plays" | "acc" | "added" | "played" | "year" | "setid" | "mapid" | "peak" | "srdt" | "srht" | "msd";
-type StrKey = "creator" | "artist" | "title" | "source" | "tags" | "diff" | "category" | "skillset";
-type Key = NumKey | StrKey | "status" | "mode" | "grade" | "pattern" | "dan" | "game";
-
-const ALIASES: Record<string, Key> = {
-  star: "sr", stars: "sr", sr: "sr",
-  bpm: "bpm",
-  length: "length", len: "length", drain: "length", time: "length",
-  od: "od", acc: "acc", accuracy: "acc", hp: "hp", ar: "ar", cs: "cs",
-  keys: "keys", key: "keys", k: "keys",
-  notes: "objects", objects: "objects", objs: "objects",
-  ln: "ln", lns: "ln", holds: "ln",
-  nps: "nps",
-  peak: "peak", peaknps: "peak",
-  dt: "srdt", dtsr: "srdt", dtstars: "srdt", ht: "srht", htsr: "srht", htstars: "srht",
-  pattern: "pattern", patterns: "pattern", skill: "pattern", style: "pattern",
-  dan: "dan", tier: "dan",
-  category: "category", cat: "category",
-  msd: "msd", etterna: "msd",
-  skillset: "skillset", msdskill: "skillset",
-  plays: "plays", playcount: "plays",
-  added: "added", played: "played", lastplayed: "played",
-  ranked: "year", year: "year",
-  setid: "setid", set: "setid", beatmapsetid: "setid",
-  id: "mapid", mapid: "mapid", beatmapid: "mapid",
-  creator: "creator", mapper: "creator", author: "creator",
-  artist: "artist", title: "title", source: "source",
-  tag: "tags", tags: "tags",
-  diff: "diff", difficulty: "diff", version: "diff",
-  status: "status", s: "status",
-  mode: "mode", m: "mode", ruleset: "mode",
-  grade: "grade", rank: "grade",
-  game: "game", client: "game", from: "game",
-};
-
-const STATUS_NAMES: Record<string, number[]> = {
-  r: [1], ranked: [1],
-  a: [2], approved: [2],
-  q: [3], qualified: [3],
-  l: [4], loved: [4],
-  p: [0], pending: [0],
-  w: [-1], wip: [-1],
-  g: [-2], graveyard: [-2],
-  local: [-3, -4], none: [-3], modified: [-4],
-  u: [-3, -2, -1, 0], unranked: [-3, -2, -1, 0],
-};
-
-const MODE_NAMES: Record<string, number> = {
-  o: 0, osu: 0, std: 0, standard: 0, "0": 0,
-  t: 1, taiko: 1, "1": 1,
-  c: 2, ctb: 2, catch: 2, fruits: 2, "2": 2,
-  m: 3, mania: 3, "3": 3,
-};
-
-/** Pattern tags from the chart analysis, with the community's short forms. */
-const PATTERN_NAMES: Record<string, string> = {
-  stream: "stream", streams: "stream",
-  jumpstream: "jumpstream", js: "jumpstream",
-  handstream: "handstream", hs: "handstream",
-  chordjack: "chordjack", chordjacks: "chordjack", cj: "chordjack",
-  jack: "jacks", jacks: "jacks", jackhammer: "jacks",
-  ln: "ln", lns: "ln", longnote: "ln", longnotes: "ln",
-  stamina: "stamina", stam: "stamina",
-};
-
-/** Etterna's skillsets, with the community's short forms */
-const SKILLSET_NAMES: Record<string, string> = {
-  stream: "stream", streams: "stream",
-  jumpstream: "jumpstream", js: "jumpstream",
-  handstream: "handstream", hs: "handstream",
-  stamina: "stamina", stam: "stamina",
-  jackspeed: "jackspeed", jack: "jackspeed", jacks: "jackspeed", speedjack: "jackspeed",
-  chordjack: "chordjack", chordjacks: "chordjack", cj: "chordjack",
-  technical: "technical", tech: "technical",
-};
-
-/** lazer ScoreRank ordinal for grade comparisons (silver variants rank with their gold ones). */
-const GRADE_NAMES: Record<string, number> = { f: -1, d: 0, c: 1, b: 2, a: 3, s: 4, sh: 4, ss: 6, x: 6, xh: 6 };
-const gradeOrdinal = (rank: number): number => (rank === 5 ? 4 : rank === 7 ? 6 : rank);
-
-interface NumCond { key: NumKey; op: Op; value: number; step: number }
-interface StrCond { key: StrKey; op: Op; value: string }
-interface SetCond { key: "status" | "mode"; op: Op; values: number[] }
-interface GradeCond { key: "grade"; op: Op; value: number }
-interface PatternCond { key: "pattern"; op: Op; value: string }
-/** a dan by number or name (on the rice scale: Reform N = N, Alpha = 11 …), else words of the label */
-interface DanCond { key: "dan"; op: Op; value: number | null; tier: boolean; text: string }
-/** which osu! a set is in */
-interface GameCond { key: "game"; op: Op; value: "lazer" | "stable" }
-type Cond = NumCond | StrCond | SetCond | GradeCond | PatternCond | DanCond | GameCond;
-
-export interface ParsedQuery {
-  terms: string[];
-  excluded: string[];
-  conds: Cond[];
+/** A set's texts in lower case, by field, and all of them in one. A name in two writings has a line
+ * for each. */
+interface SetText {
+  title: string;
+  artist: string;
+  creator: string;
+  source: string;
+  tags: string;
+  any: string;
 }
 
-const TOKEN = /[a-z]+(?:==|!=|>=|<=|=|:|<|>)"[^"]*"?|-?"[^"]*"?|\S+/gi;
-const COND = /^([a-z]+)(==|!=|>=|<=|=|:|<|>)(.+)$/i;
-
-/** Seconds from "90", "90s", "1:30", "2m", "1m30s". */
-function parseLength(v: string): number | null {
-  const s = v.trim().toLowerCase();
-  if (/^\d+(\.\d+)?$/.test(s)) return parseFloat(s);
-  const colon = /^(\d+):(\d{1,2})$/.exec(s);
-  if (colon) return +colon[1] * 60 + +colon[2];
-  const unit = /^(?:(\d+(?:\.\d+)?)h)?(?:(\d+(?:\.\d+)?)m)?(?:(\d+(?:\.\d+)?)s)?$/.exec(s);
-  if (unit && (unit[1] || unit[2] || unit[3])) return +(unit[1] ?? 0) * 3600 + +(unit[2] ?? 0) * 60 + +(unit[3] ?? 0);
-  return null;
-}
-
-function decimalsStep(v: string): number {
-  const dot = v.indexOf(".");
-  return dot < 0 ? 1 : Math.pow(10, -(v.length - dot - 1));
-}
-
-function parseCond(rawKey: string, rawOp: string, rawValue: string): Cond | null {
-  const key = ALIASES[rawKey.toLowerCase()];
-  if (!key) return null;
-  const op: Op = rawOp === ":" ? "=" : (rawOp as Op);
-  const value = rawValue.replace(/^"|"$/g, "");
-  const lower = value.toLowerCase();
-
-  switch (key) {
-    case "status": {
-      const values = STATUS_NAMES[lower];
-      return values ? { key, op, values } : null;
-    }
-    case "mode": {
-      const m = MODE_NAMES[lower];
-      return m === undefined ? null : { key, op, values: [m] };
-    }
-    case "grade": {
-      const g = GRADE_NAMES[lower];
-      return g === undefined ? null : { key, op, value: g };
-    }
-    case "creator": case "artist": case "title": case "source": case "tags": case "diff": case "category":
-      return lower ? { key, op, value: lower } : null;
-    case "skillset": {
-      const name = SKILLSET_NAMES[lower];
-      return name ? { key, op: op === "!=" ? "!=" : "=", value: name } : null;
-    }
-    case "dan":
-      // LN dans have their own scale: those match by name
-      return lower ? { key, op, value: /\bln\b/.test(lower) ? null : danNumber(lower), tier: /\b(low|mid|high)\b/.test(lower), text: lower } : null;
-    case "game": {
-      const game = lower === "stable" || lower === "lazer" ? lower : null;
-      return game ? { key, op: op === "!=" ? "!=" : "=", value: game } : null;
-    }
-    case "pattern": {
-      const name = PATTERN_NAMES[lower];
-      return name ? { key, op: op === "!=" ? "!=" : "=", value: name } : null;
-    }
-    case "length": {
-      const secs = parseLength(lower);
-      return secs === null ? null : { key, op, value: secs, step: lower.includes(":") || /[hms]/.test(lower) ? 1 : decimalsStep(lower) };
-    }
-    case "played": {
-      if (["yes", "y", "true", "1"].includes(lower) && op === "=") return { key, op: "<", value: Infinity, step: 1 };
-      if (["no", "n", "false", "0"].includes(lower) && op === "=") return { key, op: "=", value: Infinity, step: 1 };
-      const days = parseFloat(lower);
-      return Number.isFinite(days) ? { key, op, value: days, step: 1 } : null;
-    }
-    default: {
-      const n = parseFloat(lower.replace(/%$/, ""));
-      if (!Number.isFinite(n)) return null;
-      return { key, op, value: n, step: key === "keys" || key === "setid" || key === "mapid" ? 0 : decimalsStep(lower.replace(/%$/, "")) };
-    }
-  }
-}
-
-export function parseQuery(input: string): ParsedQuery {
-  const out: ParsedQuery = { terms: [], excluded: [], conds: [] };
-  for (const raw of input.match(TOKEN) ?? []) {
-    const m = COND.exec(raw);
-    const cond = m ? parseCond(m[1], m[2], m[3]) : null;
-    if (cond) {
-      out.conds.push(cond);
-      continue;
-    }
-    const neg = raw.startsWith("-") && raw.length > 1;
-    const term = (neg ? raw.slice(1) : raw).replace(/^"|"$/g, "").toLowerCase().trim();
-    if (!term) continue;
-    (neg ? out.excluded : out.terms).push(term);
-  }
-  return out;
-}
-
-function cmpNum(x: number, op: Op, v: number, step: number): boolean {
-  switch (op) {
-    case "=": case "==":
-      // "sr=5" means 5.00–5.99, "sr=5.2" means 5.20–5.29; infinities compare exactly
-      if (!Number.isFinite(v) || step === 0) return x === v;
-      return x >= v - 1e-9 && x < v + step - 1e-9;
-    case "!=": return !cmpNum(x, "=", v, step);
-    case "<": return x < v;
-    case "<=": return x <= v;
-    case ">": return x > v;
-    case ">=": return x >= v;
-  }
-}
-
-function cmpStr(hay: string, op: Op, v: string): boolean {
-  switch (op) {
-    case "==": return hay === v;
-    case "!=": return !hay.includes(v);
-    default: return hay.includes(v);
-  }
-}
-
-// ── index ──────────────────────────────────────────────────────────────────
-
-/** Precomputed lowercase haystacks; rebuilt when a new snapshot arrives. */
 export interface LibIndex {
   snap: Snapshot;
-  setHay: string[];
-  setFields: { title: string; artist: string; creator: string; source: string; tags: string }[];
-  mapVersion: string[];
+  sets: SetText[];
+  /** the difficulties' names in lower case */
+  names: string[];
 }
 
 export function buildIndex(snap: Snapshot): LibIndex {
-  const setFields = snap.sets.map((s) => ({
-    title: `${s.title} ${s.titleUnicode ?? ""}`.toLowerCase(),
-    artist: `${s.artist} ${s.artistUnicode ?? ""}`.toLowerCase(),
-    creator: s.creator.toLowerCase(),
-    source: (s.source ?? "").toLowerCase(),
-    tags: (s.tags ?? "").toLowerCase(),
-  }));
-  const setHay = setFields.map((f) => `${f.title} ${f.artist} ${f.creator} ${f.source} ${f.tags}`);
-  const mapVersion = snap.maps.map((m) => m.version.toLowerCase());
-  return { snap, setHay, setFields, mapVersion };
+  const lower = (...parts: (string | undefined)[]) => parts.filter(Boolean).join("\n").toLowerCase();
+  return {
+    snap,
+    names: snap.maps.map((map) => lower(map.version)),
+    sets: snap.sets.map((set) => {
+      const title = lower(set.title, set.titleUnicode);
+      const artist = lower(set.artist, set.artistUnicode);
+      const [creator, source, tags] = [lower(set.creator), lower(set.source), lower(set.tags)];
+      return { title, artist, creator, source, tags, any: [title, artist, creator, source, tags].join("\n") };
+    }),
+  };
+}
+
+interface Subject {
+  map: MapRow;
+  set: SetRow;
+  text: SetText;
+  name: string;
+  now: number;
+}
+type Test = (at: Subject) => boolean;
+
+const SIGNS = ["==", "!=", ">=", "<=", "=", ":", "<", ">"] as const;
+type Sign = Exclude<(typeof SIGNS)[number], ":">;
+
+/** Makes a test of a value as typed (lower case), or null when the field can't read it. */
+type Field = (value: string, sign: Sign) => Test | null;
+
+const not = (test: Test): Test => (at) => !test(at);
+
+// ── kinds of fields ────────────────────────────────────────────────────────
+
+/** `x` against a wanted span: "=5" is 5 up to 6, "=5.2" is 5.2 up to 5.3 */
+function inOrder(x: number, sign: Sign, from: number, width: number): boolean {
+  switch (sign) {
+    case "<": return x < from;
+    case "<=": return x <= from;
+    case ">": return x > from;
+    case ">=": return x >= from;
+    default: {
+      // a little slack: 5.2 + 0.1 isn't quite 5.3
+      const same = width && Number.isFinite(from) ? x > from - 1e-9 && x < from + width - 1e-9 : x === from;
+      return same === (sign !== "!=");
+    }
+  }
+}
+
+const plainNumber = (text: string): number | null => (/^-?\d+(\.\d+)?%?$/.test(text) ? parseFloat(text) : null);
+
+/** 90, 90s, 1:30, 2m, 1m30s, 1h: in seconds */
+function seconds(text: string): number | null {
+  if (text.includes(":")) return /^\d+(:\d{1,2}){1,2}$/.test(text) ? text.split(":").reduce((sum, part) => sum * 60 + Number(part), 0) : null;
+  const parts = /^(?:([\d.]+)h)?(?:([\d.]+)m)?(?:([\d.]+)s?)?$/.exec(text);
+  const [h, m, s] = (parts?.slice(1) ?? []).map((part) => Number(part ?? 0));
+  return text && parts && Number.isFinite(h + m + s) ? h * 3600 + m * 60 + s : null;
+}
+
+interface NumberOptions {
+  read?: (text: string) => number | null;
+  /** only the very number is equal, not what follows it up to the next */
+  exact?: boolean;
+}
+
+/** A number of a difficulty. One that isn't known fits no condition, "!=" included. */
+function amount(get: (at: Subject) => number | undefined, { read = plainNumber, exact }: NumberOptions = {}): Field {
+  return (value, sign) => {
+    const range = /^(\d[^-]*?)(?:-|\.\.)(\d.*)$/.exec(value);
+    if (range && (sign === "=" || sign === "==" || sign === "!=")) {
+      const [low, high] = [read(range[1]), read(range[2])];
+      if (low === null || high === null) return null;
+      return (at) => {
+        const x = get(at);
+        return x !== undefined && (x >= low && x <= high) === (sign !== "!=");
+      };
+    }
+    const wanted = read(value);
+    if (wanted === null) return null;
+    const decimals = /^\d+\.(\d+)/.exec(value)?.[1].length ?? 0;
+    return (at) => {
+      const x = get(at);
+      return x !== undefined && inOrder(x, sign, wanted, exact ? 0 : 10 ** -decimals);
+    };
+  };
+}
+
+/** Text that contains the value; "==" wants all of it. */
+const words = (get: (at: Subject) => string | undefined): Field => (value, sign) => {
+  const test: Test = (at) => {
+    const text = get(at) ?? "";
+    return sign === "==" ? text.split("\n").includes(value) : text.includes(value);
+  };
+  return sign === "!=" ? not(test) : test;
+};
+
+/** One of a few names; each stands for what `is` can compare. */
+const choice = <T>(names: Record<string, T>, is: (at: Subject, wanted: T) => boolean): Field => (value, sign) => {
+  if (!Object.hasOwn(names, value)) return null;
+  const test: Test = (at) => is(at, names[value]);
+  return sign === "!=" ? not(test) : test;
+};
+
+/** { a: "x y" } → { x: "a", y: "a" }: how names and their short forms are written down below */
+function spelled<K extends string>(lists: Record<K, string>): Record<string, K> {
+  return Object.fromEntries((Object.entries(lists) as [K, string][]).flatMap(([meaning, names]) => names.split(" ").map((name) => [name, meaning])));
+}
+
+// ── the fields ─────────────────────────────────────────────────────────────
+
+const STATUS: Record<string, number[]> = {
+  ranked: [1], r: [1], approved: [2], a: [2], qualified: [3], q: [3], loved: [4], l: [4], pending: [0], p: [0], wip: [-1], w: [-1],
+  graveyard: [-2], g: [-2], none: [-3], modified: [-4], local: [-3, -4], unranked: [0, -1, -2, -3], u: [0, -1, -2, -3],
+};
+const RULESETS = spelled({ 0: "osu o std standard 0", 1: "taiko t 1", 2: "catch c ctb fruits 2", 3: "mania m 3" });
+const CHART_PATTERNS = spelled({
+  stream: "stream streams", jumpstream: "jumpstream js", handstream: "handstream hs", chordjack: "chordjack chordjacks cj",
+  jacks: "jacks jack jackhammer", ln: "ln lns longnote longnotes", stamina: "stamina stam",
+});
+const SKILLSETS = spelled({
+  stream: "stream streams", jumpstream: "jumpstream js", handstream: "handstream hs", stamina: "stamina stam",
+  jackspeed: "jackspeed jack jacks speedjack", chordjack: "chordjack chordjacks cj", technical: "technical tech",
+});
+
+/** lazer's ranks from F to SS; a silver one counts like its gold one */
+const GRADE_OF_RANK: Record<number, number> = { [-1]: 0, 0: 1, 1: 2, 2: 3, 3: 4, 4: 5, 5: 5, 6: 6, 7: 6 };
+const GRADES: Record<string, number> = { f: 0, d: 1, c: 2, b: 3, a: 4, s: 5, sh: 5, ss: 6, x: 6, xh: 6 };
+const gradeOf = (map: MapRow): number | undefined => map.best && (GRADE_OF_RANK[map.best.rank] ?? 0);
+
+/** No play at all is below every grade. */
+const grade: Field = (value, sign) => {
+  const wanted = GRADES[value];
+  return wanted === undefined ? null : ({ map }) => inOrder(gradeOf(map) ?? -1, sign, wanted, 0);
+};
+
+/** A dan is as wide as the space to the next; "gamma high" is only the upper part of one. */
+const dan: Field = (value, sign) => {
+  // long note dans are on a scale of their own: their names are compared
+  const wanted = /\bln\b/.test(value) ? null : danNumber(value);
+  if (wanted === null) return words(({ map }) => map.dan?.toLowerCase())(value, sign);
+  const reach = /\b(low|mid|high)\b/.test(value) ? 0.1 : 0.5;
+  return ({ map }) => {
+    const x = map.dan === undefined ? null : (map.danValue ?? danNumber(map.dan));
+    if (x === null) return sign === "!=";
+    const [below, above] = [x < wanted - reach, x >= wanted + reach];
+    switch (sign) {
+      case "<": return below;
+      case "<=": return !above;
+      case ">": return above;
+      case ">=": return !below;
+      default: return Math.abs(x - wanted) < reach === (sign !== "!=");
+    }
+  };
+};
+
+const DAY = 24 * 60 * 60 * 1000;
+const daysSince = (then: number | undefined, now: number): number => (then ? (now - then) / DAY : Infinity);
+
+/** played=no, or how many days ago: played<7 */
+const played: Field = (value, sign) => {
+  const asked = /^(yes|y|true)$/.test(value) ? true : /^(no|n|false|never)$/.test(value) ? false : null;
+  if (asked === null) return amount(({ map, now }) => daysSince(map.played, now))(value, sign);
+  return ({ map }) => !!map.played === (asked === (sign !== "!="));
+};
+
+const perSecond = (map: MapRow): number => (map.length ? map.objects / (map.length / 1000) : 0);
+const holdShare = (map: MapRow): number => (map.objects ? map.holds / map.objects : 0);
+
+const FIELDS: [names: string, field: Field][] = [
+  ["sr star stars", amount(({ map }) => map.sr)],
+  ["bpm", amount(({ map }) => map.bpm)],
+  ["length len time drain", amount(({ map }) => map.length / 1000, { read: seconds })],
+  ["od", amount(({ map }) => map.od)],
+  ["hp", amount(({ map }) => map.hp)],
+  ["ar", amount(({ map }) => map.ar)],
+  ["cs", amount(({ map }) => map.cs)],
+  ["keys key k", amount(({ map }) => (map.mode === 3 ? Math.round(map.cs) : undefined), { exact: true })],
+  ["objects notes objs", amount(({ map }) => map.objects)],
+  ["ln lns holds", amount(({ map }) => holdShare(map) * 100)],
+  ["nps", amount(({ map }) => perSecond(map))],
+  ["peak peaknps", amount(({ map }) => map.peak)],
+  ["dt dtsr dtstars", amount(({ map }) => map.srDt)],
+  ["ht htsr htstars", amount(({ map }) => map.srHt)],
+  ["msd etterna", amount(({ map }) => map.msd)],
+  ["plays playcount", amount(({ map }) => map.best?.plays ?? 0)],
+  ["acc accuracy", amount(({ map }) => (map.best?.acc ?? 0) * 100)],
+  ["added", amount(({ set, now }) => daysSince(set.added, now))],
+  ["year ranked", amount(({ set }) => (set.ranked ? new Date(set.ranked).getFullYear() : undefined))],
+  ["setid set beatmapsetid", amount(({ set }) => set.onlineId ?? -1, { exact: true })],
+  ["mapid id beatmapid", amount(({ map }) => map.onlineId ?? -1, { exact: true })],
+  ["played lastplayed", played],
+  ["grade rank", grade],
+  ["dan tier", dan],
+  ["title", words(({ text }) => text.title)],
+  ["artist", words(({ text }) => text.artist)],
+  ["creator mapper author", words(({ text }) => text.creator)],
+  ["source", words(({ text }) => text.source)],
+  ["tags tag", words(({ text }) => text.tags)],
+  ["diff difficulty version", words(({ name }) => name)],
+  ["category cat", words(({ map }) => map.category?.toLowerCase())],
+  ["status s", choice(STATUS, ({ map }, any) => any.includes(map.status))],
+  ["mode m ruleset", choice(RULESETS, ({ map }, mode) => map.mode === Number(mode))],
+  ["pattern patterns skill style", choice(CHART_PATTERNS, ({ map }, name) => !!map.patterns?.split(" ").includes(name))],
+  ["skillset msdskill", choice(SKILLSETS, ({ map }, name) => map.msdSkill === name)],
+  ["game client from", choice({ lazer: "lazer", stable: "stable" }, ({ set }, game) => (set.from ?? "lazer") === game)],
+];
+const FIELD_BY_NAME = new Map(FIELDS.flatMap(([names, field]) => names.split(" ").map((name, _, all) => [name, { key: all[0], field }] as const)));
+
+// ── reading a search ───────────────────────────────────────────────────────
+
+export interface Condition {
+  /** the field's first name, whichever was typed */
+  key: string;
+  test: Test;
+}
+export interface ParsedQuery {
+  terms: string[];
+  excluded: string[];
+  conds: Condition[];
+}
+
+/** Splits at spaces outside of quotes. */
+function pieces(input: string): string[] {
+  const out: string[] = [];
+  let piece = "";
+  let quoted = false;
+  for (const c of input) {
+    if (c === '"') quoted = !quoted;
+    if (quoted || !/\s/.test(c)) piece += c;
+    else if (piece) {
+      out.push(piece);
+      piece = "";
+    }
+  }
+  return piece ? [...out, piece] : out;
+}
+
+function readCondition(piece: string): Condition | null {
+  const name = /^[a-z]+/i.exec(piece)?.[0] ?? "";
+  const known = FIELD_BY_NAME.get(name.toLowerCase());
+  const rest = piece.slice(name.length);
+  const typed = SIGNS.find((s) => rest.startsWith(s));
+  if (!known || !typed) return null;
+  const sign: Sign = typed === ":" ? "=" : typed;
+  const value = rest.slice(typed.length).toLowerCase();
+  // a comma in quotes is part of the text
+  const values = value.includes('"') ? [value.replaceAll('"', "")] : value.split(",").filter(Boolean);
+  const tests = values.map((v) => known.field(v, sign));
+  if (!tests.length || !values[0] || tests.includes(null)) return null;
+  const all = tests as Test[];
+  const test: Test = all.length === 1 ? all[0] : sign === "!=" ? (at) => all.every((one) => one(at)) : (at) => all.some((one) => one(at));
+  return { key: known.key, test };
+}
+
+export function parseQuery(input: string): ParsedQuery {
+  const query: ParsedQuery = { terms: [], excluded: [], conds: [] };
+  for (const piece of pieces(input)) {
+    const cond = readCondition(piece);
+    if (cond) {
+      query.conds.push(cond);
+      continue;
+    }
+    const out = /^-./.test(piece);
+    const text = piece.slice(out ? 1 : 0).replaceAll('"', "").trim().toLowerCase();
+    if (text) query[out ? "excluded" : "terms"].push(text);
+  }
+  return query;
 }
 
 // ── filtering ──────────────────────────────────────────────────────────────
 
+/** Everything a view narrows the library by. Smart collections keep it as JSON (lib/collections). */
 export interface FilterState {
   text: string;
-  /** -1 = all rulesets */
+  /** a ruleset, or -1 */
   mode: number;
-  /** mania key counts; empty = any */
+  /** osu!mania's key counts */
   keys: number[];
   srMin: number;
   srMax: number;
-  /** empty = any */
+  bpmMin: number;
+  bpmMax: number;
+  /** seconds */
+  lengthMin: number;
+  lengthMax: number;
   status: number[];
   played: "any" | "played" | "unplayed";
+  /** difficulties hidden in osu! as well */
   showHidden: boolean;
 }
 
 export const DEFAULT_FILTER: FilterState = {
-  text: "",
-  mode: -1,
-  keys: [],
-  srMin: 0,
-  srMax: Infinity,
-  status: [],
-  played: "any",
-  showHidden: false,
+  text: "", mode: -1, keys: [], status: [], played: "any", showHidden: false,
+  srMin: 0, srMax: Infinity, bpmMin: 0, bpmMax: Infinity, lengthMin: 0, lengthMax: Infinity,
 };
 
 export interface SetResult {
   set: number;
-  /** matching difficulties, in display order (ruleset, then star rating) */
+  /** its difficulties that fit, in the set's own order */
   maps: number[];
 }
-
 export interface FilterResult {
   sets: SetResult[];
   mapCount: number;
 }
 
-const DAY = 86_400_000;
-
-function numValue(key: NumKey, m: MapRow, s: SetRow, now: number): number {
-  switch (key) {
-    case "sr": return m.sr;
-    case "bpm": return m.bpm;
-    case "length": return m.length / 1000;
-    case "od": return m.od;
-    case "hp": return m.hp;
-    case "ar": return m.ar;
-    case "cs": return m.cs;
-    case "keys": return m.mode === 3 ? Math.round(m.cs) : NaN;
-    case "objects": return m.objects;
-    case "ln": return m.objects > 0 ? (m.holds / m.objects) * 100 : 0;
-    case "nps": return m.length > 0 ? m.objects / (m.length / 1000) : 0;
-    case "plays": return m.best?.plays ?? 0;
-    case "acc": return (m.best?.acc ?? 0) * 100;
-    case "added": return s.added ? (now - s.added) / DAY : Infinity;
-    case "played": return m.played ? (now - m.played) / DAY : Infinity;
-    case "year": return s.ranked ? new Date(s.ranked).getFullYear() : NaN;
-    case "setid": return s.onlineId ?? -1;
-    case "mapid": return m.onlineId ?? -1;
-    case "peak": return m.peak ?? NaN;
-    case "srdt": return m.srDt ?? NaN;
-    case "srht": return m.srHt ?? NaN;
-    case "msd": return m.msd ?? NaN;
-  }
-}
-
-/**
- * Filters the library. `restrict` limits the candidate difficulties (e.g. a collection).
- */
-export function filterLibrary(ix: LibIndex, f: FilterState, restrict?: Set<number>): FilterResult {
-  const q = parseQuery(f.text);
-  const { sets, maps } = ix.snap;
-  const now = Date.now();
-  const keySet = f.keys.length ? new Set(f.keys) : null;
-  const statusSet = f.status.length ? new Set(f.status) : null;
-  const out: SetResult[] = [];
-  let mapCount = 0;
-
-  for (let si = 0; si < sets.length; si++) {
-    const set = sets[si];
-    if (!set.maps.length) continue;
-    const hay = ix.setHay[si];
-    if (q.excluded.some((t) => hay.includes(t))) continue;
-    // terms the set metadata already satisfies; the rest must match the difficulty name
-    const pending = q.terms.filter((t) => !hay.includes(t));
-    const fields = ix.setFields[si];
-
-    let matched: number[] | null = null;
-    for (const mi of set.maps) {
-      if (restrict && !restrict.has(mi)) continue;
-      const m = maps[mi];
-      if (m.hidden && !f.showHidden) continue;
-      if (f.mode >= 0 && m.mode !== f.mode) continue;
-      if (keySet && (m.mode !== 3 || !keySet.has(Math.round(m.cs)))) continue;
-      if (m.sr < f.srMin || m.sr > f.srMax) continue;
-      if (statusSet && !statusSet.has(m.status)) continue;
-      if (f.played === "played" && !m.played && !m.best) continue;
-      if (f.played === "unplayed" && (m.played || m.best)) continue;
-      if (pending.length) {
-        const v = ix.mapVersion[mi];
-        if (!pending.every((t) => v.includes(t))) continue;
-      }
-      if (q.excluded.length && q.excluded.some((t) => ix.mapVersion[mi].includes(t))) continue;
-      if (!q.conds.every((c) => test(c, m, set, fields, ix.mapVersion[mi], now))) continue;
-      (matched ??= []).push(mi);
-    }
-    if (matched) {
-      out.push({ set: si, maps: matched });
-      mapCount += matched.length;
-    }
-  }
-  return { sets: out, mapCount };
-}
-
-function test(c: Cond, m: MapRow, s: SetRow, fields: LibIndex["setFields"][number], version: string, now: number): boolean {
-  switch (c.key) {
-    case "status": {
-      const hit = c.values.includes(m.status);
-      return c.op === "!=" ? !hit : hit;
-    }
-    case "mode": {
-      const hit = c.values.includes(m.mode);
-      return c.op === "!=" ? !hit : hit;
-    }
-    case "grade":
-      return m.best ? cmpNum(gradeOrdinal(m.best.rank), c.op, c.value, 0) : c.op === "!=" || c.op === "<" || c.op === "<=";
-    case "creator": return cmpStr(fields.creator, c.op, c.value);
-    case "artist": return cmpStr(fields.artist, c.op, c.value);
-    case "title": return cmpStr(fields.title, c.op, c.value);
-    case "source": return cmpStr(fields.source, c.op, c.value);
-    case "game": return ((s.from ?? "lazer") === c.value) === (c.op !== "!=");
-    case "tags": return cmpStr(fields.tags, c.op, c.value);
-    case "diff": return cmpStr(version, c.op, c.value);
-    case "category": return cmpStr((m.category ?? "").toLowerCase(), c.op, c.value);
-    case "skillset": return c.op === "!=" ? m.msdSkill !== c.value : m.msdSkill === c.value;
-    case "dan": {
-      if (!m.dan) return c.op === "!=";
-      if (c.value === null) return cmpStr(m.dan.toLowerCase(), c.op, c.text);
-      const x = m.danValue ?? danNumber(m.dan);
-      if (x === null) return c.op === "!=";
-      // "dan=gamma" is the whole dan (12.6–13.4), "dan=gamma high" just that part of it
-      const near = Math.abs(x - c.value) < (c.tier ? 0.1 : 0.5);
-      switch (c.op) {
-        case "=": case "==": return near;
-        case "!=": return !near;
-        case "<": return x < c.value - (c.tier ? 0.1 : 0.5);
-        case "<=": return x < c.value + (c.tier ? 0.1 : 0.5);
-        case ">": return x >= c.value + (c.tier ? 0.1 : 0.5);
-        case ">=": return x >= c.value - (c.tier ? 0.1 : 0.5);
-      }
-    }
-    case "pattern": {
-      const hit = !!m.patterns && ` ${m.patterns} `.includes(` ${c.value} `);
-      return c.op === "!=" ? !hit : hit;
-    }
-    default: {
-      const x = numValue(c.key, m, s, now);
-      return !Number.isNaN(x) && cmpNum(x, c.op, c.value, c.step);
-    }
-  }
-}
-
-// ── sorting ────────────────────────────────────────────────────────────────
-
-export type SetSort = "added" | "title" | "artist" | "creator" | "sr" | "bpm" | "length" | "ranked" | "played" | "peak" | "msd";
-export type MapSort = SetSort | "version" | "keys" | "od" | "hp" | "objects" | "ln" | "nps" | "grade";
-
-const collator = new Intl.Collator("en", { sensitivity: "base", numeric: true });
-
-function mapKey(key: MapSort, m: MapRow, s: SetRow): number | string {
-  switch (key) {
-    case "added": return s.added ?? 0;
-    case "title": return s.title;
-    case "artist": return s.artist;
-    case "creator": return s.creator;
-    case "version": return m.version;
-    case "sr": return m.sr;
-    case "bpm": return m.bpm;
-    case "length": return m.length;
-    case "ranked": return s.ranked ?? 0;
-    case "played": return m.played ?? 0;
-    case "keys": return m.mode * 100 + (m.mode === 3 ? m.cs : 0);
-    case "od": return m.od;
-    case "hp": return m.hp;
-    case "objects": return m.objects;
-    case "ln": return m.objects ? m.holds / m.objects : 0;
-    case "nps": return m.length ? m.objects / m.length : 0;
-    case "grade": return m.best ? gradeOrdinal(m.best.rank) * 1000 + m.best.acc : -10_000;
-    case "peak": return m.peak ?? -1;
-    case "msd": return m.msd ?? -1;
-  }
-}
-
-function compare(a: number | string, b: number | string): number {
-  return typeof a === "string" ? collator.compare(a, b as string) : (a as number) - (b as number);
-}
-
-/** Sorts set results in place. Numeric set keys use the best-matching difficulty. */
-export function sortSets(ix: LibIndex, results: SetResult[], key: SetSort, desc: boolean): SetResult[] {
-  const { sets, maps } = ix.snap;
-  const dir = desc ? -1 : 1;
-  const keyOf = (r: SetResult): number | string => {
-    const s = sets[r.set];
-    switch (key) {
-      case "sr": case "bpm": case "length": case "played": case "peak": case "msd": {
-        let v = desc ? -Infinity : Infinity;
-        for (const mi of r.maps) {
-          const x = mapKey(key, maps[mi], s) as number;
-          v = desc ? Math.max(v, x) : Math.min(v, x);
-        }
-        return v;
-      }
-      default:
-        return mapKey(key, maps[r.maps[0]], s);
-    }
+/** The parts of a filter that are set, as one test each. */
+function filterTests(f: FilterState): Test[] {
+  const tests: Test[] = [];
+  const within = (min: number, max: number, get: (map: MapRow) => number) => {
+    if (min > 0 || max < Infinity) tests.push(({ map }) => get(map) >= min && get(map) <= max);
   };
-  const keyed = results.map((r) => ({ r, k: keyOf(r) }));
-  keyed.sort((a, b) => compare(a.k, b.k) * dir || a.r.set - b.r.set);
-  for (let i = 0; i < keyed.length; i++) results[i] = keyed[i].r;
-  return results;
+  if (!f.showHidden) tests.push(({ map }) => !map.hidden);
+  if (f.mode >= 0) tests.push(({ map }) => map.mode === f.mode);
+  if (f.keys.length) tests.push(({ map }) => map.mode === 3 && f.keys.includes(Math.round(map.cs)));
+  if (f.status.length) tests.push(({ map }) => f.status.includes(map.status));
+  if (f.played !== "any") tests.push(({ map }) => (!!map.played || !!map.best) === (f.played === "played"));
+  within(f.srMin, f.srMax, (map) => map.sr);
+  within(f.bpmMin, f.bpmMax, (map) => map.bpm);
+  within(f.lengthMin, f.lengthMax, (map) => map.length / 1000);
+  return tests;
 }
 
-/** Flattens to difficulties and sorts them (table view). */
-export function sortMaps(ix: LibIndex, results: SetResult[], key: MapSort, desc: boolean): number[] {
-  const { sets, maps } = ix.snap;
-  const dir = desc ? -1 : 1;
-  const keyed: { mi: number; k: number | string }[] = [];
-  for (const r of results) for (const mi of r.maps) keyed.push({ mi, k: mapKey(key, maps[mi], sets[r.set]) });
-  keyed.sort((a, b) => compare(a.k, b.k) * dir || maps[a.mi].set - maps[b.mi].set || maps[a.mi].sr - maps[b.mi].sr);
-  return keyed.map((x) => x.mi);
+/** What fits the filter; with `restrict`, only out of these difficulties. */
+export function filterLibrary(index: LibIndex, filter: FilterState, restrict?: ReadonlySet<number>): FilterResult {
+  const { snap } = index;
+  const now = Date.now();
+  const query = parseQuery(filter.text);
+  const tests = [...filterTests(filter), ...query.conds.map((c) => c.test)];
+  const result: FilterResult = { sets: [], mapCount: 0 };
+  snap.sets.forEach((set, i) => {
+    const text = index.sets[i];
+    if (query.excluded.some((word) => text.any.includes(word))) return;
+    // what the set itself doesn't have can still be in a difficulty's name
+    const missing = query.terms.filter((word) => !text.any.includes(word));
+    const maps = set.maps.filter((m) => {
+      const name = index.names[m];
+      if (restrict && !restrict.has(m)) return false;
+      if (!missing.every((word) => name.includes(word)) || query.excluded.some((word) => name.includes(word))) return false;
+      const at: Subject = { map: snap.maps[m], set, text, name, now };
+      return tests.every((test) => test(at));
+    });
+    if (!maps.length) return;
+    result.sets.push({ set: i, maps });
+    result.mapCount += maps.length;
+  });
+  return result;
 }
 
-/** Human-readable summary of what the query understood, for the UI. */
-export function describeQuery(q: ParsedQuery): string[] {
-  return q.conds.map((c) => {
-    const v = "values" in c ? c.values.join("/") : String(c.value);
-    return `${c.key} ${c.op} ${v}`;
+// ── ordering ───────────────────────────────────────────────────────────────
+
+const OF_SET = {
+  added: (set: SetRow) => set.added ?? 0,
+  ranked: (set: SetRow) => set.ranked ?? 0,
+  title: (set: SetRow) => set.title,
+  artist: (set: SetRow) => set.artist,
+  creator: (set: SetRow) => set.creator,
+};
+/** of its difficulties a set has the one furthest in the direction it's sorted */
+const OF_MAP = {
+  sr: (map: MapRow) => map.sr,
+  bpm: (map: MapRow) => map.bpm,
+  length: (map: MapRow) => map.length,
+  played: (map: MapRow) => map.played ?? 0,
+  plays: (map: MapRow) => map.best?.plays ?? 0,
+  peak: (map: MapRow) => map.peak ?? -1,
+  msd: (map: MapRow) => map.msd ?? -1,
+};
+export type SetSort = keyof typeof OF_SET | keyof typeof OF_MAP;
+
+/** What a set is sorted by. */
+export function sortValue(snap: Snapshot, { set, maps }: SetResult, by: SetSort, desc: boolean): number | string {
+  if (by in OF_SET) return OF_SET[by as keyof typeof OF_SET](snap.sets[set]);
+  const get = OF_MAP[by as keyof typeof OF_MAP];
+  return maps.map((m) => get(snap.maps[m])).reduce((a, b) => (desc ? Math.max(a, b) : Math.min(a, b)));
+}
+
+const alphabet = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+/** Orders sets in place; equal ones stay in the library's order. */
+export function sortSets(index: LibIndex, results: SetResult[], by: SetSort, desc: boolean): SetResult[] {
+  const values = new Map(results.map((r) => [r, sortValue(index.snap, r, by, desc)]));
+  const way = desc ? -1 : 1;
+  return results.sort((a, b) => {
+    const [x, y] = [values.get(a)!, values.get(b)!];
+    const order = typeof x === "string" ? alphabet.compare(x, y as string) : x - (y as number);
+    return order * way || a.set - b.set;
   });
 }

@@ -20,7 +20,7 @@ import { cardDiffs, ghostCards, gridOf, keysText, onlineCard, previewButton, wir
 import { playPreview, previewEvents, previewing, stopPreview, syncPreviews } from "../ui/preview";
 import { icon } from "../ui/icons";
 import { closeLazerHtml, wireCloseLazer } from "../ui/osu-launch";
-import { starRange } from "../ui/star-range";
+import { starField } from "../ui/range";
 import { openSet } from "./actions";
 import { chooseImportTarget, importEvents, importSets, importTarget, openImport, setImportState, stableAllowed, type SetImport } from "./import";
 import { fromRust, t, tn } from "../lib/i18n";
@@ -722,13 +722,13 @@ export class BrowseView {
         },
       });
     }
-    const header = starRange({ min: q.srMin ?? 0, max: q.srMax ?? Infinity }, (min, max) => {
+    const header = starField({ min: q.srMin ?? 0, max: q.srMax ?? Infinity }, ({ min, max }) => {
       q.srMin = min > 0 ? min : null;
       q.srMax = max === Infinity ? null : max;
       this.syncControls();
       this.search();
     });
-    openMenu(anchor, entries, { minWidth: 260, className: "filters-menu", header });
+    openMenu(anchor, entries, { minWidth: 260, header: header.el });
   }
 
   // ── input ─────────────────────────────────────────────────────────────

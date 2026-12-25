@@ -4,7 +4,6 @@ export const shell: Record<string, string> = {
   "Updating library…": "Bibliothek wird aktualisiert…",
   "Library updated": "Bibliothek aktualisiert",
   "Couldn't update the library: {error}": "Die Bibliothek ließ sich nicht aktualisieren: {error}",
-  "Search…": "Suchen…",
   "Search the library": "Bibliothek durchsuchen",
   "Clear search": "Suche leeren",
   "New collection": "Neue Sammlung",

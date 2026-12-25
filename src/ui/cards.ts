@@ -10,18 +10,19 @@ export const CARD_MIN = 212;
 /** difficulties drawn under a card before "+n" */
 const STRIP_MAX = 12;
 
-export function gridOf(width: number): { cols: number; cardW: number } {
-  const cols = Math.max(1, Math.floor((width + CARD_GAP) / (CARD_MIN + CARD_GAP)));
+export function gridOf(width: number, least = CARD_MIN): { cols: number; cardW: number } {
+  const cols = Math.max(1, Math.floor((width + CARD_GAP) / (least + CARD_GAP)));
   return { cols, cardW: (width - CARD_GAP * (cols - 1)) / cols };
 }
 
-/** "7K", "4K / 7K", or the ruleset when it isn't mania. */
+/** What kind of difficulties these are: "7K", "4K / 7K", "taiko" ... */
 export function keysText(maps: readonly { mode: number; cs: number }[]): string {
-  const keys = [...new Set(maps.filter((m) => m.mode === 3).map((m) => Math.round(m.cs)))].sort((a, b) => a - b);
   const modes = new Set(maps.map((m) => m.mode));
-  if (keys.length && modes.size === 1) return keys.length > 3 ? `${keys[0]}–${keys[keys.length - 1]}K` : keys.map((k) => `${k}K`).join(" / ");
-  if (modes.size === 1) return modeLabel(maps[0].mode).replace("osu!", "") || "osu!";
-  return t("{n} modes", { n: modes.size });
+  if (modes.size > 1) return t("{n} modes", { n: modes.size });
+  const [mode = 0] = modes;
+  if (mode !== 3) return modeLabel(mode).slice(4) || "osu!";
+  const keys = [...new Set(maps.map((m) => Math.round(m.cs)))].sort((a, b) => a - b);
+  return keys.length > 3 ? `${keys[0]}–${keys.at(-1)}K` : keys.map((k) => `${k}K`).join(" / ");
 }
 
 /** A card's last line: a tick per difficulty (easiest first) and what they span, or `end`. */
@@ -68,12 +69,17 @@ export function ghostCards(n: number): string {
   return Array.from({ length: n }, (_, i) => `<div class="card card-ghost" aria-hidden="true"><div class="card-art skeleton"></div>${line("card-title", 52 + ((i * 37) % 34))}${line("card-sub", 30 + ((i * 23) % 26))}<div class="card-diffs"></div></div>`).join("");
 }
 
-/** Covers fade in once loaded; one that can't leaves the placeholder. */
+/** Covers fade in once they're there; one that can't be had leaves the placeholder. */
 export function wireCovers(el: HTMLElement): void {
-  el.addEventListener("load", (e) => (e.target as HTMLElement).classList?.add("loaded"), true);
-  el.addEventListener("error", (e) => {
-    const img = e.target as HTMLElement;
-    if (img.tagName !== "IMG") return;
+  el.addEventListener("load", ({ target }) => target instanceof HTMLImageElement && target.classList.add("loaded"), true);
+  el.addEventListener("error", ({ target: img }) => {
+    if (!(img instanceof HTMLImageElement)) return;
+    const tries = Number(img.dataset.tries ?? 0);
+    // the app drops waiting thumbnails for newer ones when one scrolls fast: ask again if it's still wanted
+    if (img.src.includes("/thumb/") && tries < 3) {
+      img.dataset.tries = String(tries + 1);
+      return void setTimeout(() => img.isConnected && (img.src = `${img.src.split("?")[0]}?again=${tries}`), 350 * (tries + 1));
+    }
     img.parentElement?.classList.add("img-missing");
     img.remove();
   }, true);

@@ -477,7 +477,8 @@ export interface Settings {
 }
 
 export type AccentMode = "dynamic" | "fixed";
-export type LibraryLayout = "grid" | "list";
+export type LibraryLayout = "grid" | "wall" | "list";
+export type CoverSize = "small" | "medium" | "large";
 export type RepeatMode = "off" | "all" | "one";
 
 export interface UiPrefs {
@@ -491,6 +492,7 @@ export interface UiPrefs {
   lang?: "en" | "de";
   volume: number;
   layout: LibraryLayout;
+  coverSize: CoverSize;
   sort: string;
   sortDesc: boolean;
   /** default ruleset filter, -1 = all */

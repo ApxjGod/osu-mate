@@ -1,156 +1,99 @@
-import { describe, expect, it } from "vitest";
-import { buildIndex, DEFAULT_FILTER, filterLibrary, parseQuery, sortMaps, sortSets, type FilterState } from "./search";
+import { describe, expect, test } from "vitest";
+import { buildIndex, DEFAULT_FILTER, filterLibrary, parseQuery, sortSets, type FilterState, type SetSort } from "./search";
 import type { MapRow, SetRow, Snapshot } from "./types";
 
-function map(set: number, over: Partial<MapRow>): MapRow {
-  return {
-    set, id: `m${Math.random()}`, version: "Normal", mode: 3, status: 1, sr: 3, bpm: 180, length: 120_000,
-    objects: 1000, holds: 100, hp: 8, cs: 7, od: 8, ar: 5, ...over,
-  };
-}
+const DAY = 86_400_000;
 
-function snapshot(): Snapshot {
+/** Three sets; a difficulty's name says what it's there for. */
+const library = ((): Snapshot => {
   const sets: SetRow[] = [
-    { id: "a", status: 1, title: "Galaxy Collapse", artist: "Kurokotei", creator: "Mismagius", tags: "dnb speedcore", added: 3_000, maps: [] },
-    { id: "b", status: 4, title: "Koala", titleUnicode: "コアラ", artist: "Will Stetson", creator: "popy", added: 2_000, ranked: Date.UTC(2024, 7, 1), maps: [] },
-    { id: "c", status: -3, title: "Local Song", artist: "Nobody", creator: "me", added: 1_000, from: "stable", maps: [] },
+    { id: "1", onlineId: 11, title: "Night Drive", titleUnicode: "夜の道", artist: "Aya", creator: "Someone Else", tags: "synth electronic", status: 1, added: 10, ranked: Date.UTC(2021, 5, 1), maps: [0, 1] },
+    { id: "2", onlineId: 22, title: "Air", artist: "Bo & Co", creator: "Else", source: "A Game", status: 4, added: 30, maps: [2, 3] },
+    { id: "3", title: "10 Steps", artist: "aya", creator: "me", status: -3, added: 20, from: "stable", maps: [4] },
   ];
+  const base = { id: "", hp: 5, od: 7, ar: 9, cs: 4, bpm: 120, objects: 200, holds: 20, length: 100_000, status: 1 };
   const maps: MapRow[] = [
-    map(0, { version: "Extreme", sr: 7.2, bpm: 230, cs: 4, length: 300_000, best: { rank: 3, acc: 0.95, score: 900_000, plays: 3 }, peak: 18.5, patterns: "jumpstream chordjack stamina", srHt: 5.4, srDt: 10.1, dan: "Gamma high", danValue: 13.38, category: "Jumpstream", msd: 27.4, msdSkill: "jumpstream" }),
-    map(0, { version: "Hard", sr: 4.1, bpm: 230, cs: 7, dan: "Regular 3 mid", category: "Dense Chordstream Tech" }),
-    map(1, { version: "Easy", status: 4, sr: 1.4, bpm: 200, cs: 4, holds: 500, objects: 1000 }),
-    map(1, { version: "LN Insane", status: 4, sr: 5.05, bpm: 200, cs: 4, holds: 800, objects: 1000, played: Date.now() - 2 * 86_400_000, peak: 9, patterns: "ln", srHt: 3.8, srDt: 7.3, dan: "Reform 4 low || LN 9 mid", category: "Column Lock", msd: 18.2, msdSkill: "technical" }),
-    map(2, { version: "Taiko Oni", status: -3, mode: 1, sr: 5.5, bpm: 150, cs: 5 }),
+    { ...base, set: 0, version: "Calm", mode: 0, sr: 2.5, played: Date.now() - 3 * DAY },
+    { ...base, set: 0, version: "Dense 4K", mode: 3, sr: 5.99, bpm: 190, length: 200_000, holds: 0, peak: 22, srDt: 8, msd: 24, msdSkill: "technical", patterns: "jumpstream stamina", category: "Jumpstream Tech", dan: "Alpha high", danValue: 11.4 },
+    { ...base, set: 1, version: "Holds 7K", mode: 3, cs: 7, sr: 6, status: 4, holds: 160, dan: "Reform 6 mid || LN 8 low", best: { rank: 5, acc: 0.97, score: 1, plays: 12 } },
+    { ...base, set: 1, version: "Secret", mode: 2, sr: 3, status: 4, hidden: true },
+    { ...base, set: 2, version: "Muzukashii", mode: 1, sr: 4.2, status: -3, best: { rank: 1, acc: 0.8, score: 1, plays: 1 } },
   ];
-  maps.forEach((m, i) => sets[m.set].maps.push(i));
   return { source: "lazer", sets, maps, collections: [], mania: {} };
-}
+})();
+const index = buildIndex(library);
 
-const ix = buildIndex(snapshot());
-const run = (f: Partial<FilterState>) => filterLibrary(ix, { ...DEFAULT_FILTER, ...f });
-const versions = (f: Partial<FilterState>) =>
-  run(f).sets.flatMap((r) => r.maps.map((mi) => ix.snap.maps[mi].version));
+const found = (filter: Partial<FilterState> | string, only?: Set<number>) =>
+  filterLibrary(index, { ...DEFAULT_FILTER, ...(typeof filter === "string" ? { text: filter } : filter) }, only)
+    .sets.flatMap((s) => s.maps).map((m) => library.maps[m].version.split(" ")[0]).join(" ");
 
-describe("parseQuery", () => {
-  it("splits terms, phrases, exclusions and conditions", () => {
-    const q = parseQuery('galaxy "big black" -taiko keys=7 sr>=4.5 creator="some mapper"');
-    expect(q.terms).toEqual(["galaxy", "big black"]);
-    expect(q.excluded).toEqual(["taiko"]);
-    expect(q.conds.map((c) => c.key)).toEqual(["keys", "sr", "creator"]);
-    expect(q.conds[2]).toMatchObject({ key: "creator", value: "some mapper" });
+describe("words", () => {
+  test.each([
+    ["", "Calm Dense Holds Muzukashii"],
+    ["AYA", "Calm Dense Muzukashii"],
+    ["夜の道 synth", "Calm Dense"],
+    ["night dense", "Dense"],
+    ['"bo & co"', "Holds"],
+    ['"co bo"', ""],
+    ["aya -night", "Muzukashii"],
+    ["-dense -holds", "Calm Muzukashii"],
+    ["- night", ""],
+  ])("%s", (text, maps) => expect(found(text)).toBe(maps));
+
+  test("what isn't a condition is text", () => {
+    for (const text of ["speed>9", "sr>fast", "sr=", "status=great", "length<soon", "keys=,", "dan"]) {
+      expect(parseQuery(text)).toMatchObject({ terms: [text], conds: [] });
+    }
   });
 
-  it("treats unknown keys as plain text", () => {
-    const q = parseQuery("foo=bar");
-    expect(q.conds).toHaveLength(0);
-    expect(q.terms).toEqual(["foo=bar"]);
-  });
-
-  it("parses lengths in several forms", () => {
-    const secs = (s: string) => (parseQuery(`length<${s}`).conds[0] as { value: number }).value;
-    expect(secs("90")).toBe(90);
-    expect(secs("2:30")).toBe(150);
-    expect(secs("2m")).toBe(120);
-    expect(secs("1m30s")).toBe(90);
-  });
-});
-
-describe("filterLibrary", () => {
-  it("matches words across set metadata and difficulty names", () => {
-    expect(versions({ text: "galaxy" })).toEqual(["Extreme", "Hard"]);
-    expect(versions({ text: "galaxy extreme" })).toEqual(["Extreme"]);
-    expect(versions({ text: "コアラ" })).toEqual(["Easy", "LN Insane"]);
-    expect(versions({ text: "speedcore" })).toEqual(["Extreme", "Hard"]);
-  });
-
-  it("excludes words", () => {
-    expect(versions({ text: "-galaxy -local" })).toEqual(["Easy", "LN Insane"]);
-  });
-
-  it("filters numbers with sensible equality", () => {
-    expect(versions({ text: "sr=5" })).toEqual(["LN Insane", "Taiko Oni"]);
-    expect(versions({ text: "sr>5" })).toEqual(["Extreme", "LN Insane", "Taiko Oni"]);
-    expect(versions({ text: "keys=4" })).toEqual(["Extreme", "Easy", "LN Insane"]);
-    expect(versions({ text: "keys=7" })).toEqual(["Hard"]);
-    expect(versions({ text: "ln>=50" })).toEqual(["Easy", "LN Insane"]);
-    expect(versions({ text: "length>4:00" })).toEqual(["Extreme"]);
-  });
-
-  it("filters status, mode, grade and played", () => {
-    expect(versions({ text: "status=loved" })).toEqual(["Easy", "LN Insane"]);
-    expect(versions({ text: "mode=taiko" })).toEqual(["Taiko Oni"]);
-    expect(versions({ text: "grade>=a" })).toEqual(["Extreme"]);
-    expect(versions({ text: "played=no" })).toEqual(["Extreme", "Hard", "Easy", "Taiko Oni"]);
-    expect(versions({ text: "played<7" })).toEqual(["LN Insane"]);
-    expect(versions({ text: "year=2024" })).toEqual(["Easy", "LN Insane"]);
-  });
-
-  it("filters by which osu! a set is in", () => {
-    expect(versions({ text: "game=stable" })).toEqual(["Taiko Oni"]);
-    expect(versions({ text: "game=lazer" })).toEqual(["Extreme", "Hard", "Easy", "LN Insane"]);
-    expect(versions({ text: "from!=stable" })).toEqual(["Extreme", "Hard", "Easy", "LN Insane"]);
-    // not a game: plain text, which matches nothing here
-    expect(versions({ text: "game=cuttingedge" })).toEqual([]);
-  });
-
-  it("filters by chart analysis", () => {
-    expect(versions({ text: "pattern=js" })).toEqual(["Extreme"]);
-    expect(versions({ text: "pattern=ln" })).toEqual(["LN Insane"]);
-    expect(versions({ text: "pattern!=stamina mode=mania" })).toEqual(["Hard", "Easy", "LN Insane"]);
-    expect(versions({ text: "peak>10" })).toEqual(["Extreme"]);
-    // not analysed yet: never matches a number
-    expect(versions({ text: "peak<10" })).toEqual(["LN Insane"]);
-    expect(versions({ text: "dt>8" })).toEqual(["Extreme"]);
-    expect(versions({ text: "htsr<4" })).toEqual(["LN Insane"]);
-    expect(parseQuery("pattern=nonsense").conds).toHaveLength(0);
-  });
-
-  it("filters by dan and category", () => {
-    expect(versions({ text: "dan=gamma" })).toEqual(["Extreme"]);
-    expect(versions({ text: "dan=13" })).toEqual(["Extreme"]);
-    expect(versions({ text: 'dan="gamma high"' })).toEqual(["Extreme"]);
-    expect(versions({ text: 'dan="gamma low"' })).toEqual([]);
-    // Regular 3 (7K) reads as 3 on the same scale; an LN chart by its rice reading
-    expect(versions({ text: 'dan<="reform 5"' })).toEqual(["Hard", "LN Insane"]);
-    expect(versions({ text: "dan>=alpha" })).toEqual(["Extreme"]);
-    expect(versions({ text: 'dan="ln 9"' })).toEqual(["LN Insane"]);
-    expect(versions({ text: "category=tech" })).toEqual(["Hard"]);
-    expect(versions({ text: 'cat="column lock"' })).toEqual(["LN Insane"]);
-  });
-
-  it("filters by MSD and its skillset", () => {
-    expect(versions({ text: "msd>20" })).toEqual(["Extreme"]);
-    expect(versions({ text: "msd<20" })).toEqual(["LN Insane"]);
-    expect(versions({ text: "skillset=tech" })).toEqual(["LN Insane"]);
-    expect(versions({ text: "skillset=js" })).toEqual(["Extreme"]);
-    expect(versions({ text: "skillset!=js msd>1" })).toEqual(["LN Insane"]);
-    expect(parseQuery("skillset=nonsense").conds).toHaveLength(0);
-  });
-
-  it("combines the UI filters with the query", () => {
-    expect(versions({ mode: 3, keys: [4], srMin: 2 })).toEqual(["Extreme", "LN Insane"]);
-    expect(versions({ status: [-3] })).toEqual(["Taiko Oni"]);
-    expect(versions({ played: "played" })).toEqual(["Extreme", "LN Insane"]);
-    expect(versions({ played: "unplayed", mode: 3 })).toEqual(["Hard", "Easy"]);
-  });
-
-  it("restricts to a set of difficulties (collections)", () => {
-    const r = filterLibrary(ix, DEFAULT_FILTER, new Set([1, 4]));
-    expect(r.mapCount).toBe(2);
-    expect(r.sets.map((s) => s.set)).toEqual([0, 2]);
+  test("a search is taken apart", () => {
+    const query = parseQuery('one  "two three" -four stars>=5 MAPPER="five six" -"seven eight"');
+    expect([query.terms, query.excluded, query.conds.map((c) => c.key)]).toEqual([["one", "two three"], ["four", "seven eight"], ["sr", "creator"]]);
   });
 });
 
-describe("sorting", () => {
-  it("sorts sets by added date and by best matching star rating", () => {
-    const res = run({});
-    expect(sortSets(ix, [...res.sets], "added", true).map((r) => r.set)).toEqual([0, 1, 2]);
-    expect(sortSets(ix, [...res.sets], "sr", true).map((r) => r.set)).toEqual([0, 2, 1]);
-    expect(sortSets(ix, [...res.sets], "title", false).map((r) => r.set)).toEqual([0, 1, 2]);
-  });
+describe("conditions", () => {
+  test.each([
+    // a number stands for everything that starts with it
+    ["sr=5", "Dense"], ["sr=5.9", "Dense"], ["sr=5.8", ""], ["sr!=5", "Calm Holds Muzukashii"], ["sr>5.99", "Holds"], ["stars<=4.2", "Calm Muzukashii"],
+    ["sr=4-6", "Dense Holds Muzukashii"], ["sr=2..3", "Calm"], ["bpm!=100-150", "Dense"],
+    ["keys=4", "Dense"], ["keys=4,7", "Dense Holds"], ["keys!=4,7", ""], ["k=4-6", "Dense"],
+    ["length>1:40", "Dense"], ["len=100s", "Calm Holds Muzukashii"], ["length>=3m20s", "Dense"], ["length=1m-2m", "Calm Holds Muzukashii"],
+    ["ln>=50%", "Holds"], ["nps=2", "Calm Holds Muzukashii"], ["plays>5", "Holds"], ["acc>=80", "Holds Muzukashii"],
+    ["setid=11", "Calm Dense"], ["year=2021", "Calm Dense"], ["added>1", "Calm Dense Holds Muzukashii"],
+    // only what's known
+    ["peak>1", "Dense"], ["peak!=1", "Dense"], ["dtsr=8", "Dense"], ["msd<30", "Dense"],
+    ["played=no", "Dense Holds Muzukashii"], ["played=yes", "Calm"], ["played!=yes", "Dense Holds Muzukashii"], ["played<7", "Calm"], ["played>7", "Dense Holds Muzukashii"],
+    ["grade>=a", "Holds"], ["grade=s", "Holds"], ["rank<b", "Calm Dense Muzukashii"], ["grade!=s", "Calm Dense Muzukashii"], ["grade=c,s", "Holds Muzukashii"],
+    ["artist==aya", "Calm Dense Muzukashii"], ["artist==ay", ""], ['title=="night drive"', "Calm Dense"], ["title==夜の道", "Calm Dense"], ["creator=else", "Calm Dense Holds"], ["creator==else", "Holds"], ["creator!=else", "Muzukashii"],
+    ["title=air,steps", "Holds Muzukashii"], ['title="air,steps"', ""], ["source=game", "Holds"], ["tag=synth", "Calm Dense"], ["diff=calm", "Calm"],
+    ["status=ranked", "Calm Dense"], ["status=ranked,loved", "Calm Dense Holds"], ["s!=r", "Holds Muzukashii"], ["status=local", "Muzukashii"],
+    ["mode=taiko", "Muzukashii"], ["m!=mania", "Calm Muzukashii"], ["game=stable", "Muzukashii"], ["from=lazer", "Calm Dense Holds"],
+    ["pattern=js", "Dense"], ["pattern=stream", ""], ["pattern!=stam", "Calm Holds Muzukashii"], ["skillset=tech", "Dense"], ["cat=jumpstream", "Dense"],
+    ["dan=alpha", "Dense"], ['dan="alpha low"', ""], ['dan="alpha high"', "Dense"], ["dan>=7", "Dense"], ["dan<alpha", "Holds"], ["dan<=6", "Holds"], ['dan="ln 8"', "Holds"], ["dan!=6", "Calm Dense Muzukashii"],
+  ])("%s", (text, maps) => expect(found(text)).toBe(maps));
 
-  it("sorts difficulties for the table", () => {
-    const mis = sortMaps(ix, run({}).sets, "sr", true);
-    expect(mis.map((mi) => ix.snap.maps[mi].version)).toEqual(["Extreme", "Taiko Oni", "LN Insane", "Hard", "Easy"]);
-  });
+  test("all of them have to fit", () => expect(found("mode=mania sr>5 -holds bpm:190 dense")).toBe("Dense"));
+});
+
+test("a view's own filters", () => {
+  expect(found({ mode: 3 })).toBe("Dense Holds");
+  expect(found({ mode: 3, keys: [7] })).toBe("Holds");
+  expect(found({ status: [4, -3] })).toBe("Holds Muzukashii");
+  expect(found({ played: "played" })).toBe("Calm Holds Muzukashii");
+  expect(found({ played: "unplayed" })).toBe("Dense");
+  expect(found({ showHidden: true, mode: 2 })).toBe("Secret");
+  expect(found({ srMin: 4.2, srMax: 5.99 })).toBe("Dense Muzukashii");
+  expect(found({ bpmMin: 150 })).toBe("Dense");
+  expect(found({ lengthMax: 120 })).toBe("Calm Holds Muzukashii");
+  expect(found({}, new Set([1, 3]))).toBe("Dense");
+});
+
+test("order", () => {
+  const order = (by: SetSort, desc = false) => sortSets(index, filterLibrary(index, DEFAULT_FILTER).sets, by, desc).map((s) => s.set + 1).join("");
+  expect([order("added"), order("added", true)]).toEqual(["132", "231"]);
+  expect([order("title"), order("artist"), order("creator")]).toEqual(["321", "132", "231"]);
+  // the easiest of a set going up, the hardest going down
+  expect([order("sr"), order("sr", true)]).toEqual(["132", "213"]);
+  expect([order("plays", true), order("ranked", true), order("peak", true), order("played", true)]).toEqual(["231", "123", "123", "123"]);
 });

@@ -35,7 +35,6 @@ export const library: Record<string, string> = {
   "{n} diff|{n} diffs": "{n} Diff|{n} Diffs",
   "{n} modes": "{n} Modi",
   "Open set": "Set öffnen",
-  never: "nie",
   notes: "Noten",
   objects: "Objekte",
   peak: "Spitze",
@@ -46,11 +45,7 @@ export const library: Record<string, string> = {
 
   // counts and active filters
   "{shown} of {n} set|{shown} of {n} sets": "{shown} von {n} Set|{shown} von {n} Sets",
-  "{min}–{max} stars": "{min}–{max} Sterne",
-  "{min}+ stars": "{min}+ Sterne",
   "Not played": "Nicht gespielt",
-  "Including hidden": "Mit versteckten",
-  "Query: {n} filter|Query: {n} filters": "Suche: {n} Filter|Suche: {n} Filter",
   "Editing {name}": "Bearbeite {name}",
   "Save search": "Suche speichern",
   Done: "Fertig",
@@ -78,6 +73,36 @@ export const library: Record<string, string> = {
   // smart collections
   "It fills itself with whatever in your library matches these filters, now and after every import.":
     "Sie füllt sich mit allem aus deiner Bibliothek, was zu diesen Filtern passt, jetzt und nach jedem Import.",
-  "Smart collection": "Smarte Sammlung",
   Save: "Speichern",
+
+  // filters and picking
+  "{what}: from": "{what}: von",
+  "{what}: up to": "{what}: bis",
+  "{from} and up": "ab {from}",
+  "up to {to}": "bis {to}",
+  "With hidden ones": "Mit versteckten",
+  "Remove {filter}": "{filter} entfernen",
+  "Search in here": "Hier suchen",
+  Select: "Auswählen",
+  Deselect: "Abwählen",
+  "Select all": "Alle auswählen",
+  "Clear selection": "Auswahl aufheben",
+  "Selected sets": "Ausgewählte Sets",
+  "selected sets": "ausgewählte Sets",
+  "{n} set selected|{n} sets selected": "{n} Set ausgewählt|{n} Sets ausgewählt",
+  "Take out": "Herausnehmen",
+  "Delete…": "Löschen…",
+  "{n} of {all}": "{n} von {all}",
+
+  // layouts and jumping
+  Wall: "Wand",
+  "Small covers": "Kleine Cover",
+  "Medium covers": "Mittlere Cover",
+  "Large covers": "Große Cover",
+  "Jump to": "Springen zu",
+  "never played": "nie gespielt",
+  "no date": "ohne Datum",
+  "not measured": "nicht gemessen",
+  "{n} stars": "{n} Sterne",
+  "{n} plays or more": "{n} Plays oder mehr",
 };

@@ -47,8 +47,7 @@ export function initCollections(): void {
 // ── what's in one ──────────────────────────────────────────────────────────
 
 /** JSON has no Infinity: it's written as null, and read as "no upper end" */
-const toQuery = ({ text, mode, keys, srMin, srMax, status, played, showHidden }: FilterState): string =>
-  JSON.stringify({ text, mode, keys, srMin, srMax, status, played, showHidden });
+const toQuery = (filter: FilterState): string => JSON.stringify(filter);
 
 export function smartFilter(c: OwnCollection): FilterState {
   const filter: FilterState = { ...DEFAULT_FILTER, keys: [], status: [] };
@@ -58,6 +57,8 @@ export function smartFilter(c: OwnCollection): FilterState {
     // damaged: finds everything, and can be edited
   }
   filter.srMax ??= Infinity;
+  filter.bpmMax ??= Infinity;
+  filter.lengthMax ??= Infinity;
   return filter;
 }
 
