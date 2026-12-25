@@ -53,7 +53,9 @@ export const rust: Record<string, string> = {
     "Die Installation von osu!lazer wurde nicht gefunden (gesucht wird in {where}). Wähle sie in den Einstellungen.",
   "osu!lazer wasn't found where it was picked in Settings.": "osu!lazer wurde dort, wo es in den Einstellungen gewählt ist, nicht gefunden.",
   "osu!lazer is running. Close it to import.": "osu!lazer läuft. Schließ es, um zu importieren.",
-  "osu!lazer didn't import it. Is it still open?": "osu!lazer hat sie nicht importiert. Ist es noch offen?",
+  "osu!lazer hasn't added it for 10 minutes. It may still come; if not, try again with osu!lazer closed.": "osu!lazer hat sie seit 10 Minuten nicht hinzugefügt. Vielleicht kommt sie noch; wenn nicht, versuch es mit geschlossenem osu!lazer noch einmal.",
+  "Waits until you're out of the map: osu!lazer adds nothing while you play": "Wartet, bis du aus der Map raus bist: osu!lazer fügt nichts hinzu, während du spielst",
+  "osu!lazer has it and adds it by itself": "osu!lazer hat sie und fügt sie selbst hinzu",
   "Importing into lazer": "Importieren in lazer",
   "Writing lazer's collections": "Schreiben von lazers Sammlungen",
   "Deleting in lazer": "Löschen in lazer",
@@ -148,4 +150,6 @@ export const rust: Record<string, string> = {
   "Discord doesn't know that webhook any more. Make a new one.": "Discord kennt diesen Webhook nicht mehr. Leg einen neuen an.",
   "Discord asked osu!mate to slow down.": "Discord bittet osu!mate, langsamer zu machen.",
   "Discord said {s}.": "Discord sagt {s}.",
+  "This skin's page wasn't found.": "Die Seite dieses Skins wurde nicht gefunden.",
+  "That file isn't an osu! skin.": "Diese Datei ist kein osu!-Skin.",
 };

@@ -64,6 +64,7 @@ import { openPalette } from "./views/palette";
 import { initCoach } from "./lib/coach";
 import { initMineChips } from "./ui/mine-chip";
 import { initReach, tell } from "./lib/reach";
+import { initCollecting } from "./lib/collecting";
 import { kept, loadKept } from "./lib/kept";
 import { initPad } from "./lib/pad";
 import { initReport } from "./lib/problem";
@@ -1135,6 +1136,7 @@ async function boot(): Promise<void> {
   initUpdater();
   initGoals();
   initCollections();
+  initCollecting();
   initPools();
   initMatches();
   initOverlay();

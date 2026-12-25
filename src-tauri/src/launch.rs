@@ -22,6 +22,12 @@ fn spawn(mut cmd: Command, what: &str) -> Result<()> {
 
 /// Starts osu!lazer.
 pub fn lazer() -> Result<()> {
+    lazer_with(None)
+}
+
+/// Starts osu!lazer, or with a file (an .osk) has it import that: the running osu! takes it over
+/// from the one started here, as when the file is opened from a folder.
+pub fn lazer_with(file: Option<&Path>) -> Result<()> {
     #[cfg(windows)]
     {
         // Velopack's stub in the install's root starts the current version (and updates)
@@ -38,11 +44,17 @@ pub fn lazer() -> Result<()> {
                 [root.join("osu!.exe"), root.join("current").join("osu!.exe")].into_iter().find(|p| p.is_file())
             }
         };
+        // files are opened by the game itself (as Windows does it), not by Velopack's stub
+        let exe = exe.map(|e| match e.parent().map(|p| p.join("current").join("osu!.exe")) {
+            Some(game) if file.is_some() && game.is_file() => game,
+            _ => e,
+        });
         let Some(exe) = exe else { return Err(Error::known("lazer-not-installed", "osu!lazer's installation wasn't found.")) };
         let mut cmd = Command::new(&exe);
         if let Some(dir) = exe.parent() {
             cmd.current_dir(dir);
         }
+        cmd.args(file);
         spawn(cmd, "osu!lazer")
     }
     #[cfg(target_os = "macos")]
@@ -52,16 +64,26 @@ pub fn lazer() -> Result<()> {
         match crate::lazer_import::installed().filter(|_| crate::lazer_import::picked().is_some()).and_then(|l| {
             l.dir.ancestors().find(|a| a.extension().is_some_and(|e| e == "app")).map(|a| a.to_path_buf())
         }) {
-            Some(app) => cmd.arg(app),
+            Some(app) => cmd.arg("-a").arg(app),
             None => cmd.args(["-a", "osu!"]),
         };
+        cmd.args(file);
         spawn(cmd, "osu!lazer")
     }
     #[cfg(target_os = "linux")]
     {
-        let Some(cmd) = crate::lazer_linux::launch_command() else {
+        let Some(mut cmd) = crate::lazer_linux::launch_command() else {
             return Err(Error::known("lazer-not-installed", "osu!lazer wasn't found (no Flatpak, AppImage or package)."));
         };
+        if let Some(file) = file {
+            if cmd.get_program() == "flatpak" {
+                // the sandbox only sees files passed in this way
+                cmd = Command::new("flatpak");
+                cmd.args(["run", "--file-forwarding", "sh.ppy.osu", "@@"]).arg(file).arg("@@");
+            } else {
+                cmd.arg(file);
+            }
+        }
         spawn(cmd, "osu!lazer")
     }
     #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
@@ -70,7 +92,7 @@ pub fn lazer() -> Result<()> {
 
 /// Starts osu!stable from its folder (Windows; elsewhere it runs under Wine and isn't started from
 /// here).
-pub fn stable(dir: &Path) -> Result<()> {
+pub fn stable(dir: &Path, file: Option<&Path>) -> Result<()> {
     let exe = dir.join("osu!.exe");
     if !exe.is_file() {
         return Err(Error::known("stable-not-found", "osu!stable's osu!.exe wasn't found in its folder."));
@@ -79,11 +101,12 @@ pub fn stable(dir: &Path) -> Result<()> {
     {
         let mut cmd = Command::new(&exe);
         cmd.current_dir(dir);
+        cmd.args(file);
         spawn(cmd, "osu!stable")
     }
     #[cfg(not(windows))]
     {
-        drop(exe);
+        let _ = (exe, file);
         Err(Error::known("stable-not-found", "osu!stable can only be started from osu!mate on Windows."))
     }
 }

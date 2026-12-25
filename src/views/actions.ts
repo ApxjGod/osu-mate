@@ -70,7 +70,7 @@ export function setMenu(
     entries.push(
       { label: t("Play later"), icon: "clock", checked: isLater(later), action: () => void toast(toggleLater(later) ? t("On your play-later list") : t("Off your play-later list")) },
       { label: t("Note and tags…"), icon: "tag", action: () => editNote(map.id, `${set.title} [${map.version}]`) },
-      { label: t("Challenge a friend"), icon: "flag", action: () => challengeFriend(map.id) },
+      { label: t("Challenge a friend"), icon: "flag", action: () => challengeFriend(map.id, at) },
     );
   }
   if (opts.extra?.length) entries.push(...opts.extra);

@@ -1,6 +1,6 @@
 // What friends and viewers send: links and codes come from outside, so they're read strictly.
 import { describe, expect, it } from "vitest";
-import { beats, challengeLink, readChallenge } from "./challenge";
+import { beats, challengeLink, readChallenge, ownerOf, sameName, readMapLink, readWho } from "./challenge";
 import { clean } from "./problem";
 import { advise, kindOf, type ScoutPlay } from "./scout";
 import { rankClub, readClub, readCollection, writeClub, writeCollection } from "./share-code";
@@ -112,3 +112,26 @@ it("makes a kept Home whole again", () => {
 });
 
 it("reads tags once each", () => expect(readTags("#Stream, tech;stream\n , aim")).toEqual(["stream", "tech", "aim"]));
+
+describe("challenges per friend", () => {
+  const people = [{ id: 1, name: "Some_One" }, { id: 2, name: "Other" }];
+  it("belong to the friend they were added for, else to the one they're from", () => {
+    expect(ownerOf({ from: "Other", friend: 1 }, people)).toBe(1);
+    expect(ownerOf({ from: "some one" }, people)).toBe(1);
+    expect(ownerOf({ from: "Other", friend: 9 }, people)).toBe(2);
+    expect(ownerOf({ from: "" }, people)).toBeNull();
+    expect(ownerOf({ from: "Stranger" }, people)).toBeNull();
+    expect(sameName("Some_One ", "some one")).toBe(true);
+    expect(sameName("", "")).toBe(false);
+  });
+  it("take links to a difficulty and to a profile", () => {
+    expect(readMapLink("https://osu.ppy.sh/beatmaps/75")).toBe(75);
+    expect(readMapLink(" https://osu.ppy.sh/beatmapsets/1#osu/75 ")).toBe(75);
+    expect(readMapLink("https://osu.ppy.sh/b/75?m=0")).toBe(75);
+    expect(readMapLink("https://osu.ppy.sh/beatmapsets/1")).toBeNull();
+    expect(readMapLink("https://evil.example/beatmaps/75")).toBeNull();
+    expect(readWho("https://osu.ppy.sh/users/2/osu")).toBe("#2");
+    expect(readWho("https://osu.ppy.sh/users/Some%20One")).toBe("Some One");
+    expect(readWho(" peppy ")).toBe("peppy");
+  });
+});

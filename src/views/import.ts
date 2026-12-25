@@ -22,8 +22,7 @@ import { fromRust, t, tn } from "../lib/i18n";
 import { tell } from "../lib/reach";
 import { needOnline } from "../lib/consent";
 import { readCollectorIds } from "../lib/links";
-import { addToCollection, createCollection } from "../lib/collections";
-import { keep, kept } from "../lib/kept";
+import { startCollecting } from "../lib/collecting";
 import type { CollectorCollection } from "../lib/types";
 
 type Mode = "links" | "played";
@@ -782,10 +781,6 @@ class ImportDialog {
 
   private async importCollector(links: string[], ids: number[]): Promise<void> {
     if (this.resolvingCollector || job?.running) return;
-    if (goesTo() === "stable") {
-      toast(t("osu!Collector imports need osu!lazer selected so osu!mate can make the local collection."), { kind: "danger", timeout: 6000 });
-      return;
-    }
     this.resolvingCollector = true;
     this.renderActions();
     try {
@@ -842,9 +837,9 @@ function stateText(r: Row, to: Target): string {
     case "held":
       return r.total > 2 ? t("Mirrors are busy · trying again in {time}", { time: clock(r.total) }) : t("Waiting for a free mirror");
     case "ready":
-      return to === "stable" ? t("Downloaded") : t("Downloaded · in line for the next import");
+      return r.message ? fromRust(r.message) : to === "stable" ? t("Downloaded") : t("Downloaded · in line for the next import");
     case "importing":
-      return to === "stable" ? t("Into osu!stable's Songs folder") : t("Importing into osu!lazer");
+      return r.message ? fromRust(r.message) : to === "stable" ? t("Into osu!stable's Songs folder") : t("Importing into osu!lazer");
     case "done":
       return to === "stable" ? t("In the Songs folder · osu!stable imports it on its next start") : t("Imported");
     case "skipped":
@@ -937,6 +932,8 @@ async function runImport(lines: Line[], from: From, collectors?: Into[]): Promis
     }
   });
   try {
+    // the collections first: they fill up as the maps come in
+    for (const c of collectors ?? []) await startCollecting(c);
     const s = await api.importBeatmaps(links, to);
     current.summary = s;
     if (from === "links" || from === "collector") draft = "";
@@ -961,20 +958,6 @@ async function runImport(lines: Line[], from: From, collectors?: Into[]): Promis
     if (s.imported && to === "lazer") {
       await reloadLibrary().catch((e) => console.warn("[import] reload failed", e));
       await refreshStatus().catch(() => {});
-    }
-    if (collectors?.length && to === "lazer" && !s.stopped) {
-      const snap = store.snap;
-      for (const collection of collectors) {
-        const beatmaps = new Set(collection.beatmapIds);
-        const members = snap?.maps.map((m, i) => m.onlineId && beatmaps.has(m.onlineId) ? i : -1).filter((i) => i >= 0) ?? [];
-        if (!members.length) continue;
-        if (collection.into) {
-          await addToCollection(collection.into, members);
-          continue;
-        }
-        const made = await createCollection(collection.name, members);
-        if (made && collection.id) keep("collectors", { ...kept("collectors"), [made]: collection.id });
-      }
     }
   } catch (e) {
     current.error = asApiError(e).message;

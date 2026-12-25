@@ -1,7 +1,6 @@
 /* skin-tryout.ts — a community skin on the playfield: autoplay through a random osu! map from the
  * library, drawn and sounding in the skin's own pieces (src-tauri/src/skin_preview.rs). The song
  * goes on while you step from skin to skin. What was playing before comes back when it closes. */
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, asApiError, skinPreviewUrl, thumbUrl, type SkinPreview } from "../lib/api";
 import { skinCollection, toggleSkinCollection } from "../lib/browse-memory";
 import { loadChart } from "../lib/charts";
@@ -15,6 +14,7 @@ import type { ChartData, SkinList } from "../lib/types";
 import { player } from "../player";
 import { closeAnimated, toast } from "../ui/controls";
 import { icon } from "../ui/icons";
+import { getSkin, openPage, skinButton, skinPage } from "../ui/skin-get";
 import { OsuPlayfield } from "../ui/osu/playfield";
 import { createOsuRenderer } from "../ui/osu/renderers";
 
@@ -58,8 +58,6 @@ function seen(img: HTMLImageElement): boolean {
 
 /** the pieces shown under the playfield, as a skin names them */
 const PIECES = ["hitcircle", "hitcircleoverlay", "approachcircle", "default-1", "default-2", "default-3", "sliderb", "sliderb0", "sliderfollowcircle", "reversearrow", "cursor", "cursortrail", "hit300", "hit100", "hit50", "hit0"];
-
-export const skinPage = (slug: string): string => `https://osuskins.org/skin/${encodeURIComponent(slug)}`;
 
 /** A difficulty to try a skin on, not the one playing if there's another. */
 export function randomMap(): number | null {
@@ -114,8 +112,9 @@ class SkinTryout {
         <header class="skin-try-head">
           <div class="skin-try-step">${button("prev", "chevron-left", t("Previous skin"), "←")}${button("next", "chevron-right", t("Next skin"), "→")}</div>
           <div class="skin-try-who"><h2 id="skin-try-name"></h2><span class="skin-try-sub"></span></div>
-          <button class="btn btn-ghost btn-sm" type="button" data-act="save">${icon("heart")}<span></span></button>
-          <button class="btn btn-sm" type="button" data-act="get">${icon("download")}<span>${t("Get this skin")}</span></button>
+          <button class="icon-btn" type="button" data-act="save"></button>
+          <span class="skin-try-get"></span>
+          ${button("file", "folder", t("Save the file to Downloads"))}${button("page", "external", t("Open its page"))}
           ${button("close", "x", t("Close"), "Esc")}
         </header>
         <div class="skin-try-stage">
@@ -165,6 +164,7 @@ class SkinTryout {
     this.$("#skin-try-name").textContent = s.name;
     this.$(".skin-try-sub").textContent = [s.creator && t("by {creator}", { creator: s.creator }), s.modes?.join(" · "), s.uses ? `${num(s.uses)} ${t("uses")}` : ""].filter(Boolean).join("  ·  ");
     this.syncSaved();
+    this.$(".skin-try-get").innerHTML = skinButton(s.slug, " btn-primary");
     this.changed(s);
     this.note(t("Getting the skin…"), true);
     this.$(".skin-try-pieces").innerHTML = "";
@@ -220,7 +220,9 @@ class SkinTryout {
     const kept = skinCollection().some((x) => x.slug === this.current.slug);
     const b = this.$('[data-act="save"]');
     b.classList.toggle("active", kept);
-    b.innerHTML = `${icon(kept ? "heart-fill" : "heart")}<span>${kept ? t("Saved") : t("Save skin")}</span>`;
+    b.innerHTML = icon(kept ? "heart-fill" : "heart");
+    b.dataset.tip = kept ? t("Remove from your collection") : t("Keep in your collection");
+    b.setAttribute("aria-label", b.dataset.tip);
   }
 
   // ── the map ───────────────────────────────────────────────────────────
@@ -314,7 +316,9 @@ class SkinTryout {
       case "play": return player.toggle();
       case "map": return this.nextMap();
       case "close": return this.close();
-      case "get": return void openUrl(skinPage(s.slug));
+      case "get": return void getSkin(s, true);
+      case "file": return void getSkin(s, false);
+      case "page": return openPage(skinPage(s.slug));
       case "save": {
         const added = toggleSkinCollection({ slug: s.slug, name: s.name, creator: s.creator, preview: s.preview });
         this.syncSaved();
@@ -349,6 +353,7 @@ class SkinTryout {
     this.offs.push(() => window.removeEventListener("keydown", this.onKey, true));
     this.el.addEventListener("click", (e) => {
       if (e.target === this.el) return this.close();
+      if ((e.target as Element).closest("[data-skin-get]")) return this.act("get");
       this.act((e.target as Element).closest<HTMLElement>("[data-act]")?.dataset.act);
     });
     this.$(".skin-try-pieces").addEventListener("load", (e) => {

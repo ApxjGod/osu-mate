@@ -30,8 +30,8 @@ function askTerms(later: boolean): Promise<boolean> {
         <div class="dialog-msg">${t("osu!mate runs locally. Searching and downloading beatmaps, browsing skins and PP maps, and signing in with osu! use the internet and have a few terms:")}</div>
         <ul class="consent-terms">
           <li>${t("osu!mate opens osu!'s sign-in page. Its secure login service exchanges the authorization code; you enter your password only on osu!. Profile and score requests go directly to osu!.")}</li>
-          <li>${t("Beatmap searches and downloads use public community mirrors. Their availability and terms are controlled by those services.")}</li>
-          <li>${t("Skin browsing uses osuskins.org's public catalog and preview images. Downloads stay on the creator's linked page.")}</li>
+          <li>${t("Beatmap searches and downloads use public community mirrors, song previews come from osu!. Their availability and terms are controlled by those services.")}</li>
+          <li>${t("Skin browsing uses osuskins.org's public catalog and preview images. Skins download from the file host linked there.")}</li>
           <li>${t("PP map data comes from osu! PP Calculator's public catalog. Your library, scores and collections stay on this PC; osu!mate does not provide cloud sync.")}</li>
         </ul>
         <div class="consent-login" hidden>${t("You're logged in with osu!. Turning online features off logs you out of osu! on this PC.")}</div>

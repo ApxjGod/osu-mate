@@ -92,7 +92,7 @@ export function wireMapCards(el: HTMLElement): () => void {
     if (w) {
       const on = e.target as Element;
       if (on.closest("[data-add-web]")) return void openImport(`https://osu.ppy.sh/beatmapsets/${w.set}`);
-      if (on.closest(".br-play")) return playPreview({ id: w.set, map: w.beatmap });
+      if (on.closest(".br-play")) return playPreview({ id: w.set });
       return openWeb(w);
     }
     const c = at(e);

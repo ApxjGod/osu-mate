@@ -28,6 +28,38 @@ export function readChallenge(text: string): Challenge | null {
   return { beatmap: Number(m[1]), acc, mods: m[3].match(/../g) ?? [], from: from.slice(0, 30) };
 }
 
+/** A difficulty in a normal osu! link: /beatmaps/1, /b/1 or /beatmapsets/2#osu/1. */
+export function readMapLink(text: string): number | null {
+  const m = /^https?:\/\/osu\.ppy\.sh\/(?:(?:beatmaps|b)\/|beatmapsets\/\d{1,10}\/?#(?:osu|taiko|fruits|mania)\/)(\d{1,10})(?:[/?#].*)?$/.exec(text.trim());
+  return m && Number(m[1]) > 0 ? Number(m[1]) : null;
+}
+
+/** Who a pasted name or profile link means, as osu! is asked: a name, or "#id". */
+export function readWho(text: string): string {
+  const m = /^https?:\/\/osu\.ppy\.sh\/(?:users|u)\/([^/?#]+)/.exec(text.trim());
+  if (!m) return text.trim();
+  if (/^\d{1,10}$/.test(m[1])) return `#${m[1]}`;
+  try {
+    return decodeURIComponent(m[1]).replace(/^@/, "");
+  } catch {
+    return m[1];
+  }
+}
+
+interface Person { id: number; name: string }
+
+/** The friend a challenge belongs to: the one it was added for, else the one it says it's from. */
+export function ownerOf(c: { from: string; friend?: number }, friends: readonly Person[]): number | null {
+  if (c.friend !== undefined && friends.some((f) => f.id === c.friend)) return c.friend;
+  return friends.find((f) => sameName(f.name, c.from))?.id ?? null;
+}
+
+/** Whether two osu! names are one player's (osu! takes _ and a space for the same). */
+export function sameName(a: string | undefined, b: string | undefined): boolean {
+  const plain = (s = "") => s.trim().toLowerCase().replace(/_/g, " ");
+  return plain(a) !== "" && plain(a) === plain(b);
+}
+
 /** Whether a play answers it: those mods, at least that accuracy. */
 export const beats = (c: Pick<Challenge, "acc" | "mods">, p: { acc: number; mods?: string[]; failed?: boolean }): boolean =>
   !p.failed && p.acc >= c.acc && c.mods.every((m) => p.mods?.includes(m));

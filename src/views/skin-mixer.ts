@@ -21,9 +21,9 @@ export async function openSkinMixer(used: () => void): Promise<void> {
   const bd = document.createElement("div");
   bd.className = "modal-backdrop dialog-backdrop mixer-backdrop";
   bd.innerHTML = `<div class="modal-panel dialog mixer" role="dialog" aria-modal="true" aria-label="${t("Mix a skin")}"><div class="dialog-title">${t("Mix a skin")}</div>
-    <div class="dialog-msg">${t("Takes each part from a different skin of yours. Save it and open the file to add it to osu!.")}</div>
+    <div class="dialog-msg">${t("Takes each part from a different skin of yours. Add it to osu!, or save it as a file.")}</div>
     ${(["base", ...PARTS] as const).map((k) => `<div class="mixer-row" data-part="${k}"><span>${names[k]}</span><span class="mixer-pick"></span><span class="mixer-show"></span></div>`).join("")}
-    <div class="dialog-actions"><button class="btn btn-ghost" type="button" data-act="close">${t("Close")}</button><button class="btn" type="button" data-act="save">${t("Save as .osk…")}</button><button class="btn btn-primary" type="button" data-act="use">${t("Use on the playfield")}</button></div></div>`;
+    <div class="dialog-actions"><button class="btn btn-ghost" type="button" data-act="close">${t("Close")}</button><button class="btn" type="button" data-act="osu">${t("Add to osu!")}</button><button class="btn" type="button" data-act="save">${t("Save as .osk…")}</button><button class="btn btn-primary" type="button" data-act="use">${t("Use on the playfield")}</button></div></div>`;
   const show = async (part: Part) => {
     const at = bd.querySelector(`[data-part="${part}"] .mixer-show`)!;
     const id = pick[part] || pick.base;
@@ -65,8 +65,8 @@ export async function openSkinMixer(used: () => void): Promise<void> {
     }
     const name = t("My mix");
     void buildMix({ ...pick }, name)
-      .then((m) => api.saveSkin(t("Save the skin"), t("osu! skin"), name, m.files, m.ini))
-      .then((saved) => saved && toast(t("Saved {name}. Open it to add it to osu!.", { name: saved }), { kind: "success", timeout: 6000 }))
+      .then((m) => api.saveSkin(t("Save the skin"), t("osu! skin"), name, m.files, m.ini, act === "osu"))
+      .then((saved) => saved && toast(act === "osu" ? t("The skin was sent to {osu}.", { osu: saved }) : t("Saved {name}. Open it to add it to osu!.", { name: saved }), { kind: "success", timeout: 6000 }))
       .catch((err) => toast(asApiError(err).message, { kind: "danger", timeout: 6000 }));
   });
   document.body.appendChild(bd);

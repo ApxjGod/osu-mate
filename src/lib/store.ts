@@ -127,6 +127,8 @@ export function loadPrefs(settings: Settings): void {
   if (Object.keys(ui).length && !ui.visualizer) store.prefs.visualizer = { ...DEFAULT_PREFS.visualizer, style: "spectrum" };
   // the difficulty table became the set list (0.2)
   if ((store.prefs.layout as string) === "table") store.prefs.layout = "list";
+  // the player's bar is there before the settings are: its slider would go on showing the default
+  events.emit("prefs", { volume: store.prefs.volume });
 }
 
 // Preference writes are applied immediately and persisted in one debounced batch.

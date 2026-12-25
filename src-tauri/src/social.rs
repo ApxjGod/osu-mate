@@ -19,6 +19,10 @@ fn ruleset(mode: &str) -> Result<&str> {
 /// A name or number as one part of an address ("@Some%20One", "123").
 fn who_part(who: &str) -> Result<String> {
     let who = who.trim();
+    // "#123": by id, which outlives a new name
+    if let Some(id) = who.strip_prefix('#').filter(|id| (1..=10).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit())) {
+        return Ok(id.into());
+    }
     if who.is_empty() || who.chars().count() > 40 || who.chars().any(|c| !(c.is_ascii_alphanumeric() || " _-[]".contains(c))) {
         return Err(Error::known("osu-not-found", "That isn't an osu! name."));
     }

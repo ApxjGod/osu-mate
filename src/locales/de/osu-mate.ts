@@ -6,8 +6,6 @@ export const osuMate: Record<string, string> = {
   "Based on {n} available score records": "Auf Grundlage von {n} verfügbaren Score-Einträgen",
   "Beatmap and skin browsing use public sources. osu!mate's login service handles OAuth only; profile and score requests go directly to osu!. Turning online features off logs out of osu! on this PC.":
     "Beatmap- und Skin-Suche nutzen öffentliche Quellen. osu!mates Anmeldedienst wickelt nur OAuth ab; Profil- und Score-Anfragen gehen direkt an osu!. Werden Online-Funktionen ausgeschaltet, meldet osu!mate dich auf diesem PC bei osu! ab.",
-  "Beatmap searches and downloads use public community mirrors. Their availability and terms are controlled by those services.":
-    "Beatmap-Suche und Downloads nutzen öffentliche Community-Mirrors. Verfügbarkeit und Bedingungen bestimmen deren Betreiber.",
   "Couldn't reach the osu!mate update feed. Check your connection.": "Der osu!mate-Updatefeed ist nicht erreichbar. Prüfe deine Verbindung.",
   "Days with recorded scores": "Tage mit erfassten Scores",
   Mods: "Mods",
@@ -18,8 +16,6 @@ export const osuMate: Record<string, string> = {
   "Practice links copied": "Übungslinks kopiert",
   "Press Log in and approve osu!mate on osu!'s own sign-in page. Your password is entered only on osu!.":
     "Klicke auf „Mit osu! anmelden“ und bestätige osu!mate auf der osu!-Anmeldeseite. Dein Passwort gibst du nur bei osu! ein.",
-  "Skin browsing uses osuskins.org's public catalog and preview images. Downloads stay on the creator's linked page.":
-    "Die Skin-Suche nutzt den öffentlichen Katalog und Vorschaubilder von osuskins.org. Downloads bleiben auf der vom Creator verlinkten Seite.",
   "Play counts are from your osu! profile. The lists below have the {n} scores osu! and this PC still know.":
     "Die Play-Zahlen kommen von deinem osu!-Profil. Die Listen darunter enthalten die {n} Scores, die osu! und dieser PC noch kennen.",
   "Turn online features off? osu!mate will log out of osu! on this PC.": "Online-Funktionen ausschalten? osu!mate meldet dich auf diesem PC bei osu! ab.",

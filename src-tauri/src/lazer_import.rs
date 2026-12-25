@@ -359,6 +359,44 @@ pub fn can_hand_over(lazer: &Installed) -> bool {
     cfg!(windows) && lazer.dir.join("osu!.exe").is_file()
 }
 
+/// What becomes of a set handed to a running lazer.
+#[derive(Debug, PartialEq, Clone, Copy)]
+pub enum Handed {
+    /// lazer imported it
+    In,
+    /// it's lazer's turn
+    Wait,
+    /// lazer closed first: the set is still ours to import
+    Back,
+    /// lazer is open, isn't in a map and has taken nothing for a long while
+    Lost,
+}
+
+/// how long lazer may take nothing, outside of a map, before a set counts as lost
+/// (it has been seen to stop for over four minutes and then go on)
+const TAKES_NOTHING: Duration = Duration::from_secs(600);
+
+/// lazer holds its imports back while a map is played and goes on with them afterwards, so that
+/// time doesn't count: `idle` is since it last took one, was last given one, or was last in a map.
+pub fn handed(there: bool, open: bool, playing: bool, idle: Duration) -> Handed {
+    match (there, open) {
+        (false, _) => Handed::In,
+        (true, false) => Handed::Back,
+        (true, true) if playing || idle < TAKES_NOTHING => Handed::Wait,
+        _ => Handed::Lost,
+    }
+}
+
+/// Clears what earlier imports left in `staging` (lazer was stopped with sets still to go).
+pub fn clear_staging(staging: &Path) {
+    for e in std::fs::read_dir(staging).into_iter().flatten().flatten() {
+        let old = e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|d| d > Duration::from_secs(24 * 60 * 60)));
+        if old {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
 /// Hands one archive to the running lazer: moved into `staging` under a name of its own (lazer
 /// deletes what it imported), then lazer's exe started with its path. Returns where it is: gone
 /// once lazer has imported it.
@@ -378,8 +416,9 @@ pub fn hand_over(lazer: &Installed, archive: &Path, staging: &Path) -> Result<Pa
         // CREATE_NO_WINDOW
         cmd.creation_flags(0x0800_0000);
     }
+    // it goes back to where it was, for another try
     let fail = |staged: &Path, why: String| {
-        let _ = std::fs::remove_file(staged);
+        let _ = std::fs::rename(staged, archive);
         Error::known("lazer-handoff", why)
     };
     let mut child = cmd.spawn().map_err(|e| fail(&staged, format!("osu!lazer couldn't be reached: {e}")))?;
@@ -669,6 +708,18 @@ pub fn backup(storage: &Path, backups: &Path) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_set_waits_while_a_map_is_played() {
+        let long = Duration::from_secs(3600);
+        assert_eq!(handed(false, true, false, long), Handed::In);
+        assert_eq!(handed(false, false, false, long), Handed::In);
+        assert_eq!(handed(true, true, true, long), Handed::Wait);
+        assert_eq!(handed(true, true, false, Duration::from_secs(100)), Handed::Wait);
+        assert_eq!(handed(true, true, false, Duration::from_secs(300)), Handed::Wait);
+        assert_eq!(handed(true, true, false, long), Handed::Lost);
+        assert_eq!(handed(true, false, false, Duration::ZERO), Handed::Back);
+    }
 
     #[test]
     fn plist_versions() {

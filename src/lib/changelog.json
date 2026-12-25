@@ -1,5 +1,25 @@
 [
   {
+    "version": "1.7.1",
+    "date": "2026-12-25",
+    "en": [
+      "Fixed: Big imports no longer get stuck: a map waiting for a busy download site lets the others go first, and two more download sites work again.",
+      "Fixed: Maps osu!lazer adds slowly are no longer called failed: osu!mate waits for it, also while you play.",
+      "New: Maps from an osu!Collector link go into a collection with its name, which fills up as they arrive.",
+      "Fixed: Songs in Browse start right away, and Guess the song loads the next one early and swaps out any that won't play. The volume slider shows the real volume.",
+      "Fixed: Skins download in osu!mate and go straight into osu! with Add to osu!. Skins kept on other sites open their page.",
+      "New: Every friend has their own page with challenges, snipe list and latest plays, and a pasted challenge shows up with the friend who sent it."
+    ],
+    "de": [
+      "Behoben: Große Importe bleiben nicht mehr hängen: Eine Map, die auf eine ausgelastete Download-Seite wartet, lässt die anderen vor, und zwei weitere Download-Seiten funktionieren wieder.",
+      "Behoben: Maps, die osu!lazer langsam hinzufügt, gelten nicht mehr als fehlgeschlagen: osu!mate wartet darauf, auch während du spielst.",
+      "Neu: Maps aus einem osu!Collector-Link kommen in eine Sammlung mit dessen Namen, die sich füllt, sobald sie da sind.",
+      "Behoben: Songs in Entdecken starten sofort, und „Song erraten“ lädt den nächsten früh und tauscht aus, was nicht abspielt. Der Lautstärkeregler zeigt die echte Lautstärke.",
+      "Behoben: Skins werden in osu!mate heruntergeladen und kommen mit „Zu osu! hinzufügen“ direkt in osu!. Skins auf anderen Seiten öffnen ihre Seite.",
+      "Neu: Jeder Freund hat eine eigene Seite mit Challenges, Snipe-Liste und letzten Plays, und eine eingefügte Challenge erscheint beim Freund, der sie geschickt hat."
+    ]
+  },
+  {
     "version": "1.7.0",
     "date": "2026-12-25",
     "en": [

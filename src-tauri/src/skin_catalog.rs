@@ -1,5 +1,5 @@
 //! Small, attributed index of community skins from osuskins.org. The skin preview is shown here;
-//! the creator's original download page stays on the source site.
+//! skin_download.rs gets the skin itself from where its page there links to.
 //!
 //! The home page names the current index file in its search box (`data-index="/….json"`; the file
 //! name changes with every site build). The index is a JSON array of positional rows:

@@ -247,7 +247,11 @@ export const api = {
   phonePage: (on?: boolean) => invoke<{ url: string; qr: string } | null>("phone_page", { on: on ?? null }),
   setPhone: (state: unknown) => invoke<void>("set_phone", { state }),
   discordPost: (url: string, post: { title: string; text: string; url?: string; image?: string }) => invoke<void>("discord_post", { url, post }),
-  saveSkin: (title: string, filter: string, name: string, files: [string, string][], ini: string) => invoke<string | null>("save_skin", { title, filter, name, files, ini }),
+  saveSkin: (title: string, filter: string, name: string, files: [string, string][], ini: string, toOsu: boolean) => invoke<string | null>("save_skin", { title, filter, name, files, ini, toOsu }),
+  /** downloads a community skin: into osu! ("osu", which one), Downloads ("file", its name), or "page": only its page has it */
+  getSkin: (slug: string, name: string, toOsu: boolean) => invoke<{ to: "osu" | "file" | "page"; name: string }>("get_skin", { slug, name, toOsu }),
+  /** an .osk the user picks into osu! (which one; null: cancelled) */
+  addSkinFile: (title: string, filter: string) => invoke<string | null>("add_skin_file", { title, filter }),
   osuBeatmap: (id: number) => invoke<MapInfo>("osu_beatmap", { id }),
   osuUserScore: (beatmap: number, user: number, mode: string) => invoke<OtherScore | null>("osu_user_score", { beatmap, user, mode }),
   osuPlace: (mode: string, at: { pp?: number; rank?: number }) => invoke<{ pp: number; rank: number } | null>("osu_place", { mode, ...at }),
@@ -298,6 +302,11 @@ export function onScanProgress(cb: (p: ScanProgress) => void): Promise<UnlistenF
 }
 
 /** The plays changed (sync, login, logout); `library`: the library's best scores may have too. */
+/** how far a skin's download is, in bytes (total 0: unknown) */
+export function onSkinProgress(cb: (slug: string, done: number, total: number) => void): Promise<UnlistenFn> {
+  return listen<[string, number, number]>("skin-progress", (e) => cb(...e.payload));
+}
+
 export function onCareProgress(cb: (p: { done: number; total: number }) => void): Promise<UnlistenFn> {
   return listen<{ done: number; total: number }>("care-progress", (e) => cb(e.payload));
 }

@@ -2,6 +2,7 @@
  * key, read once at start and written through osu!mate's database (src-tauri/src/kept.rs), so a
  * backup has it too. */
 import { api, asApiError } from "./api";
+import type { Collecting } from "./collecting";
 import { Emitter } from "./emitter";
 import type { Club } from "./share-code";
 import type { WebMap } from "./web-rows";
@@ -18,6 +19,23 @@ export interface LaterMap {
   sr: number;
   mode: number;
   added: number;
+}
+
+/** A map to beat somebody on. */
+export interface KeptChallenge {
+  from: string;
+  /** the friend it belongs to (osu! id); without one, the friend called `from` */
+  friend?: number;
+  /** it's from you: the friend is the one to beat it */
+  sent?: boolean;
+  map: string;
+  beatmap?: number;
+  title: string;
+  mods: string[];
+  /** 0–1; 0: passing it is enough */
+  acc: number;
+  at: number;
+  done?: number;
 }
 
 export interface Note {
@@ -71,19 +89,21 @@ export interface Kept {
   /** top plays and rank when last looked, by ruleset, to say what changed */
   standing: Record<string, { rank: number | null; pp: number | null; top: number[]; at: number }>;
   /** challenges sent by others */
-  challenges: { from: string; map: string; beatmap?: number; title: string; mods: string[]; acc: number; at: number; done?: number }[];
+  challenges: KeptChallenge[];
   home: string[];
   tour: number;
   requests: RequestedMap[];
   club: ClubNow | null;
   /** osu!mate collections that came from osu!Collector: their id there */
   collectors: Record<string, number>;
+  /** collections with maps still on their way (lib/collecting) */
+  collecting: Collecting[];
 }
 
 const EMPTY: Kept = {
   later: [], notes: {}, daily: [], focus: null, courses: [], achieved: {}, tally: {}, roulette: null,
   medals: [], mappers: [], friends: [], standing: {}, challenges: [], home: [], tour: 0,
-  requests: [], club: null, collectors: {},
+  requests: [], club: null, collectors: {}, collecting: [],
 };
 
 let values: Partial<Kept> = {};

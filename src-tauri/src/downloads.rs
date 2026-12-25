@@ -36,7 +36,7 @@ pub struct Mirror {
 /// The mirrors, best first: when all of them are equally busy, the first ones get the next set.
 pub const MIRRORS: [Mirror; 6] = [
     Mirror { name: "osu.direct", last_resort: false, url: |id| format!("https://osu.direct/api/d/{id}") },
-    Mirror { name: "nekoha.moe", last_resort: false, url: |id| format!("https://mirror.nekoha.moe/api4/download/{id}") },
+    Mirror { name: "nekoha.moe", last_resort: false, url: |id| format!("https://mirror.nekoha.moe/api/beatmapsets/{id}/download?noVideo=1") },
     Mirror { name: "catboy.best", last_resort: false, url: |id| format!("https://catboy.best/d/{id}n") },
     Mirror { name: "beatconnect.io", last_resort: false, url: |id| format!("https://beatconnect.io/b/{id}/") },
     Mirror { name: "nerinyan.moe", last_resort: false, url: |id| format!("https://api.nerinyan.moe/d/{id}?nv=1") },
@@ -47,7 +47,7 @@ pub const MIRRORS: [Mirror; 6] = [
 /// Beatmap lookups (beatmap ID → set) that answer osu!-API-style JSON with `beatmapset_id`.
 const LOOKUPS: [(&str, fn(u32) -> String); 3] = [
     ("osu.direct", |id| format!("https://osu.direct/api/v2/b/{id}")),
-    ("nekoha.moe", |id| format!("https://mirror.nekoha.moe/api4/beatmap/{id}")),
+    ("nekoha.moe", |id| format!("https://mirror.nekoha.moe/api/beatmaps/{id}")),
     ("catboy.best", |id| format!("https://catboy.best/api/v2/b/{id}")),
 ];
 
@@ -305,8 +305,11 @@ const MAX_REST: Duration = Duration::from_secs(60 * 60);
 /// "Too many requests" without a `Retry-After`: this long.
 const REST_AFTER_429: Duration = Duration::from_secs(60);
 /// A set waits this long at most for a resting mirror; longer and it fails (and can be tried
-/// again later).
-const MAX_WAIT: Duration = Duration::from_secs(20 * 60);
+/// again later). An hourly limit is over by then.
+const MAX_WAIT: Duration = Duration::from_secs(65 * 60);
+/// A mirror free again within this long is worth waiting for: before a slow one is asked, and
+/// before another set goes first.
+pub const SOON: Duration = Duration::from_secs(15);
 /// Refusals (403) in a row that make a mirror rest: a single one is "not here" (sayobot answers
 /// a set it doesn't have like that).
 const REFUSALS_TO_REST: u32 = 3;
@@ -361,12 +364,13 @@ enum Tried {
 impl Mirrors {
     /// The mirror for the next try: of those not resting and not too busy that may still have the
     /// set, the least busy one, then the one that's had fewest sets, then the best. Last resort
-    /// mirrors only when every other one that may have the set rests (busy ones are free soon).
+    /// mirrors only when every other one that may have the set rests or has its limit used up for
+    /// longer than [`SOON`] (busy ones are free soon).
     fn pick(&self, tried: &[Tried]) -> Option<usize> {
         let now = Instant::now();
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let rests = |i: usize| state[i].rest_until.is_some_and(|t| t > now) || resting(MIRRORS[i].name);
-        let others_left = (0..MIRRORS.len()).any(|i| !last_resort(i) && may_have(tried[i]) && !rests(i));
+        let others_left = (0..MIRRORS.len()).any(|i| !last_resort(i) && may_have(tried[i]) && !rests(i) && free_at(MIRRORS[i].name, Ask::Set) <= now + SOON);
         let best = (0..MIRRORS.len())
             .filter(|&i| may_have(tried[i]) && !(last_resort(i) && others_left))
             .filter(|&i| !rests(i) && state[i].active < PER_MIRROR && can_take(MIRRORS[i].name, Ask::Set))
@@ -412,6 +416,11 @@ impl Mirrors {
             Some(Outcome::Missing(_)) => m.refusals_in_a_row = 0,
             Some(Outcome::Cancelled) => {}
         }
+    }
+
+    /// Whether a set nobody has been asked for yet would get a mirror soon.
+    pub fn free_soon(&self) -> bool {
+        self.next_free(&[Tried::No; MIRRORS.len()]).is_some_and(|t| t <= Instant::now() + SOON)
     }
 
     /// When the first mirror that may still have the set is free again (None: none may).
@@ -918,6 +927,24 @@ mod tests {
             }
         }
         assert_eq!(m.pick(&fresh), Some(slow));
+    }
+
+    #[test]
+    fn a_used_up_hour_doesnt_keep_the_slow_mirror_out() {
+        let slow = MIRRORS.iter().position(|m| m.last_resort).unwrap();
+        let m = Mirrors::default();
+        // only osu.direct and the slow one may have it, and osu.direct's hour is used up
+        let mut tried = [Tried::Missing; MIRRORS.len()];
+        tried[0] = Tried::No;
+        tried[slow] = Tried::No;
+        let long_ago = Instant::now() - Duration::from_secs(120);
+        with_budget("osu.direct", |b, _| b.log.extend((0..180).map(|_| (long_ago, Ask::Set))));
+        assert_eq!(m.pick(&tried), Some(slow));
+        // without the slow one it's a long wait, while other sets needn't wait
+        tried[slow] = Tried::Missing;
+        assert_eq!(m.pick(&tried), None);
+        assert!(m.next_free(&tried).unwrap() > Instant::now() + SOON);
+        assert!(m.free_soon());
     }
 
     #[test]

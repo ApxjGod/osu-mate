@@ -14,6 +14,7 @@ import { go, router } from "../lib/router";
 import { events, store } from "../lib/store";
 import type { FoundSet, LazerImportStatus, MirrorQuery, MirrorSort } from "../lib/types";
 import { attachSegIndicator, createSelect, openMenu, toast, uiConfirm, type MenuEntry, type SelectOption } from "../ui/controls";
+import { addSkinFile, getSkin, openPage, skinButton } from "../ui/skin-get";
 import { openSkinTryout, type CommunitySkin } from "./skin-tryout";
 import { cardDiffs, ghostCards, gridOf, keysText, onlineCard, previewButton, wireCovers } from "../ui/cards";
 import { playPreview, previewEvents, previewing, stopPreview, syncPreviews } from "../ui/preview";
@@ -160,7 +161,7 @@ export class BrowseView {
           <button class="btn btn-ghost lib-filters-btn br-skin-playable" type="button" aria-pressed="false">${icon("play")}<span>${t("Can be tried")}</span></button>
         </div>
         <div class="br-skin-results"></div><div class="br-skin-recent"></div>
-        <div class="page-credit">${t("Skin previews and creator links by osuskins.org. Download pages remain with the original source.")}</div>
+        <div class="page-credit">${t("Skin previews and download links by osuskins.org. Every skin belongs to its creator.")}</div>
       </section>
       <div class="br-map-content">
       <div class="lib-toolbar br-toolbar">
@@ -580,10 +581,11 @@ export class BrowseView {
 
   /** What doesn't narrow the page: surprises, what you looked at last, other catalogs. */
   private moreMenu(anchor: HTMLElement): void {
-    const online = (url: string) => void needOnline().then((on) => { if (on) void openUrl(url); });
+    const online = (url: string) => void needOnline().then((on) => { if (on) openPage(url); });
     if (!this.el.querySelector<HTMLElement>(".br-skins")!.hidden) {
       return void openMenu(anchor, [
         { label: t("Surprise me"), icon: "shuffle", hint: "R", action: () => this.surpriseSkin() },
+        { label: t("Add a skin file to osu!"), icon: "folder", action: () => void addSkinFile() },
         { label: t("Share skin collection"), icon: "link", action: () => this.shareSkinCollection() },
         "sep",
         { label: t("More skins at osuck.net"), icon: "external", action: () => online("https://skins.osuck.net/") },
@@ -631,7 +633,7 @@ export class BrowseView {
       return `
         <div class="card" data-skin-slug="${esc(s.slug)}" role="button" tabindex="0">
           <div class="card-art${s.preview ? "" : " img-missing"}">${s.preview ? `<img src="${esc(s.preview)}" alt="${esc(t("Preview of {name}", { name: s.name }))}" loading="lazy" decoding="async" />` : ""}
-            <div class="card-act${kept ? " stays" : ""}"><button class="btn btn-sm" type="button" data-skin-save="${esc(s.slug)}">${kept ? t("Saved") : t("Save skin")}</button></div>${s.playable ? `<span class="card-play" aria-hidden="true">${icon("play")}</span>` : ""}</div>
+            <div class="card-act${kept ? " stays" : ""}">${skinButton(s.slug)}<button class="btn btn-sm" type="button" data-skin-save="${esc(s.slug)}" data-tip="${kept ? t("Remove from your collection") : t("Keep in your collection")}" aria-label="${kept ? t("Remove from your collection") : t("Keep in your collection")}">${icon(kept ? "heart-fill" : "heart")}</button></div>${s.playable ? `<span class="card-play" aria-hidden="true">${icon("play")}</span>` : ""}</div>
           <div class="card-title">${esc(s.name)}</div>
           <div class="card-sub">${esc(s.creator)}</div>
           <div class="card-diffs"><span class="card-strip"><span class="card-ver">${esc((s.modes?.length ?? 0) > 2 ? t("{n} modes", { n: s.modes!.length }) : (s.modes ?? []).join(" · "))}</span></span><span class="card-range num">${s.uses ? `${num(s.uses)} ${t("uses")}` : ""}</span></div>
@@ -644,7 +646,9 @@ export class BrowseView {
     if (!grid) {
       host.querySelectorAll<HTMLElement>("[data-skin-save]").forEach((b) => {
         const kept = saved.some((x) => x.slug === b.dataset.skinSave);
-        b.textContent = kept ? t("Saved") : t("Save skin");
+        b.innerHTML = icon(kept ? "heart-fill" : "heart");
+        b.dataset.tip = kept ? t("Remove from your collection") : t("Keep in your collection");
+        b.setAttribute("aria-label", b.dataset.tip);
         b.parentElement!.classList.toggle("stays", kept);
       });
     } else if (this.skinBusy) host.innerHTML = `<div class="map-grid">${this.ghosts()}</div>`;
@@ -682,7 +686,7 @@ export class BrowseView {
     if (have(lib, s.id)) entries.push({ label: t("Open in library"), icon: "library", action: () => openLibrarySet(s.id) });
     else entries.push({ label: importTarget() === "stable" ? t("Add to osu!stable") : t("Add to osu!lazer"), icon: "download", disabled: !this.canAdd(), action: () => this.add([s]) });
     entries.push(
-      { label: previewing(s.id) ? t("Stop the preview") : t("Play the preview"), icon: previewing(s.id) ? "pause" : "play", action: () => playPreview({ id: s.id, map: s.maps[0]?.id }) },
+      { label: previewing(s.id) ? t("Stop the preview") : t("Play the preview"), icon: previewing(s.id) ? "pause" : "play", action: () => playPreview({ id: s.id }) },
       ...this.laterEntry(s),
       "sep",
       { label: t("View on osu! website"), icon: "external", action: () => void openUrl(setUrl(s.id)) },
@@ -764,6 +768,9 @@ export class BrowseView {
         this.renderSkins(false);
         return void toast(added ? t("Added to your skin collection") : t("Removed from your skin collection"));
       }
+      const wanted = target.closest<HTMLElement>("[data-skin-get]");
+      const get = wanted && this.skins.get(wanted.dataset.skinGet!);
+      if (get) return void getSkin(get, true);
       const skin = target.closest<HTMLElement>("[data-skin-slug]");
       if (skin) return this.openSkin(skin);
       const playableBtn = target.closest(".br-skin-playable");
@@ -804,7 +811,7 @@ export class BrowseView {
       if (!row) return;
       const s = this.sets.find((x) => x.id === +row.dataset.set!);
       if (!s) return;
-      if (target.closest(".br-play")) return playPreview({ id: s.id, map: s.maps[0]?.id });
+      if (target.closest(".br-play")) return playPreview({ id: s.id });
       if (target.closest(".br-add")) return this.add([s]);
       if (target.closest(".br-open")) return openLibrarySet(s.id);
       if (target.closest(".br-state")) return openImport();
@@ -817,7 +824,7 @@ export class BrowseView {
       if (row.dataset.skinSlug) return this.openSkin(row);
       const s = this.sets.find((x) => x.id === +row.dataset.set!);
       if (!s) return;
-      if (e.key === " ") playPreview({ id: s.id, map: s.maps[0]?.id });
+      if (e.key === " ") playPreview({ id: s.id });
       else this.view(s);
     });
     this.el.addEventListener("contextmenu", (e) => {

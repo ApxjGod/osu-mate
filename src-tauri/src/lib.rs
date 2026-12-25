@@ -53,6 +53,7 @@ mod media_server;
 mod settings;
 mod skins;
 mod skin_catalog;
+mod skin_download;
 mod skin_preview;
 mod social;
 mod stable;
@@ -1833,15 +1834,80 @@ async fn save_file(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<O
     .map_err(|e| Error::known("internal", e.to_string()))?
 }
 
-/// A skin put together in osu!mate as an .osk the user picks a place for: files of installed skins
-/// (name in the skin, lazer's file) and its skin.ini. None: cancelled.
+/// Has osu! import an .osk (it deletes the file afterwards) and says which osu! that is: lazer,
+/// unless only stable is there or only stable runs.
+fn give_to_osu(state: &AppState, file: &std::path::Path) -> Result<String> {
+    let lazer = lazer_import::installed();
+    let stable = state.settings().stable_override().or_else(paths::default_stable_dir).filter(|d| d.join("osu!.exe").is_file());
+    let running = launch::running(lazer.as_ref().map(|l| l.dir.as_path()));
+    match stable {
+        Some(dir) if lazer.is_none() || (running.stable && !running.lazer) => launch::stable(&dir, Some(file)).map(|()| "osu!stable".into()),
+        _ => launch::lazer_with(Some(file)).map(|()| "osu!lazer".into()),
+    }
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SkinGot {
+    /// "osu" (handed to the osu! in `name`), "file" (saved as `name`) or "page" (no direct
+    /// download: its page has the links)
+    to: &'static str,
+    name: String,
+}
+
+/// Downloads a community skin and has osu! import it, or puts the .osk into Downloads.
 #[tauri::command]
-async fn save_skin(app: AppHandle, title: String, filter: String, name: String, files: Vec<(String, String)>, ini: String) -> Result<Option<String>> {
+async fn get_skin(app: AppHandle, slug: String, name: String, to_osu: bool) -> Result<SkinGot> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let dir = skin_download::waiting(state.cache_dir())?;
+        let tell = |done: u64, total: u64| {
+            let _ = app.emit("skin-progress", (&slug, done, total));
+        };
+        let Some(file) = skin_download::get(&slug, &name, &dir, &tell)? else { return Ok(SkinGot { to: "page", name: String::new() }) };
+        if to_osu {
+            return Ok(SkinGot { to: "osu", name: give_to_osu(&state, &file)? });
+        }
+        let downloads = app.path().download_dir().map_err(|e| Error::known("internal", e.to_string()))?;
+        let to = skin_download::free(&downloads, &name);
+        std::fs::copy(&file, &to)?;
+        let _ = std::fs::remove_file(&file);
+        Ok(SkinGot { to: "file", name: to.file_name().unwrap_or_default().to_string_lossy().into_owned() })
+    })
+    .await
+    .map_err(|e| Error::known("internal", e.to_string()))?
+}
+
+/// Has osu! import an .osk the user picks (their own file stays); which osu!, None: cancelled.
+#[tauri::command]
+async fn add_skin_file(app: AppHandle, title: String, filter: String) -> Result<Option<String>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+        let picked = app.dialog().file().set_title(&title).add_filter(&filter, &["osk"]).blocking_pick_file();
+        let Some(path) = picked.and_then(|p| p.into_path().ok()) else { return Ok(None) };
+        let state = app.state::<AppState>();
+        let file = skin_download::copy_in(&path, &skin_download::waiting(state.cache_dir())?)?;
+        give_to_osu(&state, &file).map(Some)
+    })
+    .await
+    .map_err(|e| Error::known("internal", e.to_string()))?
+}
+
+/// A skin put together in osu!mate: files of installed skins (name in the skin, lazer's file) and
+/// its skin.ini, given to osu! (`to_osu`: which one) or saved as an .osk where the user says (its
+/// name). None: cancelled.
+#[tauri::command]
+async fn save_skin(app: AppHandle, title: String, filter: String, name: String, files: Vec<(String, String)>, ini: String, to_osu: bool) -> Result<Option<String>> {
     tauri::async_runtime::spawn_blocking(move || {
         use tauri_plugin_dialog::DialogExt;
         let state = app.state::<AppState>();
         let storage = state.storage().ok_or_else(|| Error::known("lazer-not-found", "osu!lazer's data folder wasn't found. Pick it in Settings."))?;
         let packed = skins::pack(&files, &ini, |hash| std::fs::read(paths::lazer_file(&storage, hash)?).ok())?;
+        if to_osu {
+            let path = skin_download::free(&skin_download::waiting(state.cache_dir())?, &name);
+            std::fs::write(&path, packed)?;
+            return give_to_osu(&state, &path).map(Some);
+        }
         let picked = app.dialog().file().set_title(&title).set_file_name(format!("{name}.osk")).add_filter(&filter, &["osk"]).blocking_save_file();
         let Some(path) = picked.and_then(|p| p.into_path().ok()) else { return Ok(None) };
         let path = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("osk")) { path } else { path.with_extension("osk") };
@@ -2089,7 +2155,7 @@ fn launch_osu(state: State<'_, AppState>, client: String) -> Result<()> {
             let dir = state.settings().stable_override().or_else(paths::default_stable_dir);
             let dir = dir.filter(|d| d.join("osu!.exe").is_file());
             let Some(dir) = dir else { return Err(Error::known("stable-not-found", "osu!stable wasn't found. Pick its folder in Settings.")) };
-            launch::stable(&dir)
+            launch::stable(&dir, None)
         }
         _ => launch::lazer(),
     }
@@ -2200,10 +2266,12 @@ struct ImportSummary {
 
 /// Sets per run of lazer's importer (each run: one backup of client.realm, one importer start).
 const IMPORT_BATCH: usize = 20;
-/// a set handed to a running lazer that's still not in after this long…
-const HANDOFF_WAIT: std::time::Duration = std::time::Duration::from_secs(90);
-/// …while lazer hasn't taken any other for this long either, is given up on
-const HANDOFF_IDLE: std::time::Duration = std::time::Duration::from_secs(30);
+/// Sets a running lazer has waiting at most; the rest stays here until it has taken some.
+const MAX_HANDED: usize = IMPORT_BATCH * 2;
+/// times a set is handed to lazer before it counts as failed
+const HANDOFF_TRIES: u8 = 3;
+/// what a set says while lazer holds its imports back
+const PLAYING: &str = "Waits until you're out of the map: osu!lazer adds nothing while you play";
 /// Downloads at once.
 const DOWNLOADERS: usize = 3;
 /// Downloaded sets waiting for the importer, at most (they take disk space).
@@ -2398,7 +2466,7 @@ async fn search_mirrors(query: mirror_search::Query) -> Result<mirror_search::Pa
         .map_err(|e| Error::known("internal", e.to_string()))?
 }
 
-/// A previewable community skin index. Downloads remain on the creator's page at osuskins.org.
+/// A previewable community skin index.
 #[tauri::command]
 async fn search_skin_catalog(query: String, mode: Option<String>) -> Result<Vec<skin_catalog::Skin>> {
     tauri::async_runtime::spawn_blocking(move || skin_catalog::search(&query, mode.as_deref()))
@@ -2548,13 +2616,15 @@ fn run_import(app: &AppHandle, state: &AppState, links: &[String], into_stable: 
     let mirrors = downloads::Mirrors::default();
     let cancel = &state.import_cancel;
     let queue = Mutex::new(std::collections::VecDeque::from(sets.clone()));
+    // sets only a mirror that's used up for now may have: the others go first
+    let later = Mutex::new(std::collections::VecDeque::<(usize, u32)>::new());
     let waiting = std::sync::atomic::AtomicUsize::new(0);
     let (tx, rx) = std::sync::mpsc::channel::<(usize, u32, Result<PathBuf>)>();
     let mut imported: Vec<(usize, u32)> = Vec::new();
     std::thread::scope(|scope| {
         for _ in 0..DOWNLOADERS.min(sets.len()) {
             let tx = tx.clone();
-            let (queue, waiting, dl_dir, mirrors) = (&queue, &waiting, &dl_dir, &mirrors);
+            let (queue, later, waiting, dl_dir, mirrors) = (&queue, &later, &waiting, &dl_dir, &mirrors);
             scope.spawn(move || loop {
                 if cancel.load(Ordering::SeqCst) {
                     break;
@@ -2563,12 +2633,19 @@ fn run_import(app: &AppHandle, state: &AppState, links: &[String], into_stable: 
                     std::thread::sleep(std::time::Duration::from_millis(200));
                     continue;
                 }
-                let Some((i, set)) = queue.lock().unwrap_or_else(|e| e.into_inner()).pop_front() else { break };
+                let next = queue.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
+                let Some((i, set)) = next.or_else(|| later.lock().unwrap_or_else(|e| e.into_inner()).pop_front()) else { break };
+                let mut aside = false;
                 let mut last: Option<(std::time::Instant, &'static str, u64)> = None;
                 let result = downloads::download_set(set, dl_dir, mirrors, |p| {
                     let (stage, done, total, end) = match p {
                         downloads::Progress::Bytes { done, total } => ("downloading", done, total.unwrap_or(0), Some(done) == total),
                         downloads::Progress::Waiting { until } => {
+                            let long = until.saturating_duration_since(std::time::Instant::now()) > downloads::SOON;
+                            if long && !queue.lock().unwrap_or_else(|e| e.into_inner()).is_empty() && mirrors.free_soon() {
+                                aside = true;
+                                return false;
+                            }
                             ("held", 0, until.saturating_duration_since(std::time::Instant::now()).as_secs(), false)
                         }
                     };
@@ -2586,6 +2663,12 @@ fn run_import(app: &AppHandle, state: &AppState, links: &[String], into_stable: 
                     }
                     !cancel.load(Ordering::SeqCst)
                 });
+                if aside {
+                    let p = ImportProgress { index: i, stage: "held", set: Some(set), title: None, done: 0, total: 0, message: None };
+                    let _ = app.emit("import-progress", p);
+                    later.lock().unwrap_or_else(|e| e.into_inner()).push_back((i, set));
+                    continue;
+                }
                 match result {
                     Ok((path, _mirror)) => {
                         waiting.fetch_add(1, Ordering::SeqCst);
@@ -2601,16 +2684,51 @@ fn run_import(app: &AppHandle, state: &AppState, links: &[String], into_stable: 
 
         let mut ready: Vec<(usize, u32, PathBuf)> = Vec::new();
         let mut downloading = true;
+        // when the last download came in: a batch doesn't wait to be full once they're slow
+        let mut last_ready = std::time::Instant::now();
         let mut repaired = false;
         // handed to the running lazer, waiting for it to take them (its copy gone)
-        let mut handed: Vec<(usize, u32, PathBuf, std::time::Instant)> = Vec::new();
-        let mut last_taken = std::time::Instant::now();
+        let mut handed: Vec<(usize, u32, PathBuf)> = Vec::new();
+        // when lazer last took one, was given one or was in a map
+        let mut last_sign = std::time::Instant::now();
+        let mut tries: std::collections::HashMap<u32, u8> = std::collections::HashMap::new();
+        let mut not_before = std::time::Instant::now();
         let staging = state.cache_dir.join("handoff");
+        lazer_import::clear_staging(&staging);
+        // lazer, looked at every other second: open (and which), and in a map
+        let look = || {
+            let open = lazer_import::installed().filter(|l| lazer_import::can_hand_over(l) && lazer_import::lazer_running(&l.dir));
+            #[cfg(windows)]
+            let playing = open.is_some() && launch::playing().is_some();
+            #[cfg(not(windows))]
+            let playing = false;
+            (open, playing)
+        };
+        let (mut open, mut playing) = if songs.is_some() { (None, false) } else { look() };
+        let mut looked = std::time::Instant::now();
         loop {
+            if songs.is_none() && looked.elapsed() > std::time::Duration::from_secs(2) {
+                let was = playing;
+                (open, playing) = look();
+                looked = std::time::Instant::now();
+                if was != playing {
+                    let why = playing.then(|| PLAYING.to_string());
+                    for (i, set, ..) in &handed {
+                        emit(*i, "importing", Some(*set), None, why.clone());
+                    }
+                    for (i, set, _) in &ready {
+                        emit(*i, "ready", Some(*set), None, why.clone());
+                    }
+                }
+            }
+            if playing {
+                last_sign = std::time::Instant::now();
+            }
             match rx.recv_timeout(std::time::Duration::from_millis(100)) {
                 Ok((i, set, Ok(path))) => {
-                    emit(i, "ready", Some(set), None, None);
+                    emit(i, "ready", Some(set), None, playing.then(|| PLAYING.to_string()));
                     ready.push((i, set, path));
+                    last_ready = std::time::Instant::now();
                 }
                 Ok((i, set, Err(e))) if e.code() == "cancelled" => {
                     emit(i, "skipped", Some(set), None, Some("Cancelled".into()));
@@ -2623,27 +2741,40 @@ fn run_import(app: &AppHandle, state: &AppState, links: &[String], into_stable: 
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => downloading = false,
             }
-            // handed to lazer: in once it has deleted its copy; one it doesn't take for a long while
-            // (and nothing else either) has gone wrong
-            handed.retain(|(i, set, staged, at)| {
-                if !staged.exists() {
-                    last_taken = std::time::Instant::now();
+            // handed to lazer: in once it has deleted its copy (looked at for all of them before
+            // any is given up on: handing over a batch takes a while)
+            if handed.iter().any(|(_, _, staged)| !staged.exists()) {
+                last_sign = std::time::Instant::now();
+            }
+            let idle = last_sign.elapsed();
+            handed.retain(|(i, set, staged)| match lazer_import::handed(staged.exists(), open.is_some(), playing, idle) {
+                lazer_import::Handed::In => {
                     emit(*i, "done", Some(*set), None, None);
                     imported.push((*i, *set));
                     summary.imported += 1;
-                    return false;
+                    false
                 }
-                if at.elapsed() > HANDOFF_WAIT && last_taken.elapsed() > HANDOFF_IDLE {
-                    let _ = std::fs::remove_file(staged);
-                    emit(*i, "error", Some(*set), None, Some("osu!lazer didn't import it. Is it still open?".into()));
+                lazer_import::Handed::Wait => true,
+                lazer_import::Handed::Back => {
+                    emit(*i, "ready", Some(*set), None, None);
+                    waiting.fetch_add(1, Ordering::SeqCst);
+                    ready.push((*i, *set, staged.clone()));
+                    false
+                }
+                lazer_import::Handed::Lost => {
+                    // the file stays: lazer may get to it after all
+                    emit(*i, "error", Some(*set), None, Some("osu!lazer hasn't added it for 10 minutes. It may still come; if not, try again with osu!lazer closed.".into()));
                     summary.failed += 1;
-                    return false;
+                    false
                 }
-                true
             });
             if cancel.load(Ordering::SeqCst) {
-                // what lazer already has goes in anyway: waited for
-                if !downloading && handed.is_empty() {
+                // what lazer already has goes in anyway: waited for, but not through a whole map
+                if !downloading && (handed.is_empty() || playing || idle > std::time::Duration::from_secs(30)) {
+                    for (i, set, _) in handed.drain(..) {
+                        emit(i, "skipped", Some(set), None, Some("osu!lazer has it and adds it by itself".into()));
+                        summary.skipped += 1;
+                    }
                     break;
                 }
                 continue;
@@ -2666,22 +2797,31 @@ fn run_import(app: &AppHandle, state: &AppState, links: &[String], into_stable: 
                     waiting.fetch_sub(1, Ordering::SeqCst);
                 }
             }
-            if ready.len() >= IMPORT_BATCH || (!downloading && !ready.is_empty()) {
+            // lazer open: only as much as it gets through, and nothing while it takes nothing
+            let hold = open.is_some() && (playing || handed.len() + IMPORT_BATCH > MAX_HANDED) || std::time::Instant::now() < not_before;
+            let slow = last_ready.elapsed() > std::time::Duration::from_secs(15);
+            if !hold && (ready.len() >= IMPORT_BATCH || ((!downloading || slow) && !ready.is_empty())) {
                 let batch: Vec<(usize, u32, PathBuf)> = ready.drain(..ready.len().min(IMPORT_BATCH)).collect();
                 // into lazer, the batch at once (one backup, one start of the importer)
                 for &(i, set, _) in &batch {
                     emit(i, "importing", Some(set), None, None);
                 }
                 // lazer open: each set to it, it imports them itself
-                let open = lazer_import::installed().filter(|l| lazer_import::can_hand_over(l) && lazer_import::lazer_running(&l.dir));
-                if let Some(lazer) = open {
+                (open, playing) = look();
+                looked = std::time::Instant::now();
+                if let Some(lazer) = &open {
                     for (i, set, path) in batch {
-                        match lazer_import::hand_over(&lazer, &path, &staging) {
+                        match lazer_import::hand_over(lazer, &path, &staging) {
                             Ok(staged) => {
-                                if handed.is_empty() {
-                                    last_taken = std::time::Instant::now();
-                                }
-                                handed.push((i, set, staged, std::time::Instant::now()));
+                                last_sign = std::time::Instant::now();
+                                handed.push((i, set, staged));
+                            }
+                            // busy, starting or closing just then: again in a moment
+                            Err(_) if path.is_file() && *tries.entry(set).and_modify(|n| *n += 1).or_insert(1) < HANDOFF_TRIES => {
+                                not_before = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                                emit(i, "ready", Some(set), None, None);
+                                ready.push((i, set, path));
+                                continue;
                             }
                             Err(e) => {
                                 let _ = std::fs::remove_file(&path);
@@ -2967,6 +3107,8 @@ pub fn run() {
             search_mirrors,
             search_skin_catalog,
             skin_preview,
+            get_skin,
+            add_skin_file,
             get_pp_map_data,
             get_collector_collection,
             replays_for_map,

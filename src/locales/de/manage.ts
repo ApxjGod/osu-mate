@@ -41,7 +41,6 @@ export const manage: Record<string, string> = {
   "Loading collection…": "Sammlung wird geladen …",
   "This collection has no beatmap sets to import.": "Diese Sammlung enthält keine Beatmap-Sets zum Importieren.",
   "Couldn't read the osu!Collector collection: {error}": "Die osu!Collector-Sammlung konnte nicht gelesen werden: {error}",
-  "osu!Collector imports need osu!lazer selected so osu!mate can make the local collection.": "Für osu!Collector-Importe muss osu!lazer ausgewählt sein, damit osu!mate die lokale Sammlung erstellen kann.",
   "Maps you've played": "Gespielte Maps",
   "osu! links": "osu!-Links",
   Import: "Importieren",
@@ -133,7 +132,6 @@ export const manage: Record<string, string> = {
   "Recently updated": "Zuletzt aktualisiert",
   "Most favourited": "Meiste Favoriten",
   "Easiest first": "Leichteste zuerst",
-  "No mirror has a preview of this set": "Kein Mirror hat eine Vorschau dieses Sets",
   "osu!'s beatmaps, found through the mirrors. What you add goes into osu!lazer.":
     "Die Beatmaps von osu!, gefunden über die Mirrors. Was du hinzufügst, geht in osu!lazer.",
   "osu!'s beatmaps, found through the mirrors. What you add goes into osu!stable.":
@@ -400,4 +398,6 @@ export const manage: Record<string, string> = {
   "Not turned on: that wasn't “{word}”.": "Nicht eingeschaltet: Das war nicht „{word}“.",
   "Imports can go into osu!stable now. Pick it at the top of Add beatmaps.": "Importe können jetzt nach osu!stable gehen. Wähl es oben in „Beatmaps hinzufügen“.",
   "Imports go only into osu!lazer again.": "Importe gehen wieder nur nach osu!lazer.",
+  "The maps go into your collection “{name}” as they arrive": "Die Maps kommen in deine Sammlung „{name}“, sobald sie da sind",
+  "{n} map added to “{name}”|{n} maps added to “{name}”": "{n} Map zu „{name}“ hinzugefügt|{n} Maps zu „{name}“ hinzugefügt",
 };

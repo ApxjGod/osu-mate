@@ -75,7 +75,7 @@ export class PpFarmView {
       const add = target.closest<HTMLElement>("[data-add-set]");
       if (add) return void openImport(`https://osu.ppy.sh/beatmapsets/${add.dataset.addSet}`);
       const card = target.closest<HTMLElement>("[data-view-map]");
-      if (card && target.closest(".br-play")) return playPreview({ id: Number(card.dataset.set), map: Number(card.dataset.viewMap) });
+      if (card && target.closest(".br-play")) return playPreview({ id: Number(card.dataset.set) });
       if (card) this.openCard(card);
     });
     this.el.addEventListener("keydown", (e) => {

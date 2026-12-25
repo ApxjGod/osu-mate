@@ -2962,7 +2962,7 @@ dependencies = [
 
 [[package]]
 name = "osu-mate"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "btleplug",
  "cc",
