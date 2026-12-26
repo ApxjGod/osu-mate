@@ -35,7 +35,7 @@ const LAZER_DB: &str = "client.realm";
 /// lazer's data folder on a normal install.
 pub fn default_lazer_dir() -> Option<PathBuf> {
     match std::env::consts::OS {
-        "linux" => crate::lazer_linux::data_dir(),
+        "linux" => crate::lazer_app::linux::data_dir(),
         "macos" => Some(Path::new(&var_os("HOME")?).join("Library/Application Support/osu")),
         _ => Some(Path::new(&var_os("APPDATA")?).join("osu")),
     }

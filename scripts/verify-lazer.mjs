@@ -1,46 +1,31 @@
-// Tests osu!mate's import with the installed osu!lazer and lists its version as tested in
-// lazer-compat.json — after a lazer update, osu!mate's import stays off until this has run and the
-// file is pushed (see src-tauri/src/lazer_import.rs). lazer must be closed.
+// Tries osu!mate's import with the osu!lazer that's installed (src-tauri/src/lazer_verify.rs) and puts its
+// version on the list of those it works with, lazer-compat.json. With any other version osu!mate doesn't
+// touch the library, so every update of lazer needs this once. Close lazer first.
 //
-//   npm run verify-lazer              test, and list the version if it passes
-//   npm run verify-lazer -- --check   only test
-//   npm run verify-lazer -- --push    test, list, then commit and push lazer-compat.json
-import { execFileSync } from "node:child_process";
+//   npm run verify-lazer                try it, and put it on the list
+//   npm run verify-lazer -- --check     only try it
+//   npm run verify-lazer -- --push      also commit and push the list
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const compatFile = join(root, "lazer-compat.json");
-const check = process.argv.includes("--check");
-const push = process.argv.includes("--push");
+const root = fileURLToPath(new URL("..", import.meta.url));
+const wants = (option) => process.argv.includes(`--${option}`);
 
-execFileSync("node", [join(root, "scripts", "build-sidecar.mjs"), "--if-missing"], { stdio: "inherit" });
-
-const test = "lazer_import::tests::verify_installed_lazer";
-try {
-  execFileSync("cargo", ["test", "--lib", test, "--", "--ignored", "--exact", "--nocapture", "--test-threads=1"], {
-    cwd: join(root, "src-tauri"),
-    stdio: "inherit",
-    env: { ...process.env, OSU_MATE_VERIFY_WRITE: check ? "" : "1" },
-  });
-} catch {
-  console.error("\nlazer failed the verification; osu!mate's import stays off for this version.");
-  process.exit(1);
+function run(program, args, env = {}) {
+  const { status } = spawnSync(program, args, { cwd: root, stdio: "inherit", env: { ...process.env, ...env } });
+  if (status !== 0) process.exit(status ?? 1);
 }
-if (check) process.exit(0);
 
-const newest = JSON.parse(readFileSync(compatFile, "utf8")).tested[0];
-console.log(`\nlisted: lazer ${newest.version}, schema ${newest.schema}, ${newest.date}`);
+run("node", ["scripts/build-sidecar.mjs", "--if-missing"]);
+run(
+  "cargo",
+  ["test", "--manifest-path", "src-tauri/Cargo.toml", "--lib", "lazer_verify::installed_lazer", "--", "--ignored", "--exact", "--nocapture"],
+  { OSU_MATE_VERIFY_WRITE: wants("check") ? "0" : "1" },
+);
 
-const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
-if (!git("status", "--porcelain", "--", "lazer-compat.json").trim()) {
-  console.log("lazer-compat.json already had it; nothing to commit.");
-} else if (push) {
-  git("add", "--", "lazer-compat.json");
-  git("commit", "-m", `lazer ${newest.version.replace(/-lazer$/, "")} tested with the import`, "--", "lazer-compat.json");
-  execFileSync("git", ["push"], { cwd: root, stdio: "inherit" });
-  console.log("pushed: every osu!mate installation picks it up from GitHub.");
-} else {
-  console.log("commit and push lazer-compat.json (or rerun with --push) so every osu!mate installation picks it up.");
+if (wants("push")) {
+  const { version } = JSON.parse(readFileSync(`${root}/lazer-compat.json`, "utf8")).tested[0];
+  run("git", ["commit", "-m", `Works with lazer ${version.replace("-lazer", "")}`, "--", "lazer-compat.json"]);
+  run("git", ["push"]);
 }

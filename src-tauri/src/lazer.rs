@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Read};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
 use rusqlite::types::Value as Sql;
@@ -384,7 +384,7 @@ mod tests {
     use super::*;
 
     /// A database and a file for it, gone afterwards.
-    struct Place(PathBuf);
+    struct Place(std::path::PathBuf);
 
     impl Place {
         fn new(name: &str) -> Self {

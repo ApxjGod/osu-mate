@@ -64,7 +64,7 @@ const EXTRACT_VERSION: u32 = 4;
 
 /// The installed lazer's resources assembly.
 fn resources_dll() -> Option<PathBuf> {
-    let dll = crate::lazer_import::installed()?.dir.join("osu.Game.Resources.dll");
+    let dll = crate::lazer_app::installed()?.dir.join("osu.Game.Resources.dll");
     dll.is_file().then_some(dll)
 }
 

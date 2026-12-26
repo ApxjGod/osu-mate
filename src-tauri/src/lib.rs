@@ -21,7 +21,9 @@ mod webhook;
 mod keys;
 mod lazer;
 mod lazer_import;
-mod lazer_linux;
+mod lazer_app;
+#[cfg(test)]
+mod lazer_verify;
 mod launch;
 mod storyboard;
 mod video;
@@ -131,6 +133,11 @@ impl AppState {
     }
 
     /// The bundled tested-lazer-versions list. This build does not use osu!mate's GitHub repo.
+    /// lazer's library at `storage`, to be changed.
+    fn change_lazer<T>(&self, storage: &std::path::Path, change: impl FnOnce(lazer_import::Changer) -> Result<T>) -> Result<T> {
+        change(lazer_import::Changer { storage, cache: &self.cache_dir, backups: &self.data_dir.join("lazer-backups"), compat: &self.compat() })
+    }
+
     fn compat(&self) -> lazer_import::Compat {
         lazer_import::Compat::bundled()
     }
@@ -270,7 +277,7 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: Value)
         s.save(&state.settings_path)?;
         s.clone()
     };
-    lazer_import::set_picked(updated.lazer_app_override());
+    lazer_app::set_picked(updated.lazer_app_override());
     state.refresh_storage();
     watch_plays(&app);
     Ok(updated)
@@ -751,7 +758,7 @@ fn inspect_lazer_path(path: String) -> Option<LazerInstall> {
 #[tauri::command]
 async fn inspect_lazer_app(path: String) -> Option<LazerApp> {
     tauri::async_runtime::spawn_blocking(move || {
-        lazer_import::installed_at(&PathBuf::from(path)).map(|l| LazerApp { path: l.source.to_string_lossy().into_owned(), version: l.version })
+        lazer_app::installed_at(&PathBuf::from(path)).map(|l| LazerApp { path: l.source.to_string_lossy().into_owned(), version: l.version })
     })
     .await
     .ok()
@@ -1693,8 +1700,7 @@ async fn put_collections_into_lazer(app: AppHandle, picks: Vec<collections::Pick
                 .storage()
                 .ok_or_else(|| Error::known("lazer-not-found", "osu!lazer's data folder wasn't found. Pick it in Settings."))?;
             let cols = collections::outgoing(&state.db(), &picks)?;
-            let compat = state.compat();
-            let done = lazer_import::put_collections(&storage, &state.cache_dir, &state.data_dir.join("lazer-backups"), &cols, &compat)?;
+            let done = state.change_lazer(&storage, |lazer| lazer.put_collections(&cols))?;
             {
                 let conn = state.db();
                 for d in &done {
@@ -1743,8 +1749,7 @@ async fn delete_sets_in_lazer(app: AppHandle, ids: Vec<String>) -> Result<LazerS
             if ids.is_empty() {
                 return Ok(LazerSetsDeleted { deleted: 0, skipped: 0 });
             }
-            let compat = state.compat();
-            let done = lazer_import::delete_sets(&storage, &state.cache_dir, &state.data_dir.join("lazer-backups"), &ids, &compat)?;
+            let done = state.change_lazer(&storage, |lazer| lazer.delete_sets(&ids))?;
             if let Err(e) = run_scan(&app, &state) {
                 eprintln!("[delete] library update after deleting in lazer: {e}");
             }
@@ -1838,12 +1843,12 @@ async fn save_file(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<O
 /// Has osu! import an .osk (it deletes the file afterwards) and says which osu! that is: lazer,
 /// unless only stable is there or only stable runs.
 fn give_to_osu(state: &AppState, file: &std::path::Path) -> Result<String> {
-    let lazer = lazer_import::installed();
+    let lazer = lazer_app::installed();
     let stable = state.settings().stable_override().or_else(paths::default_stable_dir).filter(|d| d.join("osu!.exe").is_file());
     let running = launch::running(lazer.as_ref().map(|l| l.dir.as_path()));
     match stable {
         Some(dir) if lazer.is_none() || (running.stable && !running.lazer) => launch::stable(&dir, Some(file)).map(|()| "osu!stable".into()),
-        _ => launch::lazer_with(Some(file)).map(|()| "osu!lazer".into()),
+        _ => launch::lazer(Some(file)).map(|()| "osu!lazer".into()),
     }
 }
 
@@ -2178,7 +2183,7 @@ fn launch_osu(state: State<'_, AppState>, client: String) -> Result<()> {
             let Some(dir) = dir else { return Err(Error::known("stable-not-found", "osu!stable wasn't found. Pick its folder in Settings.")) };
             launch::stable(&dir, None)
         }
-        _ => launch::lazer(),
+        _ => launch::lazer(None),
     }
 }
 
@@ -2192,7 +2197,7 @@ async fn close_lazer() -> Result<usize> {
 #[tauri::command]
 async fn close_osu(client: String) -> Result<usize> {
     tauri::async_runtime::spawn_blocking(move || {
-        let lazer = lazer_import::installed();
+        let lazer = lazer_app::installed();
         launch::close(&client, lazer.as_ref().map(|l| l.dir.as_path()))
     })
     .await
@@ -2203,7 +2208,7 @@ async fn close_osu(client: String) -> Result<usize> {
 #[tauri::command]
 async fn osu_running() -> Result<launch::Running> {
     tauri::async_runtime::spawn_blocking(|| {
-        let lazer = lazer_import::installed();
+        let lazer = lazer_app::installed();
         launch::running(lazer.as_ref().map(|l| l.dir.as_path()))
     })
     .await
@@ -2242,7 +2247,7 @@ async fn repair_lazer_sets(app: AppHandle) -> Result<RepairSummary> {
             let storage = state
                 .storage()
                 .ok_or_else(|| Error::known("lazer-not-found", "osu!lazer's data folder wasn't found. Pick it in Settings."))?;
-            let (finished, failed) = lazer_import::repair(&storage, &state.cache_dir, &state.data_dir.join("lazer-backups"), &state.compat())?;
+            let (finished, failed) = state.change_lazer(&storage, |lazer| lazer.repair())?;
             if finished > 0 {
                 if let Err(e) = run_scan(&app, &state) {
                     eprintln!("[repair] library update: {e}");
@@ -2567,8 +2572,8 @@ fn run_import(app: &AppHandle, state: &AppState, links: &[String], into_stable: 
             .ok_or_else(|| Error::known("lazer-not-found", "osu!lazer's data folder wasn't found. Pick it in Settings."))?;
         let st = lazer_import::status(Some(&storage), &compat);
         // lazer open: the sets go to it, it imports them itself
-        if let Some(reason) = st.reason.filter(|_| !st.handoff) {
-            return Err(Error::known(lazer_import::error_code(reason), st.message.unwrap_or_default()));
+        if !st.handoff {
+            st.check()?;
         }
         (storage, None)
     };
@@ -2718,11 +2723,8 @@ fn run_import(app: &AppHandle, state: &AppState, links: &[String], into_stable: 
         lazer_import::clear_staging(&staging);
         // lazer, looked at every other second: open (and which), and in a map
         let look = || {
-            let open = lazer_import::installed().filter(|l| lazer_import::can_hand_over(l) && lazer_import::lazer_running(&l.dir));
-            #[cfg(windows)]
+            let open = lazer_app::installed().filter(|l| lazer_import::can_hand_over(l) && launch::lazer_running(&l.dir));
             let playing = open.is_some() && launch::playing().is_some();
-            #[cfg(not(windows))]
-            let playing = false;
             (open, playing)
         };
         let (mut open, mut playing) = if songs.is_some() { (None, false) } else { look() };
@@ -2856,7 +2858,7 @@ fn run_import(app: &AppHandle, state: &AppState, links: &[String], into_stable: 
                 }
                 let paths: Vec<PathBuf> = batch.iter().map(|(_, _, p)| p.clone()).collect();
                 // the run's first batch also finishes sets an older osu!mate imported without details
-                let results = lazer_import::import(&storage, &state.cache_dir, &state.data_dir.join("lazer-backups"), &paths, !repaired, &compat);
+                let results = state.change_lazer(&storage, |lazer| lazer.import(&paths, !repaired));
                 repaired = true;
                 for p in &paths {
                     let _ = std::fs::remove_file(p);
@@ -3041,7 +3043,7 @@ pub fn run() {
             let cache_dir = app.path().app_cache_dir()?;
             let settings_path = config_dir.join("settings.json");
             let settings = Settings::load(&settings_path);
-            lazer_import::set_picked(settings.lazer_app_override());
+            lazer_app::set_picked(settings.lazer_app_override());
             online::set(settings.online);
             let conn = db::open(&data_dir.join("library.db"))?;
 

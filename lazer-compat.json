@@ -3,6 +3,11 @@
   "blocked": [],
   "tested": [
     {
+      "date": "2026-12-26",
+      "schema": 53,
+      "version": "2026.1223.1-lazer"
+    },
+    {
       "date": "2026-11-22",
       "schema": 52,
       "version": "2026.1117.0-lazer"

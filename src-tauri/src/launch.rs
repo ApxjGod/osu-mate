@@ -1,334 +1,294 @@
-//! Starting osu! from osu!mate (lazer or stable, the sidebar's Play button, which turns into Close
-//! while that osu! runs) and asking it to close (importing and deleting need lazer closed).
-//! Closing is always the game's own way out, as its window's close button does it, never a kill:
-//! lazer writes its database on the way out.
+//! osu! as a program that runs: starting it, seeing which of the two is open and on which map, and
+//! asking it to close. It's never stopped by force: lazer saves its library on the way out.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use crate::error::{Error, Result};
+use crate::lazer_app;
 
-/// Starts a program on its own, detached from osu!mate.
-fn spawn(mut cmd: Command, what: &str) -> Result<()> {
-    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+// ── starting ───────────────────────────────────────────────────────────────
+
+/// On its own: it goes on when osu!mate closes.
+fn start(mut game: Command, name: &str) -> Result<()> {
+    game.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // DETACHED_PROCESS: no console, and it lives on without osu!mate
-        cmd.creation_flags(0x0000_0008);
-    }
-    cmd.spawn().map(drop).map_err(|e| Error::known("launch-failed", format!("{what} couldn't be started: {e}")))
+    std::os::windows::process::CommandExt::creation_flags(&mut game, windows_sys::Win32::System::Threading::DETACHED_PROCESS);
+    game.spawn().map(drop).map_err(|why| Error::known("launch-failed", format!("{name} couldn't be started: {why}")))
 }
 
-/// Starts osu!lazer.
-pub fn lazer() -> Result<()> {
-    lazer_with(None)
+/// Starts osu!lazer. With a file it imports that; if it's already open, there.
+pub fn lazer(file: Option<&Path>) -> Result<()> {
+    let game = lazer_app::start(file).ok_or_else(|| Error::known("lazer-not-installed", "osu!lazer's installation wasn't found."))?;
+    start(game, "osu!lazer")
 }
 
-/// Starts osu!lazer, or with a file (an .osk) has it import that: the running osu! takes it over
-/// from the one started here, as when the file is opened from a folder.
-pub fn lazer_with(file: Option<&Path>) -> Result<()> {
-    #[cfg(windows)]
-    {
-        // Velopack's stub in the install's root starts the current version (and updates)
-        // a picked lazer: Velopack's stub above its program folder (where Update.exe is), else its osu!.exe
-        let picked = crate::lazer_import::picked().map(|_| crate::lazer_import::installed());
-        let exe = match picked {
-            Some(Some(l)) => {
-                let stub = l.dir.parent().filter(|p| p.join("Update.exe").is_file()).map(|p| p.join("osu!.exe"));
-                stub.into_iter().chain([l.dir.join("osu!.exe")]).find(|p| p.is_file())
-            }
-            Some(None) => None,
-            None => {
-                let root = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("osulazer");
-                [root.join("osu!.exe"), root.join("current").join("osu!.exe")].into_iter().find(|p| p.is_file())
-            }
-        };
-        // files are opened by the game itself (as Windows does it), not by Velopack's stub
-        let exe = exe.map(|e| match e.parent().map(|p| p.join("current").join("osu!.exe")) {
-            Some(game) if file.is_some() && game.is_file() => game,
-            _ => e,
-        });
-        let Some(exe) = exe else { return Err(Error::known("lazer-not-installed", "osu!lazer's installation wasn't found.")) };
-        let mut cmd = Command::new(&exe);
-        if let Some(dir) = exe.parent() {
-            cmd.current_dir(dir);
-        }
-        cmd.args(file);
-        spawn(cmd, "osu!lazer")
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let mut cmd = Command::new("/usr/bin/open");
-        // a picked lazer: its app bundle; else the one macOS knows as osu!
-        match crate::lazer_import::installed().filter(|_| crate::lazer_import::picked().is_some()).and_then(|l| {
-            l.dir.ancestors().find(|a| a.extension().is_some_and(|e| e == "app")).map(|a| a.to_path_buf())
-        }) {
-            Some(app) => cmd.arg("-a").arg(app),
-            None => cmd.args(["-a", "osu!"]),
-        };
-        cmd.args(file);
-        spawn(cmd, "osu!lazer")
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let Some(mut cmd) = crate::lazer_linux::launch_command() else {
-            return Err(Error::known("lazer-not-installed", "osu!lazer wasn't found (no Flatpak, AppImage or package)."));
-        };
-        if let Some(file) = file {
-            if cmd.get_program() == "flatpak" {
-                // the sandbox only sees files passed in this way
-                cmd = Command::new("flatpak");
-                cmd.args(["run", "--file-forwarding", "sh.ppy.osu", "@@"]).arg(file).arg("@@");
-            } else {
-                cmd.arg(file);
-            }
-        }
-        spawn(cmd, "osu!lazer")
-    }
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-    Err(Error::known("lazer-not-installed", "osu!lazer can't be started from here."))
-}
-
-/// Starts osu!stable from its folder (Windows; elsewhere it runs under Wine and isn't started from
-/// here).
+/// The same with the osu!stable in the folder `dir`.
 pub fn stable(dir: &Path, file: Option<&Path>) -> Result<()> {
-    let exe = dir.join("osu!.exe");
-    if !exe.is_file() {
-        return Err(Error::known("stable-not-found", "osu!stable's osu!.exe wasn't found in its folder."));
+    let refuse = |why: &str| Err(Error::known("stable-not-found", why));
+    let program = dir.join("osu!.exe");
+    if !program.is_file() {
+        return refuse("osu!stable's osu!.exe wasn't found in its folder.");
     }
+    if cfg!(not(windows)) {
+        return refuse("osu!stable can only be started from osu!mate on Windows.");
+    }
+    let mut game = Command::new(program);
+    game.current_dir(dir).args(file);
+    start(game, "osu!stable")
+}
+
+// ── what runs ──────────────────────────────────────────────────────────────
+
+pub struct Process {
+    pub id: u32,
+    /// its file; none if the system won't tell
+    pub program: Option<PathBuf>,
+}
+
+/// All that go by the name of osu!. None if the system doesn't say what runs.
+pub fn osu_processes() -> Option<Vec<Process>> {
     #[cfg(windows)]
-    {
-        let mut cmd = Command::new(&exe);
-        cmd.current_dir(dir);
-        cmd.args(file);
-        spawn(cmd, "osu!stable")
-    }
+    return windows::processes_named("osu!.exe");
     #[cfg(not(windows))]
-    {
-        let _ = (exe, file);
-        Err(Error::known("stable-not-found", "osu!stable can only be started from osu!mate on Windows."))
+    if cfg!(target_os = "macos") {
+        let list = Command::new("/bin/ps").args(["-axo", "pid=,comm="]).output().ok().filter(|list| list.status.success())?;
+        Some(from_ps(&String::from_utf8_lossy(&list.stdout)))
+    } else {
+        // lazer has this name in an AppImage, a Flatpak and as a package
+        let is_osu = |id: &u32| std::fs::read_to_string(format!("/proc/{id}/comm")).is_ok_and(|name| name.trim() == "osu!");
+        let ids = std::fs::read_dir("/proc").ok()?.flatten().filter_map(|entry| entry.file_name().to_str()?.parse().ok());
+        Some(ids.filter(is_osu).map(|id| Process { id, program: std::fs::read_link(format!("/proc/{id}/exe")).ok() }).collect())
     }
 }
 
-/// Which osu! is running right now.
-#[derive(Debug, Clone, Copy, Default, serde::Serialize)]
+/// lazer's among the lines "<id> <program>" of a Mac's process list.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn from_ps(list: &str) -> Vec<Process> {
+    let split = list.lines().filter_map(|line| line.trim().split_once(' '));
+    let osu = split.map(|(id, program)| (id, program.trim())).filter(|(_, program)| *program == "osu!" || program.to_lowercase().contains("osu!.app/contents/macos/"));
+    osu.filter_map(|(id, program)| Some(Process { id: id.parse().ok()?, program: Some(program.into()) })).collect()
+}
+
+/// Whether this is lazer (installed in `lazer`) and not stable, whose program has the same name on
+/// Windows. None: can't be told.
+fn is_lazer(process: &Process, lazer: Option<&Path>) -> Option<bool> {
+    if cfg!(not(windows)) {
+        return Some(true);
+    }
+    let program = process.program.as_ref()?.to_string_lossy().to_lowercase();
+    // the folder above has the updater's program
+    Some(lazer.is_some_and(|dir| program.starts_with(&dir.parent().unwrap_or(dir).to_string_lossy().to_lowercase())))
+}
+
+/// Whether the lazer in `dir` may be running. Its library must not be touched then, so when in doubt
+/// it is.
+pub fn lazer_running(dir: &Path) -> bool {
+    osu_processes().is_none_or(|all| all.iter().any(|process| is_lazer(process, Some(dir)) != Some(false)))
+}
+
+#[derive(Clone, Copy, Debug, Default, serde::Serialize)]
 pub struct Running {
     pub lazer: bool,
     pub stable: bool,
 }
 
-/// Which osu! runs (`install`: lazer's install, to tell its `osu!.exe` from stable's). stable only
-/// counts on Windows.
-pub fn running(install: Option<&Path>) -> Running {
-    #[cfg(windows)]
-    {
-        let (lazer, stable) = osu_pids(install);
-        Running { lazer: !lazer.is_empty(), stable: !stable.is_empty() }
-    }
-    #[cfg(not(windows))]
-    {
-        Running { lazer: install.is_some_and(crate::lazer_import::lazer_running), stable: false }
-    }
+/// What's open; `lazer` is the folder lazer is installed in.
+pub fn running(lazer: Option<&Path>) -> Running {
+    let all = osu_processes().unwrap_or_default();
+    let any = |wanted: bool| all.iter().any(|process| is_lazer(process, lazer) == Some(wanted));
+    Running { lazer: any(true), stable: any(false) }
 }
 
-/// The map in an osu! window's title. Both games put it there while you're in one ("osu! - Artist -
-/// Title [Difficulty]") and are plain "osu!" everywhere else.
-fn map_in_title(title: &str) -> Option<&str> {
-    let (game, map) = title.split_once(" - ")?;
-    (game.trim_end().starts_with("osu!") && !map.trim().is_empty()).then(|| map.trim())
-}
-
-/// The map being played in osu! right now, off its window's title; None in its menus, or when it
-/// isn't running (or not on Windows).
-#[cfg(windows)]
+/// The map being played, "Artist - Title [Difficulty]"; none in the menus. Only on Windows.
 pub fn playing() -> Option<String> {
-    use windows_sys::core::BOOL;
-    use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM};
-    use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible};
-
-    // SAFETY: `found` outlives the EnumWindows call it's passed to; buffers sized as documented
-    unsafe extern "system" fn look(hwnd: HWND, found: LPARAM) -> BOOL {
-        if IsWindowVisible(hwnd) == 0 {
-            return 1;
-        }
-        let mut buf = [0u16; 512];
-        let n = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
-        let title = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
-        let Some(map) = map_in_title(&title) else { return 1 };
-        // a browser tab can be called that too: only the game's own window counts
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(hwnd, &mut pid);
-        let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if proc.is_null() {
-            return 1;
-        }
-        let mut path = [0u16; 1024];
-        let mut size = path.len() as u32;
-        let ok = QueryFullProcessImageNameW(proc, PROCESS_NAME_WIN32, path.as_mut_ptr(), &mut size) != 0;
-        CloseHandle(proc);
-        if ok && String::from_utf16_lossy(&path[..size as usize]).to_lowercase().ends_with("\\osu!.exe") {
-            *(found as *mut Option<String>) = Some(map.to_string());
-            return 0;
-        }
-        1
-    }
-    let mut found: Option<String> = None;
-    unsafe { EnumWindows(Some(look), &mut found as *mut Option<String> as LPARAM) };
-    found
+    #[cfg(windows)]
+    return windows::visible().into_iter().find_map(|window| {
+        let map = map_in(&window.title())?.to_owned();
+        // anything can have such a title, like a video about it
+        let program = windows::program(window.process)?;
+        program.file_name().is_some_and(|name| name.eq_ignore_ascii_case("osu!.exe")).then_some(map)
+    });
+    #[cfg(not(windows))]
+    None
 }
 
-/// how often closing is asked for at most, and how long it waits for the game to go each time
-const CLOSE_TRIES: usize = 4;
-const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_millis(900);
+/// Both games add the map to their title, "osu!", while it's played.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn map_in(title: &str) -> Option<&str> {
+    let map = title.strip_prefix("osu!")?.trim_start().strip_prefix("- ")?.trim();
+    (!map.is_empty()).then_some(map)
+}
 
-/// Asks a running osu! ("lazer" or "stable") to close, as often as it takes: lazer answers the
-/// first request with "Are you sure?" (which a second one confirms), and from a screen deeper in it
-/// first goes back. Asks again while it still runs, up to CLOSE_TRIES times; how many windows (or
-/// processes) were asked in all, 0 when it wasn't running. The caller still watches whether it
-/// went (its exit animation takes a moment).
-pub fn close(client: &str, install: Option<&Path>) -> usize {
-    let still = |r: Running| if client == "stable" { r.stable } else { r.lazer };
+// ── closing ────────────────────────────────────────────────────────────────
+
+/// Asks "lazer" or "stable" to close, a few times: lazer first goes back to its menu and then wants
+/// to know if you're sure, to which asking again is a yes. Returns how often something was asked:
+/// 0 if it isn't open. It may still take a moment to go.
+pub fn close(game: &str, lazer: Option<&Path>) -> usize {
+    let wanted = game != "stable";
+    let open = || osu_processes().unwrap_or_default().into_iter().filter(|process| is_lazer(process, lazer) == Some(wanted)).map(|process| process.id).collect::<Vec<_>>();
     let mut asked = 0;
-    for _ in 0..CLOSE_TRIES {
-        let n = close_once(client, install);
-        if n == 0 {
-            break;
-        }
-        asked += n;
-        // gone within the wait: done; else ask again
-        let mut waited = std::time::Duration::ZERO;
-        while waited < CLOSE_WAIT {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            waited += std::time::Duration::from_millis(100);
-            if !still(running(install)) {
+    for _ in 0..4 {
+        let now = ask_to_close(&open());
+        asked += now;
+        // gone within a second, or asked again
+        for _ in 0..9 {
+            if now == 0 || open().is_empty() {
                 return asked;
             }
+            std::thread::sleep(Duration::from_millis(100));
         }
     }
     asked
 }
 
-/// One request to close (what Alt+F4 or the window's close button does once).
-fn close_once(client: &str, install: Option<&Path>) -> usize {
-    #[cfg(windows)]
-    {
-        let (lazer, stable) = osu_pids(install);
-        windows_close(if client == "stable" { stable } else { lazer })
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let _ = install;
-        if client == "stable" {
-            return 0;
-        }
-        let ok = Command::new("/usr/bin/osascript").args(["-e", "tell application \"osu!\" to quit"]).status().is_ok_and(|s| s.success());
-        usize::from(ok)
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let _ = install;
-        if client == "stable" {
-            return 0;
-        }
-        crate::lazer_linux::close()
-    }
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-    {
-        let _ = (client, install);
-        0
-    }
-}
-
-/// The running `osu!.exe` processes, lazer's (from its install folder) and stable's (any other).
-#[cfg(windows)]
-fn osu_pids(install: Option<&Path>) -> (Vec<u32>, Vec<u32>) {
-    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
-    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
-    };
-    use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
-
-    let lazer_root = install.map(|i| i.parent().unwrap_or(i).to_string_lossy().to_lowercase());
-    let (mut lazer, mut stable) = (Vec::new(), Vec::new());
-    // SAFETY: plain Win32 calls on handles opened and closed here; buffers sized as documented
-    unsafe {
-        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if snap == INVALID_HANDLE_VALUE {
-            return (lazer, stable);
-        }
-        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
-        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
-        let mut ok = Process32FirstW(snap, &mut entry) != 0;
-        while ok {
-            let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
-            if String::from_utf16_lossy(&entry.szExeFile[..len]).eq_ignore_ascii_case("osu!.exe") {
-                let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, entry.th32ProcessID);
-                if !proc.is_null() {
-                    let mut buf = [0u16; 1024];
-                    let mut size = buf.len() as u32;
-                    if QueryFullProcessImageNameW(proc, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut size) != 0 {
-                        let path = String::from_utf16_lossy(&buf[..size as usize]).to_lowercase();
-                        if lazer_root.as_ref().is_some_and(|r| path.starts_with(r.as_str())) {
-                            lazer.push(entry.th32ProcessID);
-                        } else {
-                            stable.push(entry.th32ProcessID);
-                        }
-                    }
-                    CloseHandle(proc);
-                }
-            }
-            ok = Process32NextW(snap, &mut entry) != 0;
-        }
-        CloseHandle(snap);
-    }
-    (lazer, stable)
-}
-
-/// Posts WM_CLOSE to the processes' visible top-level windows: what their close button does.
-#[cfg(windows)]
-fn windows_close(pids: Vec<u32>) -> usize {
-    use windows_sys::Win32::Foundation::{HWND, LPARAM};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE};
-
-    struct Search {
-        pids: Vec<u32>,
-        asked: usize,
-    }
-    unsafe extern "system" fn each(hwnd: HWND, data: LPARAM) -> i32 {
-        // SAFETY: `data` is the &mut Search passed to EnumWindows below, alive for the whole call
-        let search = unsafe { &mut *(data as *mut Search) };
-        let mut pid = 0u32;
-        // SAFETY: a window handle EnumWindows gave, and a u32 to write to
-        unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
-        // SAFETY: as above
-        if search.pids.contains(&pid) && unsafe { IsWindowVisible(hwnd) } != 0 && unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) } != 0 {
-            search.asked += 1;
-        }
-        1
-    }
-
-    let mut search = Search { pids, asked: 0 };
-    if search.pids.is_empty() {
+/// What the close button does, once.
+fn ask_to_close(processes: &[u32]) -> usize {
+    if processes.is_empty() {
         return 0;
     }
-    // SAFETY: the callback only reads and writes `search`, which outlives the call
-    unsafe { EnumWindows(Some(each), &mut search as *mut Search as LPARAM) };
-    search.asked
+    #[cfg(windows)]
+    return windows::visible().iter().filter(|window| processes.contains(&window.process) && window.close()).count();
+    #[cfg(not(windows))]
+    {
+        let done = |command: &mut Command| command.status().is_ok_and(|ended| ended.success());
+        if cfg!(target_os = "macos") {
+            usize::from(done(Command::new("/usr/bin/osascript").args(["-e", "tell application \"osu!\" to quit"])))
+        } else {
+            processes.iter().filter(|id| done(Command::new("kill").args(["-TERM", &id.to_string()]))).count()
+        }
+    }
+}
+
+/// Windows' processes and windows.
+#[cfg(windows)]
+mod windows {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::path::PathBuf;
+
+    use windows_sys::Win32::Foundation::{HWND, INVALID_HANDLE_VALUE, LPARAM};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+    use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE};
+
+    use super::Process;
+
+    pub fn processes_named(name: &str) -> Option<Vec<Process>> {
+        // SAFETY: the snapshot belongs to nobody else, so the handle may close it
+        let snapshot = unsafe {
+            let handle = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            (handle != INVALID_HANDLE_VALUE).then(|| OwnedHandle::from_raw_handle(handle))?
+        };
+        // SAFETY: all zeros are a valid entry
+        let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
+        entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+        let mut found = Vec::new();
+        // SAFETY: the entry says how big it is, the handle is open
+        let mut more = unsafe { Process32FirstW(snapshot.as_raw_handle(), &mut entry) } != 0;
+        while more {
+            let length = entry.szExeFile.iter().position(|unit| *unit == 0).unwrap_or(entry.szExeFile.len());
+            if String::from_utf16_lossy(&entry.szExeFile[..length]).eq_ignore_ascii_case(name) {
+                found.push(Process { id: entry.th32ProcessID, program: program(entry.th32ProcessID) });
+            }
+            // SAFETY: as above
+            more = unsafe { Process32NextW(snapshot.as_raw_handle(), &mut entry) } != 0;
+        }
+        Some(found)
+    }
+
+    /// The file a process runs.
+    pub fn program(process: u32) -> Option<PathBuf> {
+        let mut path = [0u16; 1024];
+        let mut length = path.len() as u32;
+        // SAFETY: the handle is closed with `process`; `length` is the buffer's, then the path's
+        let known = unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process);
+            let process = (!handle.is_null()).then(|| OwnedHandle::from_raw_handle(handle))?;
+            QueryFullProcessImageNameW(process.as_raw_handle(), PROCESS_NAME_WIN32, path.as_mut_ptr(), &mut length) != 0
+        };
+        known.then(|| OsString::from_wide(&path[..length as usize]).into())
+    }
+
+    pub struct Window {
+        handle: HWND,
+        pub process: u32,
+    }
+
+    impl Window {
+        pub fn title(&self) -> String {
+            let mut title = [0u16; 512];
+            // SAFETY: the buffer is as long as said; a window that's gone has no title
+            let length = unsafe { GetWindowTextW(self.handle, title.as_mut_ptr(), title.len() as i32) };
+            String::from_utf16_lossy(&title[..length.max(0) as usize])
+        }
+
+        /// Whether it got the message.
+        pub fn close(&self) -> bool {
+            // SAFETY: only a message, and one to a window that's gone just fails
+            unsafe { PostMessageW(self.handle, WM_CLOSE, 0, 0) != 0 }
+        }
+    }
+
+    pub fn visible() -> Vec<Window> {
+        unsafe extern "system" fn add(handle: HWND, list: LPARAM) -> i32 {
+            // SAFETY: `list` is the one below, which nobody else uses until EnumWindows returns
+            unsafe {
+                if IsWindowVisible(handle) != 0 {
+                    let mut process = 0;
+                    GetWindowThreadProcessId(handle, &mut process);
+                    (*(list as *mut Vec<Window>)).push(Window { handle, process });
+                }
+            }
+            1
+        }
+        let mut list = Vec::new();
+        // SAFETY: `add` gets what it expects
+        unsafe { EnumWindows(Some(add), &raw mut list as LPARAM) };
+        list
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::map_in_title;
+    use super::*;
 
     #[test]
-    fn the_map_is_in_the_title_only_while_playing() {
-        assert_eq!(map_in_title("osu! - xi - FREEDOM DiVE [FOUR DIMENSIONS]"), Some("xi - FREEDOM DiVE [FOUR DIMENSIONS]"));
-        // stable has two spaces
-        assert_eq!(map_in_title("osu!  - xi - Halcyon [Extra]"), Some("xi - Halcyon [Extra]"));
-        assert_eq!(map_in_title("osu!"), None);
-        assert_eq!(map_in_title("osu! - "), None);
-        assert_eq!(map_in_title("Notes - osu! - xi"), None);
+    fn maps_in_titles() {
+        for (title, map) in [
+            ("osu! - xi - FREEDOM DiVE [FOUR DIMENSIONS]", Some("xi - FREEDOM DiVE [FOUR DIMENSIONS]")),
+            // stable's
+            ("osu!  - xi - Halcyon [Extra]", Some("xi - Halcyon [Extra]")),
+            ("osu!", None),
+            ("osu! - ", None),
+            ("osu!mate - Library", None),
+            ("Notes - osu! - xi", None),
+        ] {
+            assert_eq!(map_in(title), map, "{title}");
+        }
+    }
+
+    #[test]
+    fn a_macs_processes() {
+        let list = "  1 /sbin/launchd\n 20 /Applications/osu!.app/Contents/MacOS/osu!\n 31 osu!\n 44 /Applications/osu!mate.app/Contents/MacOS/osu-mate\n";
+        assert_eq!(from_ps(list).iter().map(|process| process.id).collect::<Vec<_>>(), [20, 31]);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn lazer_is_told_from_stable() {
+        let process = |program: Option<&str>| Process { id: 1, program: program.map(PathBuf::from) };
+        let lazer = Some(Path::new(r"C:\Apps\osulazer\current"));
+        for (program, is) in [(Some(r"c:\apps\OSULAZER\osu!.exe"), Some(true)), (Some(r"C:\Apps\osulazer\current\osu!.exe"), Some(true)), (Some(r"C:\Apps\osu!\osu!.exe"), Some(false)), (None, None)] {
+            assert_eq!(is_lazer(&process(program), lazer), is, "{program:?}");
+        }
+        assert_eq!(is_lazer(&process(Some("osu!.exe")), None), Some(false));
+        // this test itself
+        let own = std::env::current_exe().unwrap();
+        let mine = windows::processes_named(&own.file_name().unwrap().to_string_lossy()).unwrap();
+        assert!(mine.iter().any(|process| process.id == std::process::id() && process.program.as_ref() == Some(&own)));
     }
 }

@@ -107,7 +107,6 @@ export const rust: Record<string, string> = {
   "A collection needs a name.": "Eine Sammlung braucht einen Namen.",
   "A goal needs an id and the time it was set.": "Ein Ziel braucht eine ID und den Zeitpunkt, an dem es gesetzt wurde.",
   "That goal is too big.": "Dieses Ziel ist zu groß.",
-  "No executable dir": "Kein Programmordner",
   "Dropped for newer thumbnails": "Für neuere Vorschaubilder verworfen",
 
   // starting osu! (launch.rs)
@@ -116,8 +115,6 @@ export const rust: Record<string, string> = {
   "tosu wasn't found. Pick tosu.exe in Settings.": "tosu wurde nicht gefunden. Wähle tosu.exe in den Einstellungen.",
   // tries at maps (attempts.rs)
   "That try doesn't look right.": "Dieser Versuch sieht nicht richtig aus.",
-  "osu!lazer wasn't found (no Flatpak, AppImage or package).": "osu!lazer wurde nicht gefunden (kein Flatpak, AppImage oder Paket).",
-  "osu!stable can only be started from osu!mate on Windows.": "osu!stable lässt sich nur unter Windows aus osu!mate starten.",
   "That isn't a clip OBS saved.": "Das ist kein Clip, den OBS gespeichert hat.",
 
   // the heart rate monitor
