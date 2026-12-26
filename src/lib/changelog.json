@@ -1,5 +1,19 @@
 [
   {
+    "version": "1.8.1",
+    "date": "2026-12-26",
+    "en": [
+      "Changed: osu!mate has its own licence now. It's still free to use.",
+      "Changed: The window for mixing skins is rebuilt.",
+      "New: The licences of the projects osu!mate builds on are installed with it, in the folder \"licenses\"."
+    ],
+    "de": [
+      "Geändert: osu!mate hat jetzt eine eigene Lizenz. Es bleibt kostenlos.",
+      "Geändert: Das Fenster zum Mischen von Skins ist neu gebaut.",
+      "Neu: Die Lizenzen der Projekte, auf denen osu!mate aufbaut, werden mitinstalliert, im Ordner „licenses“."
+    ]
+  },
+  {
     "version": "1.8.0",
     "date": "2026-12-26",
     "en": [
