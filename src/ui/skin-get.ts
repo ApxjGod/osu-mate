@@ -1,7 +1,7 @@
 /* skin-get.ts — a community skin into osu!, or as a file into Downloads. One at a time per skin;
  * every button for it ([data-skin-get]) shows how far it is. */
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, asApiError, onSkinProgress } from "../lib/api";
+import { api, asApiError, onSkinProgress, type SkinFile } from "../lib/api";
 import { needOnline } from "../lib/consent";
 import { esc } from "../lib/format";
 import { t } from "../lib/i18n";
@@ -12,6 +12,9 @@ import { icon } from "./icons";
 export const isElsewhere = (slug: string): boolean => slug.includes("/");
 export const skinSite = (slug: string): string => (isElsewhere(slug) ? slug.split("/")[0] : "osuskins.org");
 export const skinPage = (slug: string): string => (isElsewhere(slug) ? `https://${slug.split("/").map(encodeURIComponent).join("/")}` : `https://osuskins.org/skin/${encodeURIComponent(slug)}`);
+
+/** A skin file on this PC that's being tried. */
+export const isFile = (slug: string): boolean => slug.startsWith("file:");
 
 /** Opens a page in the browser, and says so when that doesn't work. */
 export const openPage = (url: string): void => void openUrl(url).catch((e) => toast(asApiError(e).message, { kind: "danger" }));
@@ -39,7 +42,7 @@ export function syncSkinButtons(slug: string): void {
 }
 
 export async function getSkin(s: { slug: string; name: string }, toOsu: boolean): Promise<void> {
-  if (coming.has(s.slug) || !(await needOnline()) || coming.has(s.slug)) return;
+  if (coming.has(s.slug) || !(isFile(s.slug) || (await needOnline())) || coming.has(s.slug)) return;
   if (isElsewhere(s.slug)) return openPage(skinPage(s.slug));
   if (!listening) {
     listening = true;
@@ -66,6 +69,16 @@ export async function getSkin(s: { slug: string; name: string }, toOsu: boolean)
   } finally {
     coming.delete(s.slug);
     syncSkinButtons(s.slug);
+  }
+}
+
+/** Has the player pick a skin file to try. */
+export async function pickSkinFile(): Promise<SkinFile | null> {
+  try {
+    return await api.openSkinFile(t("Try a skin file"), t("osu! skin"));
+  } catch (e) {
+    toast(asApiError(e).message, { kind: "danger", timeout: 6000 });
+    return null;
   }
 }
 

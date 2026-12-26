@@ -302,6 +302,7 @@ pub fn run() {
             commands::skins::search_skin_catalog,
             commands::skins::skin_preview,
             commands::skins::skin_pieces,
+            commands::skins::open_skin_file,
             commands::skins::get_skin,
             commands::skins::add_skin_file,
             commands::skins::save_skin,

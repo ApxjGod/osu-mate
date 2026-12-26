@@ -251,6 +251,13 @@ class Player {
     }
   }
 
+  /** Pauses it, also a song that's only on its way. */
+  pause(): void {
+    if (this.leaving) return this.toggle();
+    this.paused = true;
+    this.audio.pause();
+  }
+
   stop(): void {
     this.job++;
     this.leaving = null;

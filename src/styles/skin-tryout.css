@@ -1,5 +1,5 @@
 /* A community skin on the playfield (views/skin-tryout.ts) */
-.skin-try-panel { display: flex; flex-direction: column; width: min(1180px, 100%, calc((100vh - 300px) * 1.7)); min-width: min(720px, 100%); overflow: hidden; scrollbar-gutter: auto; outline: none; }
+.skin-try-panel { position: relative; display: flex; flex-direction: column; width: min(1180px, 100%, calc((100vh - 300px) * 1.7)); min-width: min(720px, 100%); overflow: hidden; scrollbar-gutter: auto; outline: none; }
 .skin-try-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; }
 .skin-try-step { display: flex; gap: 2px; }
 .skin-try-who { flex: 1; min-width: 0; padding-left: 4px; }
@@ -19,7 +19,16 @@
 .skin-try-note img { max-width: 100%; max-height: calc(100% - 40px); min-height: 0; object-fit: contain; border-radius: var(--r-lg); }
 .skin-try-note.busy { background: rgba(0, 0, 0, .25); }
 
-.skin-try-foot { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+/* only a picture of it: that has the place of the song and the pieces, too, so the window stays as large */
+.skin-try.still .skin-try-head { position: relative; z-index: 1; }
+.skin-try.still .skin-try-stage { position: static; background: none; }
+.skin-try.still .skin-try-stage > :is(canvas, .skin-try-bg) { display: none; }
+.skin-try.still :is(.skin-try-foot, .skin-try-pieces) { visibility: hidden; }
+.skin-try.still .skin-try-note { gap: 10px; padding-top: 76px; background: none; color: var(--t1); }
+.skin-try.still .skin-try-note img { max-height: calc(100% - 120px); margin-bottom: 8px; }
+.skin-try-how { color: var(--t3); }
+
+.skin-try-foot { display: flex; min-height: 66px; align-items: center; gap: 12px; padding: 12px 14px; }
 .skin-try-play .ic-pause, .skin-try.playing .skin-try-play .ic-play { display: none; }
 .skin-try.playing .skin-try-play .ic-pause { display: block; }
 .skin-try-song { flex: 1 1 220px; min-width: 0; font-size: var(--fs-13); line-height: 1.5; }

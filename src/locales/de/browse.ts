@@ -30,7 +30,6 @@ export const browse: Record<string, string> = {
   "Position": "Position",
   "Getting the skin…": "Hole den Skin…",
   "Couldn't get this skin: {error}": "Der Skin konnte nicht geholt werden: {error}",
-  "This skin has no pieces to play with yet. Its page has more pictures.": "Von diesem Skin gibt es noch keine Teile zum Ausprobieren. Auf seiner Seite sind mehr Bilder.",
   "Your library has no osu! maps to try it on.": "In deiner Bibliothek ist keine osu!-Map, auf der er sich ausprobieren lässt.",
   "More than {n} of your maps with about these stars": "Mehr als {n} deiner Maps mit etwa diesen Sternen",
   "One of your tries ended there|{n} of your tries ended there": "Einer deiner Versuche endete dort|{n} deiner Versuche endeten dort",
@@ -94,4 +93,10 @@ export const browse: Record<string, string> = {
   "Your library has no maps to try it on.": "In deiner Bibliothek ist keine Map, um ihn auszuprobieren.",
   "Made-up notes on the beat: your library has no map for this.": "Erfundene Noten im Takt: Deine Bibliothek hat keine Map dafür.",
   "{n} download|{n} downloads": "{n} Download|{n} Downloads",
+  "Try a skin file": "Skin-Datei ausprobieren",
+  "{site} only lets you download skins on its page, so this one can't play here yet.": "{site} erlaubt Downloads nur auf der eigenen Seite, deshalb kann dieser Skin hier noch nicht spielen.",
+  "osu!mate can't download this skin itself, so it can't play here yet.": "osu!mate kann diesen Skin nicht selbst herunterladen, deshalb kann er hier noch nicht spielen.",
+  "Get it on its page, then open the file here to try it.": "Hol ihn auf seiner Seite und öffne dann die Datei hier, um ihn auszuprobieren.",
+  "Open a downloaded skin": "Heruntergeladenen Skin öffnen",
+  "The pieces of this skin couldn't be shown.": "Die Teile dieses Skins konnten nicht gezeigt werden.",
 };

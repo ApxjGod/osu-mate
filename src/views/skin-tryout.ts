@@ -16,7 +16,7 @@ import { closeAnimated, toast } from "../ui/controls";
 import { demoChart, MANIA } from "../ui/demo-chart";
 import { type Field, openField } from "../ui/fields";
 import { icon } from "../ui/icons";
-import { getSkin, isElsewhere, openPage, skinButton, skinPage } from "../ui/skin-get";
+import { getSkin, isElsewhere, isFile, openPage, pickSkinFile, skinButton, skinPage, skinSite } from "../ui/skin-get";
 
 export interface CommunitySkin {
   slug: string;
@@ -41,7 +41,7 @@ const MODES = [["standard", "osu!"], ["taiko", "taiko"], ["catch", "catch"], ["m
 type Got = { bundle: SkinPreview } | { pieces: SkinPieces } | null;
 async function fetchSkin(s: CommunitySkin, mode: number): Promise<Got> {
   if (isElsewhere(s.slug)) return null;
-  if (!mode && s.playable !== false) {
+  if (!mode && !isFile(s.slug) && s.playable !== false) {
     const bundle = await api.skinPreview(s.slug).catch((e) => {
       if (asApiError(e).code !== "skin-preview") throw e;
       return null;
@@ -117,6 +117,12 @@ export function openSkinTryout(skins: CommunitySkin[], at: number, mode: number 
   open = new SkinTryout(skins, at, mode, changed);
 }
 
+/** Has the player pick a skin file and opens it. */
+export async function trySkinFile(): Promise<void> {
+  const skin = await pickSkinFile();
+  if (skin) openSkinTryout([skin], 0, null, () => {});
+}
+
 class SkinTryout {
   private readonly el = document.createElement("div");
   private readonly before = player.session();
@@ -132,6 +138,14 @@ class SkinTryout {
   private mode = 0;
   /** what the osu!mania skin is made for */
   private keys = 4;
+  /** there's nothing to play: only a picture, and no song */
+  private still = false;
+  /** a song was started in here, not what the player had on */
+  private started = false;
+  /** a map has to be found for the ruleset */
+  private needsMap = true;
+  /** the song waits, as there was only a picture */
+  private waits = false;
   /** the library has no map for it: made-up notes on a song's beat */
   private demo = false;
   private raf = 0;
@@ -140,7 +154,7 @@ class SkinTryout {
   private closed = false;
 
   constructor(
-    private readonly skins: CommunitySkin[],
+    private skins: CommunitySkin[],
     private at: number,
     private readonly wanted: number | null,
     private readonly changed: (s: CommunitySkin) => void,
@@ -177,8 +191,6 @@ class SkinTryout {
     this.el.querySelector<HTMLElement>(".skin-try-panel")!.focus({ preventScroll: true });
     this.bind();
     this.showSkin();
-    // which keys a mania skin is for isn't known yet
-    if (this.mode !== MANIA) this.nextMap();
     const frame = () => {
       this.draw();
       this.raf = requestAnimationFrame(frame);
@@ -206,7 +218,6 @@ class SkinTryout {
     if (mode === this.mode) return;
     this.picked = mode;
     this.showSkin();
-    if (mode !== MANIA) this.nextMap();
   }
   /** the ruleset one went to in here */
   private picked: number | null = null;
@@ -214,6 +225,14 @@ class SkinTryout {
   private step(by: number): void {
     this.at = (this.at + by + this.skins.length) % this.skins.length;
     this.showSkin();
+  }
+
+  /** One from this PC, after the one that's shown. */
+  private async openFile(): Promise<void> {
+    const skin = await pickSkinFile();
+    if (!skin || this.closed) return;
+    this.skins = [...this.skins.slice(0, this.at + 1), skin, ...this.skins.slice(this.at + 1)];
+    this.step(1);
   }
 
   private showSkin(): void {
@@ -226,15 +245,24 @@ class SkinTryout {
       // what's on the playfield isn't for this ruleset
       this.data = this.field = null;
       this.mapIdx = -1;
+      this.needsMap = true;
     }
-    this.$(".skin-try-modes").innerHTML = own.length > 1 ? own.map((one) => `<button type="button" data-ruleset="${one}" class="${one === mode ? "active" : ""}">${MODES[one][1]}</button>`).join("") : "";
+    const fromFile = isFile(s.slug);
+    for (const act of ["save", "file", "page"]) this.$(`[data-act="${act}"]`).hidden = fromFile;
+    // there's only its page for those
+    if (isElsewhere(s.slug)) this.$('[data-act="file"]').hidden = true;
+    this.$(".skin-try-step").hidden = this.skins.length < 2;
+    this.$(".skin-try-modes").innerHTML = own.length > 1 && !isElsewhere(s.slug) ? own.map((one) => `<button type="button" data-ruleset="${one}" class="${one === mode ? "active" : ""}">${MODES[one][1]}</button>`).join("") : "";
     this.$("#skin-try-name").textContent = s.name;
     this.$(".skin-try-sub").textContent = [s.creator && t("by {creator}", { creator: s.creator }), s.modes?.join(" · "), s.downloads && s.downloads >= (s.uses ?? 0) ? tn(s.downloads, "{n} download", "{n} downloads") : s.uses ? `${num(s.uses)} ${t("uses")}` : ""].filter(Boolean).join("  ·  ");
     this.syncSaved();
     this.$(".skin-try-get").innerHTML = skinButton(s.slug, " btn-primary");
-    this.changed(s);
+    if (!fromFile) this.changed(s);
+    if (isElsewhere(s.slug)) return this.showPicture();
     this.note(t("Getting the skin…"), true);
     this.$(".skin-try-pieces").innerHTML = "";
+    // which keys a mania skin is for isn't known yet
+    if (this.needsMap && mode !== MANIA && !this.still) this.nextMap();
     const load = async () => {
       this.list = await loadSkinList().catch(() => this.list);
       const got = await skinFor(s, mode);
@@ -254,7 +282,7 @@ class SkinTryout {
         const shown = mode && "pieces" in got ? shownPieces(got.pieces) : PIECES.flatMap((n): [string, string][] => (byName.has(n) ? [[n, byName.get(n)!]] : []));
         this.$(".skin-try-pieces").innerHTML = shown.map(([n, url]) => `<span data-tip="${esc(n)}"><img src="${url}" alt="${esc(n)}" crossorigin="anonymous" /></span>`).join("");
         const keys = "pieces" in got ? got.pieces.keys : 4;
-        if (mode === MANIA && (!this.data || this.keys !== keys)) {
+        if (this.needsMap || (mode === MANIA && (!this.data || this.keys !== keys))) {
           this.keys = keys;
           this.nextMap();
         } else void this.build();
@@ -271,14 +299,31 @@ class SkinTryout {
     );
   }
 
-  /** No pieces: the site's picture of it, and why it doesn't play. */
-  private showPicture(why = t("This skin has no pieces to play with yet. Its page has more pictures.")): void {
-    this.field = null;
+  /** No pieces: the site's picture of it, and why it doesn't play. No song either, but what the player had on stays on. */
+  private showPicture(why?: string): void {
+    const { slug } = this.current;
+    this.field = this.skin = null;
+    this.$(".skin-try-pieces").innerHTML = "";
+    if (this.started && !this.still) {
+      this.waits = player.playing || !this.data;
+      player.pause();
+    }
+    this.setStill(true);
+    if (!this.data) this.needsMap = true;
     hitsounds.setActive(false);
     const img = this.current.preview;
     const c = this.$<HTMLCanvasElement>("canvas");
     c.getContext("2d")!.clearRect(0, 0, c.width, c.height);
-    this.note(why, false, img);
+    const site = skinSite(slug);
+    const noFile = site === "osuskins.net" ? t("{site} only lets you download skins on its page, so this one can't play here yet.", { site }) : t("osu!mate can't download this skin itself, so it can't play here yet.");
+    this.note(why ?? noFile, false, img);
+    if (why) return;
+    this.$(".skin-try-note").insertAdjacentHTML("beforeend", `<span class="skin-try-how">${esc(t("Get it on its page, then open the file here to try it."))}</span><button class="btn btn-sm" type="button" data-act="open">${icon("folder")}<span>${esc(t("Open a downloaded skin"))}</span></button>`);
+  }
+
+  private setStill(on: boolean): void {
+    this.still = on;
+    this.el.classList.toggle("still", on);
   }
 
   private note(text: string, busy = false, img?: string): void {
@@ -300,12 +345,15 @@ class SkinTryout {
   // ── the map ───────────────────────────────────────────────────────────
 
   private nextMap(): void {
+    this.needsMap = this.waits = false;
+    this.setStill(false);
     const own = randomMap(this.mode, this.keys);
     this.demo = own === null && this.mode > 0;
     const mi = own ?? (this.demo ? anySong() : null);
     // the same song again still needs its notes for the ruleset
     this.mapIdx = -1;
     if (mi === null) return this.note(t("Your library has no maps to try it on."));
+    this.started = true;
     const m = store.snap!.maps[mi];
     // where the song select preview starts: usually the chorus
     const at = m.preview && m.preview > 0 && m.preview < m.length ? m.preview : m.length * 0.25;
@@ -317,7 +365,7 @@ class SkinTryout {
   private onTrack(): void {
     const snap = store.snap;
     const now = player.now;
-    if (!snap || !now) return;
+    if (!snap || !now || !this.started || this.still) return;
     const m = snap.maps[now.map];
     if (!this.demo && m.mode !== this.mode) return this.nextMap();
     if (this.mapIdx === now.map && this.data) return;
@@ -363,13 +411,16 @@ class SkinTryout {
         this.field = field;
       }
       this.note("");
+      this.setStill(false);
+      if (this.waits && !player.playing) player.toggle();
+      this.waits = false;
       // made-up notes have no sounds
       hitsounds.setActive(!demo);
       if (demo) return;
       await hitsounds.load(mapId, await previewSounds(skin, this.list), skin.entry.id);
     } catch (e) {
       console.warn("[skin] preview", skin.entry.name, e);
-      if (job === this.fieldJob && !this.closed) this.showPicture();
+      if (job === this.fieldJob && !this.closed) this.showPicture(t("The pieces of this skin couldn't be shown."));
     }
   }
 
@@ -396,6 +447,7 @@ class SkinTryout {
 
   private act(name: string | undefined): void {
     const s = this.current;
+    if (this.still && (name === "play" || name === "map")) return;
     switch (name) {
       case "prev": return this.step(-1);
       case "next": return this.step(1);
@@ -403,6 +455,7 @@ class SkinTryout {
       case "map": return this.nextMap();
       case "close": return this.close();
       case "get": return void getSkin(s, true);
+      case "open": return void this.openFile();
       case "file": return void getSkin(s, false);
       case "page": return openPage(skinPage(s.slug));
       case "save": {
@@ -457,7 +510,7 @@ class SkinTryout {
     this.offs.push(player.bus.on("track", () => this.onTrack()), player.bus.on("state", (on) => {
       playing();
       // the song is over: the next map
-      if (!on && player.audio.ended) this.nextMap();
+      if (!on && player.audio.ended && this.started && !this.still) this.nextMap();
     }));
   }
 
@@ -469,7 +522,7 @@ class SkinTryout {
     this.offs.forEach((f) => f());
     hitsounds.setActive(false);
     hitsounds.clear();
-    player.resume(this.before);
+    if (this.started) player.resume(this.before);
     if (now) this.el.remove();
     else closeAnimated(this.el);
     this.focused?.focus?.({ preventScroll: true });

@@ -50,6 +50,13 @@ export interface SkinWish {
   newest: boolean;
 }
 /** What one ruleset needs of a skin. */
+/** One on this PC; its slug holds until the app closes. */
+export interface SkinFile {
+  slug: string;
+  name: string;
+  creator: string;
+  modes: string[];
+}
 export interface SkinPieces {
   key: string;
   /** [name in the skin, file]; empty if it has nothing of its own there */

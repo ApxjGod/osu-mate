@@ -10,6 +10,7 @@ import { attachSegIndicator, openMenu, type MenuEntry } from "../../ui/controls"
 import { icon } from "../../ui/icons";
 import { stopPreview } from "../../ui/preview";
 import { addSkinFile, openPage } from "../../ui/skin-get";
+import { trySkinFile } from "../skin-tryout";
 import { MapsPage } from "./maps";
 import { SkinsPage } from "./skins";
 
@@ -102,6 +103,7 @@ export class BrowseView implements View {
     const surprise: MenuEntry = { label: t("Surprise me"), icon: "shuffle", hint: "R", action: () => this.page.surprise() };
     openMenu(button, this.page === this.maps ? [surprise, ...this.maps.recentEntries()] : [
       surprise,
+      { label: t("Try a skin file"), icon: "play", action: () => trySkinFile() },
       { label: t("Add a skin file to osu!"), icon: "folder", action: () => addSkinFile() },
       { label: t("Share skin collection"), icon: "link", action: () => this.skins.shareCollection() },
       "sep",

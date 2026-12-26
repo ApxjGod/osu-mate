@@ -141,6 +141,7 @@ export const rust: Record<string, string> = {
   "Discord said {s}.": "Discord sagt {s}.",
   "This skin's page wasn't found.": "Die Seite dieses Skins wurde nicht gefunden.",
   "That file isn't an osu! skin.": "Diese Datei ist kein osu!-Skin.",
+  "There's nothing in this file to try out.": "In dieser Datei ist nichts zum Ausprobieren.",
   "That match doesn't exist any more.": "Dieses Match gibt es nicht mehr.",
   "Couldn't wait for your browser here: {error}": "Hier ließ sich nicht auf deinen Browser warten: {error}",
   "osu!mate's login service isn't working right now ({status}). Try again later.": "Der Anmeldedienst von osu!mate geht gerade nicht ({status}). Versuch es später nochmal.",

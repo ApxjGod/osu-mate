@@ -4,9 +4,10 @@
 //! asked for (`Range`), of which a mania stage has a few hundred KB where the whole skin has 50 MB. They're kept in
 //! `<cache>/skin-pieces/<skin>-<what>/`; `index.json` is written last, so a folder with one is complete.
 //!
-//! Only skins with a direct link can be read like this (skin_download.rs).
+//! Only skins with a direct link can be read like this (skin_download.rs), and those the player has as a file, which
+//! go by `file:<hash>` until the app closes.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -14,6 +15,8 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use zip::ZipArchive;
 
 use crate::error::{Error, Result};
 use crate::skin_download;
@@ -213,8 +216,44 @@ fn choose(names: &[String], ini: &str, mode: u8, keys: Option<u8>, card: bool) -
 
 // ── getting them ─────────────────────────────────────────────────────────────
 
-fn read_all(agent: &ureq::Agent, url: &str, mode: u8, keys: Option<u8>, card: bool, dir: &Path) -> Result<Pieces> {
-    let mut zip = zip::ZipArchive::new(Remote::open(agent.clone(), url)?).map_err(failed)?;
+/// An .osk that's looked into.
+struct Skin<R> {
+    zip: ZipArchive<R>,
+    /// [name, where in the zip]
+    entries: Vec<(String, usize)>,
+    ini: String,
+}
+
+impl<R: Read + Seek> Skin<R> {
+    fn open(source: R) -> Result<Self> {
+        let zip = ZipArchive::new(source).map_err(failed)?;
+        let entries = listed(&zip);
+        let ini = entries.iter().find(|(name, _)| name.eq_ignore_ascii_case("skin.ini")).map(|&(_, i)| i);
+        let mut skin = Self { zip, entries, ini: String::new() };
+        if let Some(i) = ini {
+            skin.ini = String::from_utf8_lossy(&skin.take(i, 1 << 20)?.unwrap_or_default()).into_owned();
+        }
+        Ok(skin)
+    }
+
+    /// `None`: it's larger than that.
+    fn take(&mut self, i: usize, most: u64) -> Result<Option<Vec<u8>>> {
+        let file = self.zip.by_index(i).map_err(failed)?;
+        if file.compressed_size() > most || file.size() > 32 << 20 {
+            return Ok(None);
+        }
+        let mut bytes = Vec::new();
+        file.take(32 << 20).read_to_end(&mut bytes)?;
+        Ok(Some(bytes))
+    }
+
+    fn names(&self) -> Vec<String> {
+        self.entries.iter().map(|(name, _)| name.clone()).collect()
+    }
+}
+
+/// The files of a skin, and where in the zip they are.
+fn listed<R: Read + Seek>(zip: &ZipArchive<R>) -> Vec<(String, usize)> {
     // [name, where in the zip]; by its list only, as looking at each file would ask for all of the zip
     let listed = zip.file_names().enumerate().filter_map(|(i, name)| Some((name.ok()?.replace('\\', "/"), i)));
     let mut entries: Vec<(String, usize)> = listed.collect();
@@ -228,24 +267,14 @@ fn read_all(agent: &ureq::Agent, url: &str, mode: u8, keys: Option<u8>, card: bo
     for (name, _) in &mut entries {
         name.drain(..root.len());
     }
-    // None: it's larger than that
-    let mut take = |i: usize, most: u64| -> Result<Option<Vec<u8>>> {
-        let file = zip.by_index(i).map_err(failed)?;
-        if file.compressed_size() > most || file.size() > 32 << 20 {
-            return Ok(None);
-        }
-        let mut bytes = Vec::new();
-        file.take(32 << 20).read_to_end(&mut bytes)?;
-        Ok(Some(bytes))
-    };
-    let ini = match entries.iter().find(|(name, _)| name.eq_ignore_ascii_case("skin.ini")) {
-        Some(&(_, i)) => String::from_utf8_lossy(&take(i, 1 << 20)?.unwrap_or_default()).into_owned(),
-        None => String::new(),
-    };
-    let names: Vec<String> = entries.iter().map(|(name, _)| name.clone()).collect();
-    let (chosen, keys) = choose(&names, &ini, mode, keys, card);
+    entries
+}
+
+/// Copies what a ruleset needs into `dir`.
+fn read_all<R: Read + Seek>(mut skin: Skin<R>, mode: u8, keys: Option<u8>, card: bool, dir: &Path) -> Result<Pieces> {
+    let (chosen, keys) = choose(&skin.names(), &skin.ini, mode, keys, card);
     let budget = if card { CARD } else { PLAY };
-    let at: BTreeMap<&str, usize> = entries.iter().map(|(name, i)| (&**name, *i)).collect();
+    let at: BTreeMap<&str, usize> = skin.entries.iter().map(|(name, i)| (&**name, *i)).collect();
     // as they lie in the file, so what's side by side comes at once
     let mut wanted: Vec<(usize, String)> = chosen.into_iter().take(budget.files).map(|name| (at[&*name], name)).collect();
     wanted.sort();
@@ -255,12 +284,62 @@ fn read_all(agent: &ureq::Agent, url: &str, mode: u8, keys: Option<u8>, card: bo
     for (n, (i, name)) in wanted.into_iter().enumerate() {
         let ending = name.rsplit('.').next().unwrap_or("png").to_lowercase();
         let saved = format!("{n}.{ending}");
-        let Some(bytes) = take(i, left)? else { continue };
+        let Some(bytes) = skin.take(i, left)? else { continue };
         left = left.saturating_sub(bytes.len() as u64);
         fs::write(dir.join(&saved), bytes)?;
         files.push((name, saved));
     }
-    Ok(Pieces { key: String::new(), files, ini, keys, found: true })
+    Ok(Pieces { key: String::new(), files, ini: skin.ini, keys, found: true })
+}
+
+// ── the player's own files ───────────────────────────────────────────────────
+
+/// What a skin file is called here, and which file that is.
+static LOCAL: Mutex<Option<HashMap<String, PathBuf>>> = Mutex::new(None);
+
+/// A skin file to try out.
+#[derive(Serialize, Debug)]
+pub struct Local {
+    slug: String,
+    name: String,
+    creator: String,
+    modes: Vec<&'static str>,
+}
+
+/// The rulesets a skin has something of its own for.
+fn modes(names: &[String], ini: &str) -> Vec<&'static str> {
+    let stems: Vec<String> = names.iter().filter_map(|name| read_name(name)).filter(|n| PICTURES.contains(&&*n.ending)).map(|n| n.stem).collect();
+    let any = |starts: &[&str]| stems.iter().any(|stem| starts.iter().any(|start| stem.starts_with(start)));
+    let has = [
+        ("standard", any(&["hitcircle", "approachcircle", "sliderb", "cursor"])),
+        ("taiko", any(&["taiko"])),
+        ("catch", any(&["fruit-"])),
+        ("mania", !choose(names, ini, 3, None, true).0.is_empty()),
+    ];
+    has.into_iter().filter(|(_, has)| *has).map(|(mode, _)| mode).collect()
+}
+
+/// Looks into a file the player has, which stays where it is.
+pub fn open_local(path: &Path) -> Result<Local> {
+    let no_skin = |_| Error::known("skin-pieces", "That file isn't an osu! skin.");
+    let skin = Skin::open(fs::File::open(path)?).map_err(no_skin)?;
+    let modes = modes(&skin.names(), &skin.ini);
+    if modes.is_empty() {
+        return Err(failed("There's nothing in this file to try out."));
+    }
+    // another one saved under the same name is another skin
+    let about = fs::metadata(path)?;
+    let hash = Sha256::digest(format!("{}|{}|{:?}", path.display(), about.len(), about.modified().ok()));
+    let slug = format!("file:{}", hash[..8].iter().map(|b| format!("{b:02x}")).collect::<String>());
+    LOCAL.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(slug.clone(), path.into());
+    let said = |name| setting(&skin.ini, name).filter(|said| !said.is_empty()).map(str::to_owned);
+    let called = || path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    Ok(Local { slug, name: said("Name").unwrap_or_else(called), creator: said("Author").unwrap_or_default(), modes })
+}
+
+/// The file behind such a slug.
+pub fn local(slug: &str) -> Option<PathBuf> {
+    LOCAL.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(slug).cloned()
 }
 
 fn root(cache_dir: &Path) -> PathBuf {
@@ -282,20 +361,22 @@ pub fn file(cache_dir: &Path, key: &str, name: &str) -> Option<PathBuf> {
 pub fn get(cache_dir: &Path, slug: &str, mode: u8, keys: Option<u8>, card: bool) -> Result<Pieces> {
     /// those on their way
     static BUSY: Mutex<Option<HashSet<String>>> = Mutex::new(None);
-    if !plain(slug) || mode > 3 {
+    let own = local(slug);
+    let name = slug.replacen("file:", "file-", usize::from(own.is_some()));
+    if !plain(&name) || mode > 3 {
         return Ok(Pieces::default());
     }
     let keys = keys.filter(|_| mode == 3);
-    let key = format!("{slug}-{mode}{}{}", keys.map_or(String::new(), |k| format!("k{k}")), if card { "-card" } else { "" });
+    let key = format!("{name}-{mode}{}{}", keys.map_or(String::new(), |k| format!("k{k}")), if card { "-card" } else { "" });
     if !BUSY.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashSet::new).insert(key.clone()) {
         return Err(failed("busy"));
     }
-    let got = get_once(cache_dir, slug, &key, mode, keys, card);
+    let got = get_once(cache_dir, slug, own.as_deref(), &key, mode, keys, card);
     BUSY.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashSet::new).remove(&key);
     got
 }
 
-fn get_once(cache_dir: &Path, slug: &str, key: &str, mode: u8, keys: Option<u8>, card: bool) -> Result<Pieces> {
+fn get_once(cache_dir: &Path, slug: &str, own: Option<&Path>, key: &str, mode: u8, keys: Option<u8>, card: bool) -> Result<Pieces> {
     let dir = root(cache_dir).join(key);
     let index = dir.join(INDEX);
     if let Some(kept) = fs::read(&index).ok().and_then(|json| serde_json::from_slice::<Pieces>(&json).ok()) {
@@ -304,12 +385,15 @@ fn get_once(cache_dir: &Path, slug: &str, key: &str, mode: u8, keys: Option<u8>,
             return Ok(kept);
         }
     }
-    let links = skin_download::links(slug)?;
-    let agent = skin_download::agent();
     let mut pieces = None;
     let mut last = None;
+    if let Some(file) = own {
+        pieces = Some(read_all(Skin::open(fs::File::open(file)?)?, mode, keys, card, &dir)?);
+    }
+    let links = if own.is_some() { Vec::new() } else { skin_download::links(slug)? };
+    let agent = skin_download::agent();
     for url in &links {
-        match read_all(&agent, url, mode, keys, card, &dir) {
+        match Remote::open(agent.clone(), url).and_then(Skin::open).and_then(|skin| read_all(skin, mode, keys, card, &dir)) {
             Ok(got) => {
                 pieces = Some(got);
                 break;
@@ -357,6 +441,35 @@ mod tests {
         assert_eq!(pick(1, None, true), ["taiko-glow.png"]);
         assert_eq!(pick(2, None, true), ["fruit-pear.png"]);
         assert_eq!(pick(0, None, true), ["hitcircle.png", "num/d-1.png"]);
+    }
+
+    #[test]
+    fn a_file_is_opened_from_this_pc() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("osumate-own-skin-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let pack = |name: &str, files: &[(&str, &str)]| {
+            let path = dir.join(name);
+            let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+            for (name, text) in files {
+                zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+                zip.write_all(text.as_bytes()).unwrap();
+            }
+            zip.finish().unwrap();
+            path
+        };
+        let skin = pack("a.osk", &[("My/skin.ini", "[General]\nName: Rose\nAuthor: me\n[Mania]\nKeys: 7"), ("My/hitcircle.png", "c"), ("My/mania-hit300.png", "m"), ("My/menu-back.png", "x")]);
+        let got = open_local(&skin).unwrap();
+        assert_eq!((&*got.name, &*got.creator, &*got.modes), ("Rose", "me", &["standard", "mania"][..]));
+        let pieces = get(&dir, &got.slug, 3, None, false).unwrap();
+        assert_eq!((pieces.found, pieces.keys, pieces.files.len(), &*pieces.files[0].0), (true, 7, 1, "mania-hit300.png"));
+        assert_eq!(fs::read(file(&dir, &pieces.key, &pieces.files[0].1).unwrap()).unwrap(), b"m");
+        assert_eq!(open_local(&pack("b.osk", &[("hitcircle.png", "c")])).unwrap().name, "b");
+        assert!(open_local(&pack("c.osk", &[("readme.txt", "c")])).is_err());
+        fs::write(dir.join("d.osk"), "no").unwrap();
+        assert!(open_local(&dir.join("d.osk")).is_err());
+        assert!(local("file:other").is_none());
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

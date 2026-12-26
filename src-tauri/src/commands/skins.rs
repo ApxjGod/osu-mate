@@ -46,6 +46,12 @@ pub async fn skin_pieces(app: AppHandle, slug: String, mode: u8, keys: Option<u8
     in_background(app, move |state| skin_pieces::get(&state.cache_dir, &slug, mode, keys, card)).await
 }
 
+/// Lets the player pick a skin file to try, which stays where it is.
+#[tauri::command]
+pub async fn open_skin_file(app: AppHandle, title: String, filter: String) -> Result<Option<skin_pieces::Local>> {
+    in_background(app.clone(), move |_| files::open(&app, &title, &filter, "osk").map(|picked| skin_pieces::open_local(&picked)).transpose()).await
+}
+
 // ── into the game ──────────────────────────────────────────────────────────
 
 /// Has osu! install it, which deletes the file. That's lazer, unless there's only stable, or only that is open.
@@ -70,10 +76,15 @@ pub struct SkinGot {
     name: String,
 }
 
-/// Downloads one that somebody has made, for osu! or into the player's downloads.
+/// Downloads one that somebody has made, for osu! or into the player's downloads. One that's tried from a file is only
+/// copied.
 #[tauri::command]
 pub async fn get_skin(app: AppHandle, slug: String, name: String, to_osu: bool) -> Result<SkinGot> {
     in_background(app.clone(), move |state| {
+        if let Some(own) = skin_pieces::local(&slug) {
+            let copy = skin_download::copy_in(&own, &skin_download::waiting(&state.cache_dir)?)?;
+            return Ok(SkinGot { to: "osu", name: install(state, &copy)? });
+        }
         let tell = |done: u64, total: u64| drop(app.emit("skin-progress", (&slug, done, total)));
         let got = skin_download::get(&slug, &name, &skin_download::waiting(&state.cache_dir)?, &tell)?;
         let Some(skin) = got else { return Ok(SkinGot { to: "page", name: String::new() }) };
