@@ -1,0 +1,64 @@
+/* window.css: the window's frame (shell/frame.ts): the bar at the top, the page, the player, and behind all of it
+ * the cover of what's on. */
+
+.app { position: relative; z-index: 1; height: 100vh; }
+body:not(.ready) .app { opacity: 0; }
+body.ready .app { animation: fade-in .3s; }
+.main { display: grid; grid-template: var(--topbar-h) minmax(0, 1fr) 0 / minmax(0, 1fr); height: 100%; transition: grid-template-rows .35s var(--ease-out); }
+body.has-player .main { grid-template-rows: var(--topbar-h) minmax(0, 1fr) var(--player-h); }
+.content { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+.view { position: absolute; inset: 0; padding: 0 var(--pad-x) 48px; overflow: hidden auto; scrollbar-gutter: stable; }
+
+/* ---------- The bar at the top ---------- */
+.topbar { position: relative; z-index: 31; display: flex; align-items: center; justify-content: space-between; min-width: 0; padding: 0 12px 0 18px; }
+:root.mac .topbar { padding-left: 78px; }
+.topbar-end { display: flex; align-items: center; gap: 8px; }
+.app-brand { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: var(--r-lg); font-size: 15px; font-weight: 700; letter-spacing: -.03em; transition: background .15s; }
+.app-brand:hover { background: var(--tint-hover); }
+.mark { width: 20px; height: 20px; fill: var(--accent); }
+.mark rect { transition: translate .4s var(--ease-spring); }
+.app-brand:hover .mark rect:nth-child(-n + 5) { translate: 0 -1.5px; }
+
+.win-controls { display: flex; gap: 2px; }
+.win-btn { display: grid; place-items: center; width: 38px; height: 28px; border-radius: var(--r-md); color: var(--t2); transition: background .12s, color .12s; }
+.win-btn .ic { width: 16px; height: 16px; }
+.win-btn:hover { background: var(--tint-hover); color: var(--t1); }
+.win-btn:active { background: var(--tint-press); }
+.win-close:hover { background: #d13438; color: #fff; }
+body.win-maximized .ic-max, body:not(.win-maximized) .ic-restore { display: none; }
+
+/* ---------- Behind everything (ui/theme.ts) ---------- */
+.ambient { position: fixed; z-index: 0; inset: 0; overflow: hidden; background: var(--bg-base); pointer-events: none; }
+.ambient-art { position: absolute; inset: -20%; width: 140%; height: 140%; object-fit: cover; filter: blur(70px) saturate(1.45) brightness(.78); opacity: 0; transition: opacity 1s; }
+.ambient-art.on { opacity: 1; }
+.ambient-scrim { position: absolute; inset: 0; background: linear-gradient(color-mix(in srgb, var(--bg-base) 50%, transparent), color-mix(in srgb, var(--bg-base) 74%, transparent) 45%, color-mix(in srgb, var(--bg-base) 88%, transparent)); }
+:root[data-theme="light"] .ambient-art { filter: blur(70px) saturate(1.3) brightness(1.18); }
+body.ambient-off .ambient-art { display: none; }
+
+/* ---------- From page to page (ui/motion.ts) ---------- */
+.page-band { position: absolute; z-index: 2; inset: 0; background: var(--accent); pointer-events: none; }
+.view-leave { z-index: 1; pointer-events: none; }
+/* it's shown again only to go: nothing on it starts anew */
+.view-leave :is(*, *::before, *::after) { animation: none !important; transition: none !important; }
+.has-bar { position: relative; width: fit-content; max-width: 100%; }
+.has-bar::after { position: absolute; z-index: 1; inset: -1px -4px; content: ""; background: var(--accent); transform: scaleX(0); pointer-events: none; }
+
+@media (prefers-reduced-transparency: reduce) {
+  .menu { background: var(--bg-surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .ambient-art { display: none; }
+}
+@media (max-width: 480px) {
+  .topbar { padding-left: 8px; }
+  .app-brand { gap: 5px; padding: 0 5px; font-size: 13px; }
+}
+
+/* ---------- Linux: WebKitGTK ----------
+ * Blurs are so slow there that the whole app stutters: covers come blurred already (ui/soft-art.ts), and glass is
+ * clear. Each layer as large as the window costs a lot, too: a test page fell from 62 frames a second to 28 with two
+ * of them over its canvas. So the playfield has no cover behind it, and the seek bar moves in steps, as otherwise
+ * the whole window would be drawn all the time while a song plays. */
+:root.linux :is(*, *::before, *::after) { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+:root.linux :is(.ambient-art, .fs-bg img) { filter: none !important; }
+:root.linux .ambient-art { inset: 0; width: 100%; height: 100%; }
+:root.linux .fs[data-mode="field"] .fs-bg { display: none; }
+:root.linux .pb-seek-fill { transition: none; }

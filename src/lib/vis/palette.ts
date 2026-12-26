@@ -56,9 +56,12 @@ interface Shade {
 /** It has to be seen on a dark stage. */
 const onStage = (hue: number, saturation: number, light: number): Rgb => hslToRgb((hue + 360) % 360, Math.max(0.6, saturation), Math.max(0.62, Math.min(0.74, light)));
 
-/** The strongest colour of a picture's pixels (RGBA) and the strongest that's clearly another one. A small
- * copy of the picture is enough. */
-export function paletteOf(rgba: ArrayLike<number>): Palette {
+const COLOURLESS: Palette = { a: hexRgb("#c3bfe0"), b: hexRgb("#8f9bd6") };
+export const paletteOf = (rgba: ArrayLike<number>): Palette => coloursOf(rgba) ?? COLOURLESS;
+
+/** The strongest colour of a picture's pixels (RGBA) and the strongest that's clearly another one; null if it's
+ * all grey. A small copy of the picture is enough. */
+export function coloursOf(rgba: ArrayLike<number>): Palette | null {
   const shades = Array.from({ length: PIECES }, (): Shade => ({ weight: 0, x: 0, y: 0, saturation: 0, light: 0 }));
   for (let i = 0; i + 3 < rgba.length; i += 4) {
     const [hue, saturation, light] = rgbToHsl([rgba[i], rgba[i + 1], rgba[i + 2]]);
@@ -79,7 +82,7 @@ export function paletteOf(rgba: ArrayLike<number>): Palette {
   const strongest = (from: (i: number) => boolean): number =>
     strength.reduce((best, value, i) => (from(i) && shades[i].weight > 0 && value > (strength[best] ?? 0) ? i : best), -1);
   const first = strongest(() => true);
-  if (first < 0) return { a: hexRgb("#c3bfe0"), b: hexRgb("#8f9bd6") };
+  if (first < 0) return null;
   const distance = (i: number): number => Math.min(Math.abs(i - first), PIECES - Math.abs(i - first));
   const second = strongest((i) => distance(i) >= APART);
 

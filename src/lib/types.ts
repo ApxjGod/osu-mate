@@ -499,7 +499,6 @@ export interface UiPrefs {
   mode: number;
   /** mania key filter, empty = any */
   keys: number[];
-  sidebarCollapsed: boolean;
   shuffle: boolean;
   repeat: RepeatMode;
   /** a new song starts where its sound does, past the silence at its start */

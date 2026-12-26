@@ -85,9 +85,6 @@ function draw(): void {
   go.querySelector("use")?.setAttribute("href", isOpen[osu] ? "#i-stop" : "#i-play");
   go.disabled = closing;
   go.setAttribute("aria-label", text);
-  // with the menu folded up, only the icon is left
-  go.toggleAttribute("data-tip", document.body.classList.contains("sidebar-collapsed"));
-  if (go.hasAttribute("data-tip")) go.dataset.tip = text;
 }
 
 async function look(): Promise<void> {

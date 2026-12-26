@@ -24,7 +24,6 @@ export const DEFAULT_PREFS: UiPrefs = {
   sortDesc: true,
   mode: -1,
   keys: [],
-  sidebarCollapsed: false,
   shuffle: true,
   repeat: "off",
   skipSilence: true,

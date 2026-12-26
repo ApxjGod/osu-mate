@@ -1,107 +1,78 @@
-/* soft-art.ts — an artwork blurred once, ahead of time, for the backgrounds that blur it.
- *
- * WebKitGTK (Linux) renders CSS `filter: blur()` and `backdrop-filter` so slowly that the whole app
- * stutters behind a full-window blurred cover. There the cover is shrunk, blurred and coloured
- * once on a small canvas, and the browser only scales that picture up: the same soft look, no work
- * per frame. Elsewhere the CSS filters stay. */
+/* soft-art.ts: pictures blurred here, once, instead of by the stylesheet in every frame. WebKitGTK (Linux) does the
+ * latter so slowly that the whole app stutters. A very blurred picture needs few pixels: it's shrunk, blurred, and
+ * the browser makes it large again. */
 
-/** whether backgrounds are blurred here instead of by CSS (`:root.linux`) */
 export const softArtByHand = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
 
-/** pixels across the small copy: a 70px blur on a ~1400px window is about this soft */
-const W = 48;
-const H = 27;
-
-/** One box-blur pass along rows (`dx` 1) or columns, radius `r`, over RGBA `d` of w × h. */
-function boxBlur(d: Uint8ClampedArray, w: number, h: number, r: number, horizontal: boolean): void {
-  const src = d.slice();
-  const len = horizontal ? w : h;
-  const lines = horizontal ? h : w;
-  const at = (line: number, i: number) => (horizontal ? line * w + i : i * w + line) * 4;
-  const n = r * 2 + 1;
-  const clamp = (j: number) => Math.min(len - 1, Math.max(0, j));
-  for (let line = 0; line < lines; line++) {
-    // a running sum over the window (edges repeated): the same work for any radius
-    let r0 = 0;
-    let g0 = 0;
-    let b0 = 0;
-    for (let k = -r; k <= r; k++) {
-      const p = at(line, clamp(k));
-      r0 += src[p];
-      g0 += src[p + 1];
-      b0 += src[p + 2];
-    }
-    for (let i = 0; i < len; i++) {
-      const p = at(line, i);
-      d[p] = r0 / n;
-      d[p + 1] = g0 / n;
-      d[p + 2] = b0 / n;
-      d[p + 3] = 255;
-      const out = at(line, clamp(i - r));
-      const inn = at(line, clamp(i + r + 1));
-      r0 += src[inn] - src[out];
-      g0 += src[inn + 1] - src[out + 1];
-      b0 += src[inn + 2] - src[out + 2];
-    }
-  }
-}
-
-/**
- * The image at `url` as a small, blurred canvas with saturation and brightness applied (as CSS's
- * `saturate()` / `brightness()`); scaled up by CSS it looks like the blurred cover. Null when the
- * image can't be read.
- */
-export async function softArt(url: string, o: { saturate: number; brightness: number }): Promise<HTMLCanvasElement | null> {
-  const img = new Image();
-  img.crossOrigin = "anonymous";
-  img.decoding = "async";
-  img.src = url;
-  try {
-    await img.decode();
-  } catch {
-    return null;
-  }
-  const c = document.createElement("canvas");
-  c.width = W;
-  c.height = H;
-  const ctx = c.getContext("2d", { willReadFrequently: true });
-  if (!ctx) return null;
-  const s = Math.max(W / img.naturalWidth, H / img.naturalHeight);
-  ctx.drawImage(img, (W - img.naturalWidth * s) / 2, (H - img.naturalHeight * s) / 2, img.naturalWidth * s, img.naturalHeight * s);
-  return soften(ctx, W, H, 2, o) ? c : null;
-}
-
-/** Whether canvases take CSS filters (ctx.filter); WebKitGTK's may not. */
+/** Whether a canvas can do it by itself. */
 export const canvasFilters = typeof CanvasRenderingContext2D !== "undefined" && "filter" in CanvasRenderingContext2D.prototype;
 
-/**
- * Blurs the w × h picture in `ctx` by about `radius` pixels (a gaussian's sigma) and applies CSS's
- * `saturate()` / `brightness()`, by hand. False when its pixels can't be read.
- */
-export function soften(ctx: CanvasRenderingContext2D, w: number, h: number, radius: number, o: { saturate: number; brightness: number }): boolean {
-  let data: ImageData;
+export interface Tint {
+  saturate: number;
+  brightness: number;
+}
+
+/** Each pixel becomes the average of those around it, along lines: `count` lines `across` apart, of `length` pixels
+ * `along` apart. A sum moves along, so it takes as long for far neighbours as for near ones. */
+function average(pixels: Uint8ClampedArray, count: number, across: number, length: number, along: number, reach: number): void {
+  const line = new Float32Array(length);
+  const at = (i: number): number => line[Math.min(length - 1, Math.max(0, i))];
+  for (let start = 0; start < count * 3; start++) {
+    // red, green and blue of a line, one after the other
+    const from = Math.floor(start / 3) * across * 4 + (start % 3);
+    for (let i = 0; i < length; i++) line[i] = pixels[from + i * along * 4];
+    let sum = 0;
+    for (let i = -reach; i <= reach; i++) sum += at(i);
+    for (let i = 0; i < length; i++) {
+      pixels[from + i * along * 4] = sum / (2 * reach + 1);
+      sum += at(i + reach + 1) - at(i - reach);
+    }
+  }
+}
+
+/** The stylesheet's saturate() and brightness(), with its numbers for how bright each colour looks. */
+function tint(pixels: Uint8ClampedArray, { saturate, brightness }: Tint): void {
+  for (let i = 0; i < pixels.length; i += 4) {
+    const grey = 0.213 * pixels[i] + 0.715 * pixels[i + 1] + 0.072 * pixels[i + 2];
+    for (let c = i; c < i + 3; c++) pixels[c] = (grey + (pixels[c] - grey) * saturate) * brightness;
+    pixels[i + 3] = 255;
+  }
+}
+
+/** Blurs and tints what's on a canvas. False if the browser doesn't let it be read. */
+export function soften(paper: CanvasRenderingContext2D, width: number, height: number, radius: number, look: Tint): boolean {
+  let picture: ImageData;
   try {
-    data = ctx.getImageData(0, 0, w, h);
+    picture = paper.getImageData(0, 0, width, height);
   } catch {
     return false;
   }
-  const d = data.data;
-  // three box passes each way: close to a gaussian
-  const r = Math.max(0, Math.round(radius));
-  if (r > 0) {
-    for (let pass = 0; pass < 3; pass++) {
-      boxBlur(d, w, h, r, true);
-      boxBlur(d, w, h, r, false);
-    }
+  const reach = Math.max(0, Math.round(radius));
+  // three times is as good as a real blur
+  for (let time = 0; time < 3 && reach; time++) {
+    average(picture.data, height, width, width, 1, reach);
+    average(picture.data, width, 1, height, width, reach);
   }
-  // CSS's saturate() and brightness() matrices
-  const k = o.saturate;
-  for (let i = 0; i < d.length; i += 4) {
-    const [r, g, b] = [d[i], d[i + 1], d[i + 2]];
-    d[i] = ((0.213 + 0.787 * k) * r + (0.715 - 0.715 * k) * g + (0.072 - 0.072 * k) * b) * o.brightness;
-    d[i + 1] = ((0.213 - 0.213 * k) * r + (0.715 + 0.285 * k) * g + (0.072 - 0.072 * k) * b) * o.brightness;
-    d[i + 2] = ((0.213 - 0.213 * k) * r + (0.715 - 0.715 * k) * g + (0.072 + 0.928 * k) * b) * o.brightness;
-  }
-  ctx.putImageData(data, 0, 0);
+  tint(picture.data, look);
+  paper.putImageData(picture, 0, 0);
   return true;
+}
+
+/** as soft as 70 px on a window of ordinary size */
+const SMALL = { width: 48, height: 27, radius: 2 };
+
+/** A picture that fills a window, as soft as it gets. Null if it can't be had. */
+export async function softArt(url: string, look: Tint): Promise<HTMLCanvasElement | null> {
+  const picture = new Image();
+  picture.crossOrigin = "anonymous";
+  picture.src = url;
+  if (!(await picture.decode().then(() => true, () => false))) return null;
+  const { width, height, radius } = SMALL;
+  const canvas = Object.assign(document.createElement("canvas"), { width, height });
+  const paper = canvas.getContext("2d", { willReadFrequently: true });
+  if (!paper) return null;
+  const scale = Math.max(width / picture.naturalWidth, height / picture.naturalHeight);
+  const [w, h] = [picture.naturalWidth * scale, picture.naturalHeight * scale];
+  paper.drawImage(picture, (width - w) / 2, (height - h) / 2, w, h);
+  return soften(paper, width, height, radius, look) ? canvas : null;
 }
