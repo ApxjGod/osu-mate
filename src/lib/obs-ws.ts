@@ -1,5 +1,5 @@
 /* obs-ws.ts: osu!mate's connection to OBS, over the WebSocket server that's in OBS (from 28 on). What it's used
- * for is in views/obs-control.ts. How it works: github.com/obsproject/obs-websocket, docs/generated/protocol.md */
+ * for is in views/stream/obs.ts. How it works: github.com/obsproject/obs-websocket, docs/generated/protocol.md */
 import { Emitter } from "./emitter";
 
 export type ObsLinkState =

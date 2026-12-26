@@ -1,4 +1,4 @@
-// OBS's websocket (version 5), as far as osu!mate uses it (views/obs-control.ts), to try scenes and clips without
+// OBS's websocket (version 5), as far as osu!mate uses it (views/stream/obs.ts), to try scenes and clips without
 // OBS:
 //   node scripts/preview/obs.mjs [port] [--password <word>] [--no-replay]
 // Everything it's asked is printed.

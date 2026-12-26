@@ -28,6 +28,8 @@ export interface HudPart {
 export type HudLayout = Record<HudPartId, HudPart>;
 export interface HudPrefs {
   layout: HudLayout;
+  /** each part of words and numbers on a dark plate, for skins and maps they'd be lost on */
+  plates: boolean;
 }
 export interface Rect {
   x: number;
@@ -61,12 +63,12 @@ export const DEFAULT_HUD: HudLayout = {
   acc: part(RIGHT, upTo(0.69)),
   hp: part(LEFT, from(0.715), { w: 0.14 }),
   lines: part(LEFT, from(0.745)),
-  pp: part(RIGHT, upTo(0.77)),
-  heart: part(RIGHT, upTo(0.845)),
-  rest: part(LEFT, upTo(0.86)),
+  pp: part(RIGHT, upTo(0.765)),
+  heart: part(RIGHT, upTo(0.855)),
+  rest: part(LEFT, upTo(0.92)),
   vis: part(upTo(1), { w: 1, h: 0.135 }),
 };
-export const DEFAULT_HUD_PREFS: HudPrefs = { layout: DEFAULT_HUD };
+export const DEFAULT_HUD_PREFS: HudPrefs = { layout: DEFAULT_HUD, plates: false };
 
 /** What was saved, or any part of it that isn't there or can't be right as it is by default. */
 export function hudPrefs(saved: unknown): HudPrefs {
@@ -90,7 +92,7 @@ export function hudPrefs(saved: unknown): HudPrefs {
       h: number(get("h"), THINNEST, 1, normal.h),
     }];
   }));
-  return { layout: layout as HudLayout };
+  return { layout: layout as HudLayout, plates: child(saved, "plates") === true };
 }
 
 // ── moving them ──
@@ -114,9 +116,13 @@ export function placeAt(old: HudPart, shape: HudShape, { x, y, w, h }: Rect): Hu
   return { ...old, ax, ay, x: x + ax * w, y: y + ay * h, ...(shape !== "words" && { w }), ...(shape === "area" && { h }) };
 }
 
+/** What was on the left is on the right, and the other way round. */
+export const mirrored = (layout: HudLayout): HudLayout =>
+  Object.fromEntries(Object.entries(layout).map(([id, part]) => [id, { ...part, x: 1 - part.x, ax: (1 - part.ax) as Pin }])) as HudLayout;
+
 // ── what they stick to ──
 
-interface Lines {
+export interface Lines {
   x: number[];
   y: number[];
 }
@@ -152,4 +158,48 @@ export function snapRect({ x, y, w, h }: Rect, lines: Lines, reach: { x: number;
 export function snapEdge(at: number, lines: number[], reach: number): { at: number; guide: number | null } {
   const line = closest([at], lines, reach)?.line;
   return { at: line ?? at, guide: line ?? null };
+}
+
+// ── pulling at them ──
+
+/** What moves with the pointer: all of it, or the sides it's called by: "w" is the left one, "ne" the right and the top. */
+export type Grip = "move" | "w" | "e" | "nw" | "ne" | "sw" | "se";
+export interface Held {
+  part: HudPart;
+  shape: HudShape;
+  /** where it was, and the pointer, when it was taken hold of */
+  rect: Rect;
+  from: { x: number; y: number };
+  grip: Grip;
+  lines: Lines;
+}
+/** no narrower or lower can one make a part */
+const LEAST = { x: 0.04, y: 0.03 };
+const within = (value: number, least: number, most: number): number => Math.max(least, Math.min(most, value));
+
+/** The part with the pointer at `to`, and the lines it sticks to (never without a `reach`). `wide`: how much wider
+ * than high the overlay is. */
+export function pulled({ part, shape, rect, from, grip, lines }: Held, to: { x: number; y: number }, reach: { x: number; y: number } | null, wide = 16 / 9): { part: HudPart; gx: number | null; gy: number | null } {
+  const near = reach ?? { x: -1, y: -1 };
+  if (grip === "move") {
+    const inside = (x: number, y: number): Rect => ({ ...rect, x: within(x, 0, Math.max(0, 1 - rect.w)), y: within(y, 0, Math.max(0, 1 - rect.h)) });
+    const free = inside(rect.x + to.x - from.x, rect.y + to.y - from.y);
+    const { dx, dy, gx, gy } = snapRect(free, lines, near);
+    return { part: placeAt(part, shape, inside(free.x + dx, free.y + dy)), gx, gy };
+  }
+  const [left, top] = [grip.includes("w"), grip.includes("n")];
+  // the corner across from it stays
+  const stays = { x: rect.x + (left ? rect.w : 0), y: rect.y + (top ? rect.h : 0) };
+  if (shape === "words") {
+    const reaches = (x: number, y: number): number => Math.hypot((x - stays.x) * wide, y - stays.y);
+    const wanted = part.size * (reaches(to.x, to.y) / reaches(stays.x + rect.w, stays.y + rect.h));
+    const size = within(Math.round(wanted * 100) / 100, SIZE_MIN, SIZE_MAX);
+    const [w, h] = [rect.w, rect.h].map((side) => (side * size) / part.size);
+    return { part: { ...placeAt(part, shape, { x: stays.x - (left ? w : 0), y: stays.y - (top ? h : 0), w, h }), size }, gx: null, gy: null };
+  }
+  const across = snapEdge(within(to.x, 0, 1), lines.x, near.x);
+  const down = shape === "area" ? snapEdge(within(to.y, 0, 1), lines.y, near.y) : null;
+  const w = Math.max(LEAST.x, left ? stays.x - across.at : across.at - stays.x);
+  const h = down ? Math.max(LEAST.y, top ? stays.y - down.at : down.at - stays.y) : rect.h;
+  return { part: placeAt(part, shape, { x: left ? stays.x - w : stays.x, y: down && top ? stays.y - h : stays.y, w, h }), gx: across.guide, gy: down?.guide ?? null };
 }

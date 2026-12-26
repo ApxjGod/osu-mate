@@ -1,59 +1,49 @@
-/* link.ts — what osu!mate's window tells the OBS pages (lib/obs-parts): the overlay server's event
- * stream (/obs/events, src-tauri/src/overlay.rs). A dev build's page comes from Vite and is told
- * the server's port (?osumate=<port>). The browser preview has no server: there the window's shim
- * hands the parts over a BroadcastChannel (?osumate=preview). */
+/* link.ts: how a page for OBS hears from osu!mate. The app's little server passes on what the window and Rust have
+ * to say, in parts (lib/obs-parts.ts), each as an event of its own.
+ *
+ * `?osumate=<port>` is for a page that comes from Vite while developing, `?osumate=preview` for the preview in a
+ * browser, where the window's stand-in talks over a channel instead. With `?edit=1` the page is inside the app,
+ * being arranged (views/hud-editor.ts), and the app puts everything in by hand. */
+import { Emitter } from "../lib/emitter";
 import type { PartName, Parts } from "../lib/obs-parts";
-import { Emitter } from "../lib/store";
 
-export const params = new URLSearchParams(location.search);
-const osumate = params.get("osumate");
-/** the browser preview (scripts/preview) */
-export const preview = osumate === "preview";
-/** in osu!mate's own window, being arranged (views/hud-editor.ts): told everything by the window, a made-up try */
-export const editing = params.get("edit") === "1";
-const base = osumate && /^\d+$/.test(osumate) ? `http://127.0.0.1:${osumate}` : location.origin;
-/** osu!mate's files as the window reads them (lib/api's osumate:// address) */
-const files = (window as { __OSUMATE_BASE__?: string }).__OSUMATE_BASE__ ?? (navigator.userAgent.includes("Windows") ? "http://osumate.localhost/" : "osumate://localhost/");
+export const options = new URLSearchParams(location.search);
+export const arranging = options.get("edit") === "1";
+const from = options.get("osumate") ?? "";
+const inPreview = from === "preview";
+const server = Number(from) ? `http://127.0.0.1:${Number(from)}` : location.origin;
 
-const NAMES: PartName[] = ["config", "map", "tries", "player", "session", "cue", "keymap", "keys", "heart"];
-
+/** What was heard last of each part. */
 export const parts: Parts = { config: null, map: null, tries: null, player: null, session: null, cue: null, keymap: null, keys: null, heart: null };
-export const link = new Emitter<Parts & { open: boolean }>();
+export const heard = new Emitter<Parts>();
 
-export function take<K extends PartName>(name: K, value: Parts[K]): void {
-  parts[name] = value;
-  link.emit(name, value as (Parts & { open: boolean })[K]);
+export function hear<Name extends PartName>(name: Name, said: Parts[Name]): void {
+  parts[name] = said;
+  heard.emit(name, said);
 }
 
-export function connect(): void {
-  if (preview) {
-    const ch = new BroadcastChannel("osumate-obs");
-    ch.onmessage = (e: MessageEvent<{ part?: PartName; value?: unknown }>) => {
-      if (e.data.part && NAMES.includes(e.data.part)) take(e.data.part, e.data.value as never);
+export function listen(): void {
+  if (inPreview) {
+    const channel = new BroadcastChannel("osumate-obs");
+    channel.onmessage = ({ data }: MessageEvent<{ part?: string; value?: unknown }>) => {
+      if (data.part && data.part in parts) hear(data.part as PartName, data.value as never);
     };
-    ch.postMessage({ hello: true });
+    channel.postMessage({ hello: true });
     return;
   }
-  const es = new EventSource(`${base}/obs/events`);
-  for (const name of NAMES)
-    es.addEventListener(name, (e) => {
-      try {
-        take(name, JSON.parse((e as MessageEvent<string>).data));
-      } catch {
-        // half a message: the next one comes
-      }
-    });
-  es.onopen = () => link.emit("open", true);
-  es.onerror = () => link.emit("open", false);
+  // it connects again by itself when the app was closed
+  const events = new EventSource(`${server}/obs/events`);
+  for (const name of Object.keys(parts) as PartName[]) events.addEventListener(name, ({ data }) => hear(name, JSON.parse(data as string)));
 }
 
-/** A background at about `width` (320, 640 or 1280). */
+/** Inside the app its own files are there to use; OBS gets them from the server, which has only those it needs. */
+const ownFiles = arranging || inPreview;
+const inApp = (): string =>
+  (window as { __OSUMATE_BASE__?: string }).__OSUMATE_BASE__ ?? (/Windows/.test(navigator.userAgent) ? "http://osumate.localhost/" : "osumate://localhost/");
+
+/** A map's picture, at least that wide if it's that large. */
 export function artUrl(key: string, width: number): string {
-  const w = width <= 320 ? 320 : width <= 640 ? 640 : 1280;
-  return preview || editing ? `${files}thumb/${w}/${key}` : `${base}/obs/art/${w}/${key}`;
+  const size = [320, 640].find((one) => width <= one) ?? 1280;
+  return ownFiles ? `${inApp()}thumb/${size}/${key}` : `${server}/obs/art/${size}/${key}`;
 }
-
-/** A song by its file key. */
-export function audioUrl(key: string): string {
-  return preview || editing ? `${files}file/${key}` : `${base}/obs/audio/${key}`;
-}
+export const audioUrl = (key: string): string => (ownFiles ? `${inApp()}file/${key}` : `${server}/obs/audio/${key}`);

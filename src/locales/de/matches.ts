@@ -52,12 +52,9 @@ export const matches: Record<string, string> = {
   // the overlay
   "Couldn't start the overlay.": "Das Overlay ließ sich nicht starten.",
   "Last map": "Letzte Map",
-  "A page for OBS: add a Browser source at 1920 × 1080 with this address. It shows the match on stream and follows it as the games come in. Only this computer can open it.":
-    "Eine Seite für OBS: Füg eine Browserquelle mit 1920 × 1080 und dieser Adresse hinzu. Sie zeigt das Match auf Stream und folgt ihm, während die Games reinkommen. Nur dieser Computer kann sie öffnen.",
   "The overlay is on": "Das Overlay läuft",
   "The overlay is off": "Das Overlay ist aus",
   "On stream: {red} vs {blue}": "Auf Stream: {red} vs {blue}",
-  "No match on stream yet: pick one on its page.": "Noch kein Match auf Stream: wähl eins auf seiner Seite.",
   "Switch off": "Ausschalten",
   "Switch on": "Einschalten",
   Everything: "Alles",

@@ -1,72 +1,75 @@
-/* fft.ts — a song's spectrum at one moment, the way Web Audio's AnalyserNode reports it (the
- * Web Audio spec: a Blackman window with α 0.16, an FFT, |X[k]| / N in dB, no smoothing). For the
- * OBS pages, which have the song's samples but nothing playing it. */
+/* fft.ts: how loud each pitch of a song is at one moment, in the numbers a browser's AnalyserNode has: a Blackman
+ * window, a Fourier transform, and decibels of each part's share. The pages for OBS have the song but don't play it.
+ *
+ * The samples are real numbers, so two of them go into each complex one: that halves the work, and at the end the
+ * two are told apart again. */
 
-interface Table {
-  rev: Uint32Array;
-  cos: Float32Array;
-  sin: Float32Array;
-  win: Float32Array;
-}
+const SILENCE = -200;
 
-const tables = new Map<number, Table>();
+export class Fourier {
+  private readonly half: number;
+  private readonly window: Float32Array;
+  /** where each complex number has to be before the first step */
+  private readonly place: Uint32Array;
+  /** once around the circle in `size` steps, half of it */
+  private readonly cos: Float32Array;
+  private readonly sin: Float32Array;
+  private readonly re: Float32Array;
+  private readonly im: Float32Array;
 
-function table(n: number): Table {
-  let t = tables.get(n);
-  if (t) return t;
-  const bits = Math.log2(n);
-  if (!Number.isInteger(bits)) throw new Error(`fft size ${n} isn't a power of two`);
-  const rev = new Uint32Array(n);
-  for (let i = 0; i < n; i++) {
-    let r = 0;
-    for (let b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b);
-    rev[i] = r;
+  /** `size` has to be a power of two. */
+  constructor(readonly size: number) {
+    const half = (this.half = size / 2);
+    const turn = (2 * Math.PI) / size;
+    this.window = Float32Array.from({ length: size }, (_, i) => 0.42 - 0.5 * Math.cos(turn * i) + 0.08 * Math.cos(2 * turn * i));
+    this.cos = Float32Array.from({ length: half }, (_, i) => Math.cos(turn * i));
+    this.sin = Float32Array.from({ length: half }, (_, i) => -Math.sin(turn * i));
+    this.place = new Uint32Array(half);
+    for (let i = 1; i < half; i++) this.place[i] = (this.place[i >> 1] >> 1) + (i % 2 ? half / 2 : 0);
+    this.re = new Float32Array(half);
+    this.im = new Float32Array(half);
   }
-  const cos = new Float32Array(n / 2);
-  const sin = new Float32Array(n / 2);
-  for (let k = 0; k < n / 2; k++) {
-    cos[k] = Math.cos((2 * Math.PI * k) / n);
-    sin[k] = Math.sin((2 * Math.PI * k) / n);
-  }
-  const a = 0.16;
-  const win = new Float32Array(n);
-  for (let i = 0; i < n; i++) win[i] = (1 - a) / 2 - 0.5 * Math.cos((2 * Math.PI * i) / n) + (a / 2) * Math.cos((4 * Math.PI * i) / n);
-  t = { rev, cos, sin, win };
-  tables.set(n, t);
-  return t;
-}
 
-/** The spectrum of the `n` samples ending at `end` (before the start or past the end: silence),
- * in dB per bin into `out` (n / 2 of them). `re` and `im` are work space of `n` each. */
-export function spectrumDb(samples: Float32Array, end: number, n: number, out: Float32Array, re: Float32Array, im: Float32Array): void {
-  const t = table(n);
-  const from = end - n;
-  for (let i = 0; i < n; i++) {
-    const s = from + i;
-    const j = t.rev[i];
-    re[j] = s >= 0 && s < samples.length ? samples[s] * t.win[i] : 0;
-    im[j] = 0;
+  /** Decibels into `out`, lowest pitch first, of the samples up to `end`. It's quiet before and after the song. */
+  decibels(song: Float32Array, end: number, out: Float32Array): void {
+    const { half, size, window, place, re, im } = this;
+    const start = end - size;
+    const sample = (i: number): number => (song[start + i] ?? 0) * window[i];
+    for (let i = 0; i < half; i++) {
+      re[place[i]] = sample(2 * i);
+      im[place[i]] = sample(2 * i + 1);
+    }
+    for (let reach = 1; reach < half; reach *= 2) this.step(reach);
+    for (let i = 0; i < Math.min(half, out.length); i++) {
+      const loud = this.magnitude(i) / size;
+      out[i] = loud > 1e-10 ? 20 * Math.log10(loud) : SILENCE;
+    }
   }
-  for (let size = 2; size <= n; size <<= 1) {
-    const half = size >> 1;
-    const step = n / size;
-    for (let i = 0; i < n; i += size) {
-      for (let k = 0; k < half; k++) {
-        const wr = t.cos[k * step];
-        const wi = -t.sin[k * step];
-        const a = i + k;
-        const b = a + half;
-        const xr = re[b] * wr - im[b] * wi;
-        const xi = re[b] * wi + im[b] * wr;
-        re[b] = re[a] - xr;
-        im[b] = im[a] - xi;
-        re[a] += xr;
-        im[a] += xi;
+
+  /** Joins neighbouring transforms of `reach` numbers into ones twice that long. */
+  private step(reach: number): void {
+    const { half, cos, sin, re, im } = this;
+    for (let n = 0; n < reach; n++) {
+      const angle = (n * half) / reach;
+      const [c, s] = [cos[angle], sin[angle]];
+      for (let low = n; low < half; low += 2 * reach) {
+        const high = low + reach;
+        const x = re[high] * c - im[high] * s;
+        const y = re[high] * s + im[high] * c;
+        re[high] = re[low] - x;
+        im[high] = im[low] - y;
+        re[low] += x;
+        im[low] += y;
       }
     }
   }
-  for (let k = 0; k < n / 2 && k < out.length; k++) {
-    const m = Math.hypot(re[k], im[k]) / n;
-    out[k] = m > 1e-10 ? 20 * Math.log10(m) : -200;
+
+  /** Of one pitch, from the transform of the even and that of the odd samples. */
+  private magnitude(i: number): number {
+    const { half, cos, sin, re, im } = this;
+    const mirror = (half - i) % half;
+    const [evenRe, evenIm] = [re[i] + re[mirror], im[i] - im[mirror]];
+    const [oddRe, oddIm] = [im[i] + im[mirror], re[mirror] - re[i]];
+    return Math.hypot(evenRe + oddRe * cos[i] - oddIm * sin[i], evenIm + oddRe * sin[i] + oddIm * cos[i]) / 2;
   }
 }

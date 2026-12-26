@@ -1,5 +1,5 @@
 /* obs-parts.ts: what the pages for OBS (src/obs) are told by the app, in parts that are each sent anew when they
- * change. Most come from the window (views/obs-feed.ts, by way of src-tauri/src/overlay.rs); the keys and the
+ * change. Most come from the window (views/stream/feed.ts, by way of src-tauri/src/overlay.rs); the keys and the
  * pulse come from Rust. docs/OBS.md describes them for others. */
 import { type Attempt, progress, stopSpot, tally } from "./attempts";
 import type { HudPrefs } from "./hud-layout";

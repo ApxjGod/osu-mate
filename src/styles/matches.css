@@ -85,13 +85,15 @@
   .match-about { display: none; }
 }
 
-/* ---------- The stream overlay ---------- */
-.overlay-dialog { width: 560px; }
-.ov-switch { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 16px; padding: 12px 14px; border-radius: var(--r-lg); background: rgb(var(--ink) / .04); }
-.ov-switch span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.ov-switch b { font-size: var(--fs-13); font-weight: 650; color: var(--t1); }
-.ov-switch small { font-size: var(--fs-12); color: var(--t3); }
-.ov-urls { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }
-.ov-url { display: grid; grid-template-columns: 96px minmax(0, 1fr) 28px; align-items: center; gap: 10px; min-height: 36px; padding: 0 4px 0 12px; border-radius: var(--r-md); background: var(--fill-subtle); }
-.ov-url-label { font-size: var(--fs-12); font-weight: 600; color: var(--t3); }
-.ov-url code { font-family: inherit; font-variant-numeric: tabular-nums; font-size: var(--fs-12); font-weight: 550; color: var(--t1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: all; }
+/* the stream overlay's dialog (views/stream/scoreboard.ts) */
+.board-dialog { width: 560px; }
+.board-switch { display: flex; align-items: center; gap: 14px; margin: 16px 0 12px; padding: 14px 16px; border-radius: 16px; background: var(--fill-subtle); transition: background .3s; }
+.board-switch > i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--t3); }
+.board-switch.on { background: var(--accent-soft); }
+.board-switch.on > i { background: var(--accent); box-shadow: 0 0 0 5px var(--accent-soft); animation: on-air 1.8s ease-in-out infinite; }
+@keyframes on-air { 50% { box-shadow: 0 0 0 9px transparent; } }
+.board-switch > span { flex: 1; min-width: 0; font-size: var(--fs-13); }
+.board-switch small { display: block; margin-top: 2px; color: var(--t3); font-size: var(--fs-12); }
+.ov-url { display: flex; align-items: center; gap: 12px; height: 38px; margin-top: 5px; padding: 0 5px 0 14px; border-radius: 12px; background: var(--fill-subtle); font-size: var(--fs-12); }
+.ov-url > span { flex: 0 0 88px; color: var(--t3); font-weight: 600; }
+.ov-url code { flex: 1; overflow: hidden; color: var(--t1); font: inherit; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; user-select: all; }

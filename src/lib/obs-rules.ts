@@ -1,5 +1,5 @@
 /* obs-rules.ts: when OBS gets another scene and which tries become clips. Only the deciding is here; it's done in
- * views/obs-control.ts. */
+ * views/stream/obs.ts. */
 import { STATE, type TosuNow } from "./tosu";
 
 /** What osu! shows, as the user can have a scene for each. */

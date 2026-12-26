@@ -1,163 +1,154 @@
 <!doctype html>
+<!-- A match for the stream: the score, the map and the slots, on nothing. osu!mate serves it to OBS on this PC
+     (src/overlay.rs), and it asks /state every second; what's in there is made by src/views/stream/scoreboard.ts.
+     ?only=bar, map or slots leaves the others out, and ?scale=0.75 makes it smaller. -->
 <html lang="en">
-<head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>osu!mate overlay</title>
-<!--
-  osu!mate's stream overlay, for OBS's browser source (1920 × 1080, transparent). Served by osu!mate
-  (src/overlay.rs) while it's switched on; asks /state every second.
-  ?only=bar | map | slots shows one part (for a source of its own), ?scale=0.75 makes it smaller.
--->
+<title>osu!mate scoreboard</title>
 <style>
-  @font-face { font-family: "Instrument Sans"; src: url(/fonts/instrument-sans-latin.woff2) format("woff2"); font-weight: 400 700; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2212; }
-  @font-face { font-family: "Instrument Sans"; src: url(/fonts/instrument-sans-latin-ext.woff2) format("woff2"); font-weight: 400 700; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+2C60-2C7F, U+A720-A7FF; }
-  :root {
-    --red: #ff6b7a; --blue: #6ea8fe;
-    --panel: rgba(16, 16, 20, 0.86); --panel-2: rgba(255, 255, 255, 0.06);
-    --t1: #f3f3f6; --t2: rgba(255, 255, 255, 0.72); --t3: rgba(255, 255, 255, 0.5);
-    --font: "Instrument Sans", "Segoe UI Variable Text", "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif;
-    --scale: 1;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { width: 1920px; height: 1080px; overflow: hidden; background: transparent; }
-  body { font-family: var(--font); color: var(--t1); -webkit-font-smoothing: antialiased; }
-  .stage { position: absolute; inset: 0; transform: scale(var(--scale)); transform-origin: top left; width: 1920px; height: 1080px; }
-  .hidden { display: none !important; }
-  .num { font-variant-numeric: tabular-nums; }
-  .fade { transition: opacity .4s ease; }
+@font-face { font-family: Sans; src: url(/fonts/instrument-sans-latin-ext.woff2); font-weight: 400 700; }
+@font-face { font-family: Sans; src: url(/fonts/instrument-sans-latin.woff2); font-weight: 400 700; unicode-range: U+0-FF, U+131, U+152-153, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+2000-206F, U+20AC, U+2122, U+2212; }
+:root { --red: #ff6478; --blue: #5fa4ff; --glass: linear-gradient(180deg, rgb(27 25 34 / .93), rgb(15 14 20 / .93)); --edge: inset 0 1px rgb(255 255 255 / .09), 0 14px 40px rgb(0 0 0 / .38); --spring: cubic-bezier(.3, 1.35, .5, 1); --soft: cubic-bezier(.2, .8, .2, 1); }
+* { box-sizing: border-box; }
+body { width: 1920px; height: 1080px; margin: 0; overflow: hidden; color: #f5f3f8; font: 600 16px/1.25 Sans, "Segoe UI", "Yu Gothic UI", Meiryo, sans-serif; font-variant-numeric: tabular-nums; transform-origin: 0 0; }
+body > * { position: absolute; transition: translate .7s var(--soft), opacity .45s; }
+body > .off { opacity: 0; }
+.cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  /* ---------- the score ---------- */
-  .bar { position: absolute; top: 24px; left: 50%; transform: translateX(-50%); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 18px; width: 1160px; height: 88px; padding: 0 22px; border-radius: 22px; background: var(--panel); }
-  .side { display: flex; align-items: center; gap: 16px; min-width: 0; }
-  .side.blue { flex-direction: row-reverse; text-align: right; }
-  .name { min-width: 0; }
-  .name b { display: block; font-size: 30px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .name small { display: block; margin-top: 2px; font-size: 15px; font-weight: 500; color: var(--t3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .points { flex: none; display: grid; place-items: center; width: 64px; height: 64px; border-radius: 18px; font-size: 38px; font-weight: 700; }
-  .red .points { background: color-mix(in srgb, var(--red) 22%, transparent); color: var(--red); }
-  .blue .points { background: color-mix(in srgb, var(--blue) 22%, transparent); color: var(--blue); }
-  .pips { display: flex; gap: 5px; margin-top: 8px; }
-  .blue .pips { justify-content: flex-end; }
-  .pips i { width: 22px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .12); }
-  .red .pips i.on { background: var(--red); }
-  .blue .pips i.on { background: var(--blue); }
-  .side.won .points { box-shadow: 0 0 0 2px currentColor inset; }
-  .mid { text-align: center; white-space: nowrap; }
-  .mid b { display: block; font-size: 13px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--t2); }
-  .mid small { display: block; margin-top: 4px; font-size: 14px; font-weight: 500; color: var(--t3); max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
+/* the score: two wings, and between them what it's about */
+#bar { top: 26px; left: 330px; display: grid; grid-template-columns: 1fr 240px 1fr; align-items: center; width: 1260px; height: 92px; border-radius: 28px; background: var(--glass); box-shadow: var(--edge); }
+#bar.off { translate: 0 -140px; }
+.team { --c: var(--red); position: relative; display: flex; align-items: center; gap: 20px; height: 100%; min-width: 0; padding: 0 0 0 14px; overflow: hidden; border-radius: 28px 0 0 28px; background: linear-gradient(90deg, color-mix(in srgb, var(--c) 34%, transparent), transparent 85%); }
+.team.blue { --c: var(--blue); flex-direction: row-reverse; padding: 0 14px 0 0; border-radius: 0 28px 28px 0; background: linear-gradient(270deg, color-mix(in srgb, var(--c) 34%, transparent), transparent 85%); text-align: right; }
+.points { flex: none; width: 66px; height: 66px; border-radius: 20px; background: var(--c); color: #14101a; font-size: 42px; font-weight: 700; line-height: 66px; text-align: center; }
+.points.up { animation: point .9s var(--spring); }
+@keyframes point { 0% { scale: 1.6; box-shadow: 0 0 0 0 var(--c); } 60% { box-shadow: 0 0 0 26px transparent; } }
+.who { flex: 1; min-width: 0; }
+.name { font-size: 29px; font-weight: 700; letter-spacing: -.015em; }
+.sub { height: 18px; color: rgb(255 255 255 / .55); font-size: 14px; }
+.sub b { color: var(--c); }
+.dots { display: flex; gap: 6px; margin-top: 6px; }
+.blue .dots { flex-direction: row-reverse; }
+.dots i { width: 9px; height: 9px; border-radius: 50%; background: rgb(255 255 255 / .16); transition: background .5s, width .5s var(--spring); }
+.dots i.on { width: 24px; border-radius: 6px; background: var(--c); }
+.about { padding: 0 12px; text-align: center; }
+.about b { display: block; font-size: 17px; }
+.about div { margin-top: 3px; color: rgb(255 255 255 / .55); font-size: 14px; }
+#turn { position: absolute; bottom: 0; left: 50%; width: 90px; height: 4px; margin-left: -45px; border-radius: 4px 4px 0 0; background: var(--turn, transparent); transition: background .4s, translate .6s var(--soft); translate: var(--to, 0) 0; }
 
-  /* ---------- the map ---------- */
-  .map { position: absolute; left: 40px; bottom: 36px; display: flex; width: 640px; height: 132px; overflow: hidden; border-radius: 22px; background: var(--panel); }
-  .map-art { flex: none; width: 210px; height: 100%; background: var(--panel-2) center / cover no-repeat; }
-  .map-text { display: flex; flex-direction: column; justify-content: center; gap: 5px; min-width: 0; padding: 0 22px; }
-  .map-label { display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--t3); }
-  .code { display: inline-grid; place-items: center; min-width: 44px; height: 24px; padding: 0 9px; border-radius: 8px; font-size: 13px; font-weight: 700; letter-spacing: .04em; color: var(--k); background: color-mix(in srgb, var(--k) 18%, transparent); }
-  .map-title { font-size: 22px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .map-sub { font-size: 15px; font-weight: 500; color: var(--t2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .map-facts { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; color: var(--t3); }
-  .sr { display: inline-grid; place-items: center; height: 22px; padding: 0 9px; border-radius: 11px; font-size: 13px; font-weight: 700; }
-  .map.playing .map-label span:first-child { color: var(--t1); }
+/* the map */
+#map { bottom: 40px; left: 40px; width: 610px; height: 148px; overflow: hidden; border-radius: 28px; background: var(--glass); box-shadow: var(--edge); }
+#map.off { translate: -120px 0; }
+#map .art { position: absolute; inset: 0; background: 50% / cover; animation: art-in .9s var(--soft); mask: linear-gradient(90deg, rgb(0 0 0 / .85), rgb(0 0 0 / .12) 75%); }
+@keyframes art-in { from { opacity: 0; scale: 1.12; } }
+#map .words { position: relative; display: grid; align-content: center; gap: 5px; height: 100%; padding: 0 26px; text-shadow: 0 1px 10px rgb(0 0 0 / .75); animation: words-in .6s .12s var(--soft) backwards; }
+@keyframes words-in { from { opacity: 0; translate: -26px 0; } }
+#map .top { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.chip { padding: 3px 11px; border-radius: 99px; background: var(--k); color: var(--ink, #15101c); font-size: 14px; font-weight: 700; text-shadow: none; }
+.live { display: inline-flex; align-items: center; gap: 7px; }
+.live::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--red); animation: blink 1.5s infinite; }
+@keyframes blink { 50% { opacity: .25; } }
+#map .title { font-size: 26px; font-weight: 700; letter-spacing: -.01em; }
+#map .more { color: rgb(255 255 255 / .75); font-size: 15px; }
 
-  /* ---------- the slots ---------- */
-  .slots { position: absolute; right: 40px; bottom: 36px; display: flex; flex-wrap: wrap; justify-content: flex-end; align-content: flex-end; gap: 8px; max-width: 1180px; padding: 16px; border-radius: 22px; background: var(--panel); }
-  .slot { position: relative; display: grid; place-items: center; min-width: 64px; height: 42px; padding: 0 12px; border-radius: 12px; font-size: 16px; font-weight: 700; letter-spacing: .04em; color: var(--k); background: color-mix(in srgb, var(--k) 14%, transparent); transition: opacity .3s, background .3s; }
-  .slot.banned { opacity: .35; text-decoration: line-through; text-decoration-thickness: 2px; }
-  .slot.banned::after, .slot.picked::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 5px; height: 3px; border-radius: 2px; background: var(--s); }
-  .slot.won { color: #111; background: var(--s); }
-  .slot.playing { box-shadow: 0 0 0 2px var(--k) inset; animation: pulse 1.6s ease-in-out infinite; }
-  @keyframes pulse { 50% { box-shadow: 0 0 0 2px transparent inset; } }
+/* the slots */
+#slots { right: 40px; bottom: 40px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; max-width: 1150px; padding: 13px; border-radius: 28px; background: var(--glass); box-shadow: var(--edge); }
+#slots.off { translate: 120px 0; }
+.slot { --s: transparent; position: relative; min-width: 62px; height: 44px; padding: 0 12px; border-radius: 15px; background: color-mix(in srgb, var(--k) 16%, transparent); box-shadow: inset 0 0 0 2px var(--s); color: var(--k); font-weight: 700; line-height: 44px; text-align: center; transition: background .5s, color .5s, box-shadow .5s, opacity .5s; }
+.slot.red { --s: var(--red); }
+.slot.blue { --s: var(--blue); }
+.slot.won { background: var(--s); color: #14101a; }
+.slot.banned { opacity: .45; }
+.slot.banned::after { content: ""; position: absolute; inset: 21px 8px; background: var(--s); rotate: -14deg; }
+.slot.playing { --s: var(--k); animation: slot-on 1.6s ease-in-out infinite; }
+@keyframes slot-on { 50% { box-shadow: inset 0 0 0 2px var(--s), 0 0 0 6px color-mix(in srgb, var(--k) 25%, transparent); } }
 </style>
-</head>
-<body>
-<div class="stage">
-  <div class="bar fade hidden">
-    <div class="side red"><span class="points num"></span><span class="name"><b></b><small></small><span class="pips"></span></span></div>
-    <div class="mid"><b></b><small></small></div>
-    <div class="side blue"><span class="points num"></span><span class="name"><b></b><small></small><span class="pips"></span></span></div>
-  </div>
-  <div class="map fade hidden">
-    <div class="map-art"></div>
-    <div class="map-text">
-      <div class="map-label"><span></span><span class="code"></span></div>
-      <div class="map-title"></div>
-      <div class="map-sub"></div>
-      <div class="map-facts num"></div>
-    </div>
-  </div>
-  <div class="slots fade hidden"></div>
+<div id="bar" class="off">
+  <div class="team red"><div class="points"></div><div class="who"><div class="name cut"></div><div class="sub cut"></div><div class="dots"></div></div></div>
+  <div class="about"><b></b><div class="cut"></div></div>
+  <div class="team blue"><div class="points"></div><div class="who"><div class="name cut"></div><div class="sub cut"></div><div class="dots"></div></div></div>
+  <i id="turn"></i>
 </div>
+<div id="map" class="off"></div>
+<div id="slots" class="off"></div>
 <script>
-  "use strict";
-  const params = new URLSearchParams(location.search);
-  const only = params.get("only");
-  const scale = Number(params.get("scale"));
-  if (scale > 0 && scale <= 2) document.documentElement.style.setProperty("--scale", String(scale));
-  const $ = (s) => document.querySelector(s);
-  const shown = (part) => !only || only === part;
+const wish = new URLSearchParams(location.search);
+const one = (selector, inside = document) => inside.querySelector(selector);
+const make = (tag, className, text = "", style = {}) => {
+  const element = document.createElement(tag);
+  element.className = className;
+  element.textContent = text;
+  for (const [name, value] of Object.entries(style)) element.style.setProperty(name, value);
+  return element;
+};
+/** Draws a part, but only if it's another one than before. */
+const drawn = new Map();
+function part(name, value, draw) {
+  const element = one(`#${name}`);
+  element.classList.toggle("off", !value || (wish.has("only") && wish.get("only") !== name));
+  const text = JSON.stringify(value);
+  if (!value || drawn.get(name) === text) return;
+  drawn.set(name, text);
+  draw(element, value);
+}
 
-  const text = (el, v) => { if (el.textContent !== v) el.textContent = v; };
-
-  function side(el, s, firstTo) {
-    el.classList.toggle("won", !!s.won);
-    text(el.querySelector(".points"), String(s.points));
-    text(el.querySelector(".name b"), s.name);
-    text(el.querySelector(".name small"), s.players || "");
-    const pips = el.querySelector(".pips");
-    const want = Array.from({ length: firstTo }, (_, i) => `<i class="${i < s.points ? "on" : ""}"></i>`).join("");
-    if (pips.innerHTML !== want) pips.innerHTML = want;
+function drawTeam(element, { name, players, points, note }, goal) {
+  const number = one(".points", element);
+  const before = number.textContent;
+  number.textContent = points;
+  if (before !== "" && points > Number(before)) {
+    number.classList.remove("up");
+    void number.offsetWidth;
+    number.classList.add("up");
   }
+  one(".name", element).textContent = name;
+  one(".sub", element).replaceChildren(...(note ? [make("b", "", note)] : []), note && players ? ` · ${players}` : players);
+  const dots = one(".dots", element);
+  while (dots.children.length < goal) dots.append(make("i", ""));
+  while (dots.children.length > goal) dots.lastChild.remove();
+  [...dots.children].forEach((dot, i) => dot.classList.toggle("on", i < points));
+}
+function drawBar(element, { red, blue, goal, about, pool, turn }) {
+  drawTeam(one(".red", element), red, goal);
+  drawTeam(one(".blue", element), blue, goal);
+  one(".about b", element).textContent = about;
+  one(".about div", element).textContent = pool;
+  element.style.setProperty("--turn", turn ? `var(--${turn})` : "transparent");
+  element.style.setProperty("--to", { red: "-75px", blue: "75px" }[turn] ?? "0");
+}
+function drawMap(element, { slot, color, label, playing, title, about, art, stars, facts }) {
+  const words = make("div", "words");
+  const top = make("div", "top");
+  top.append(make("span", "chip", slot, { "--k": color }), make("span", playing ? "live" : "", label));
+  const more = make("div", "top more");
+  more.append(make("span", "chip", stars.text, { "--k": stars.color, "--ink": stars.ink }), facts);
+  words.append(top, make("div", "title cut", title), make("div", "more cut", about), more);
+  element.replaceChildren(make("div", "art", "", art ? { "background-image": `url(${JSON.stringify(art)})` } : {}), words);
+}
+function drawSlots(element, slots) {
+  slots.forEach(({ code, color, state, side }, i) => {
+    const slot = element.children[i] ?? element.appendChild(make("div", ""));
+    slot.className = `slot ${state} ${side ?? ""}`;
+    slot.textContent = code;
+    slot.style.setProperty("--k", color);
+  });
+  while (element.children.length > slots.length) element.lastChild.remove();
+}
 
-  let last = "";
-  function draw(st) {
-    const on = !!st.on;
-    $(".bar").classList.toggle("hidden", !on || !shown("bar"));
-    $(".map").classList.toggle("hidden", !on || !st.current || !shown("map"));
-    $(".slots").classList.toggle("hidden", !on || !(st.slots || []).length || !shown("slots"));
-    if (!on) return;
-    side($(".side.red"), st.red, st.firstTo);
-    side($(".side.blue"), st.blue, st.firstTo);
-    text($(".mid b"), st.labels.bestOf);
-    text($(".mid small"), st.title || "");
-
-    const c = st.current;
-    if (c) {
-      $(".map").classList.toggle("playing", c.state === "playing");
-      text($(".map-label span:first-child"), c.label);
-      const code = $(".map-label .code");
-      text(code, c.slot);
-      code.style.setProperty("--k", c.color);
-      const art = $(".map-art");
-      const bg = c.art ? `url("${c.art.replace(/"/g, "")}")` : "none";
-      if (art.style.backgroundImage !== bg) art.style.backgroundImage = bg;
-      text($(".map-title"), c.title);
-      text($(".map-sub"), c.sub);
-      const facts = $(".map-facts");
-      const want = (c.starsText ? `<span class="sr" style="background:${c.starsBg};color:${c.starsInk}">${c.starsText}</span>` : "") + `<span>${c.facts.map((f) => f.replace(/[<>&]/g, "")).join(" · ")}</span>`;
-      if (facts.innerHTML !== want) facts.innerHTML = want;
-    }
-
-    const slots = $(".slots");
-    const want = (st.slots || [])
-      .map((s) => `<span class="slot ${s.state}" style="--k:${s.color};--s:${s.side ? `var(--${s.side})` : "transparent"}">${String(s.slot).replace(/[<>&]/g, "")}</span>`)
-      .join("");
-    if (slots.innerHTML !== want) slots.innerHTML = want;
+async function look() {
+  try {
+    const board = await (await fetch("/state", { cache: "no-store" })).json();
+    const { red, blue, firstTo: goal, bestOf: about, pool, turn } = board?.pool === undefined ? {} : board;
+    part("bar", red && { red, blue, goal, about, pool, turn }, drawBar);
+    part("map", red ? board.map : null, drawMap);
+    part("slots", red && board.slots.length ? board.slots : null, drawSlots);
+  } catch {
+    // osu!mate was closed, or this was switched off: it stays as it is
   }
-
-  async function tick() {
-    try {
-      const res = await fetch("/state", { cache: "no-store" });
-      const body = await res.text();
-      if (body !== last) {
-        last = body;
-        draw(JSON.parse(body));
-      }
-    } catch {
-      /* osu!mate closed or the overlay switched off: keep what's shown */
-    }
-    setTimeout(tick, 1000);
-  }
-  tick();
+  setTimeout(look, 1000);
+}
+const scale = Number(wish.get("scale"));
+if (scale > 0 && scale <= 2) document.body.style.scale = scale;
+look();
 </script>
-</body>
 </html>

@@ -40,9 +40,10 @@ import { openChangelog } from "./views/changelog";
 import { initCollectionDock } from "./views/collection-dock";
 import { settleChallenges } from "./views/friends";
 import { openFullscreen } from "./views/fullscreen";
-import { initObsControl } from "./views/obs-control";
-import { initObsFeed } from "./views/obs-feed";
-import { initOverlay, startOverlay } from "./views/overlay";
+import { initObsFeed } from "./views/stream/feed";
+import { initObsControl } from "./views/stream/obs";
+import { initScoreboard } from "./views/stream/scoreboard";
+import { initOverlay, startOverlay } from "./views/stream/server";
 import { mountPlayerBar } from "./views/player-bar";
 import { startTour } from "./views/tour";
 
@@ -64,6 +65,7 @@ function startServices(): void {
   initCollecting();
   poolList.init();
   matchList.init();
+  initScoreboard();
   initOverlay();
   initObsFeed();
   if (store.prefs.obs?.serve) void startOverlay();

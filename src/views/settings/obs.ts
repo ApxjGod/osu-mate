@@ -1,11 +1,11 @@
-/* obs.ts: osu!mate's connection to OBS (views/obs-control.ts): scenes that follow osu!, and clips of what went well. */
+/* obs.ts: osu!mate's connection to OBS (views/stream/obs.ts): scenes that follow osu!, and clips of what went well. */
 import { esc } from "../../lib/format";
 import { t } from "../../lib/i18n";
 import { OSU_SCENES } from "../../lib/obs-rules";
 import { setPrefs, store } from "../../lib/store";
 import type { ObsPrefs } from "../../lib/types";
 import { createSelect, toast } from "../../ui/controls";
-import { obs, obsEvents, obsScenes, replayBufferOn, setObsPassword, testClip } from "../obs-control";
+import { obs, obsEvents, obsScenes, replayBufferOn, setObsPassword, testClip } from "../stream/obs";
 import { button, good, missing, type Page, toggle } from "./rows";
 
 const PORT = 4455;
