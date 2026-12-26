@@ -2,7 +2,7 @@
   "name": "osu-mate",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
-  "version": "1.8.1",
+  "version": "1.8.2",
   "description": "A beatmap library for osu!",
   "type": "module",
   "scripts": {

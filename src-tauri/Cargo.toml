@@ -1,6 +1,6 @@
 [package]
 name = "osu-mate"
-version = "1.8.1"
+version = "1.8.2"
 description = "Your osu! library, plays and practice in one app"
 license-file = "../LICENSE"
 edition = "2021"

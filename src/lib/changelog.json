@@ -1,5 +1,19 @@
 [
   {
+    "version": "1.8.2",
+    "date": "2026-12-26",
+    "en": [
+      "New: Skins show how they look in the mode you pick: taiko, catch and mania too, on the cards and when you try one out. This works for skins with a direct download link.",
+      "New: Browse has skins from three sites together: osuskins.org, the Skinship Compendium and osuskins.net. Some of them open on their own page to download.",
+      "New: Find skins by style, like anime or minimal, by screen, like 16:9 or 4:3, and by what players recommend them for, like streams, aim or tech."
+    ],
+    "de": [
+      "Neu: Skins zeigen, wie sie im gewählten Modus aussehen: auch in taiko, catch und mania, auf den Karten und beim Ausprobieren. Das geht bei Skins mit direktem Download-Link.",
+      "Neu: Entdecken zeigt Skins von drei Seiten zusammen: osuskins.org, dem Skinship Compendium und osuskins.net. Manche öffnen zum Herunterladen ihre eigene Seite.",
+      "Neu: Finde Skins nach Stil, etwa Anime oder minimalistisch, nach Bildschirm, etwa 16:9 oder 4:3, und danach, wofür Spieler sie empfehlen, etwa Streams, Aim oder Tech."
+    ]
+  },
+  {
     "version": "1.8.1",
     "date": "2026-12-26",
     "en": [
