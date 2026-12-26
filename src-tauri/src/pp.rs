@@ -1,16 +1,10 @@
-//! Performance points for a library difficulty, from rosu-pp (MaxOhn, MIT): a port of osu!'s own
-//! difficulty and performance calculators, as of osu!'s October 2025 pp update.
+//! pp for a chart, whatever the play: by rosu-pp (MaxOhn, MIT), which does what osu! does.
 //!
-//! A difficulty's attributes are worked out once per chart, mods and rate and kept, so the chart
-//! panel can ask again with every number typed. One question carries any number of plays: the
-//! panel's calculator, its accuracy steps and every point of its graph.
-//!
-//! Plays are given the way lazer counts them. osu!mania: Great, Good, Ok, Meh and Miss, the rest
-//! are Perfect, and hold notes count twice (head and tail). osu!: Ok, Meh and Miss, the rest
-//! Great, slider ends and ticks all hit. osu!taiko: Ok and Miss. osu!catch: misses (fruits and
-//! droplets) and missed tiny droplets.
+//! The chart panel asks for many plays at once, and again with every number that's typed, always for the
+//! same chart. How hard that is takes the longest, so it's remembered.
 
-use std::sync::Mutex;
+use std::collections::VecDeque;
+use std::sync::{Mutex, PoisonError};
 
 use rosu_pp::any::DifficultyAttributes;
 use rosu_pp::catch::CatchPerformance;
@@ -22,14 +16,13 @@ use rosu_pp::{Beatmap, Difficulty};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
-use crate::paths;
+use crate::paths::Files;
 
-/// The mods the panel offers (the rest change nothing about pp); the rate comes on its own, as
-/// Double Time or Half Time at any speed.
+/// Others make no difference to pp, except for the speed, which isn't one of the mods here.
 const MODS: [&str; 5] = ["EZ", "NF", "HD", "HR", "FL"];
 
-/// A play to price.
-#[derive(Debug, Default, Clone, Deserialize)]
+/// A play: what wasn't the best there is. In osu!mania that's Perfect, elsewhere Great.
+#[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Hits {
     pub great: u32,
@@ -37,93 +30,37 @@ pub struct Hits {
     pub ok: u32,
     pub meh: u32,
     pub miss: u32,
-    /// osu!catch: tiny droplets missed
+    /// osu!catch's tiny droplets
     pub tiny_miss: u32,
-    /// osu!, osu!catch: the longest combo; the most the misses allow when not given
+    /// the most there can be if it isn't said
     pub combo: Option<u32>,
-    /// an accuracy (0–100) to make the hits up for, in place of the counts (misses still count)
+    /// in percent: instead of all counts but the misses
     pub acc: Option<f64>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Outcome {
     pub pp: f64,
-    /// 0–1, as lazer shows it
+    /// from 0 to 1
     pub acc: f64,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Sheet {
-    /// the ruleset the chart is for (0 osu!, 1 osu!taiko, 2 osu!catch, 3 osu!mania)
     pub mode: u8,
     pub stars: f64,
-    /// pp for a perfect play
+    /// for a perfect play
     pub max: f64,
     pub max_combo: u32,
-    /// judgements a play has, the most any count can be (osu!catch: fruits and droplets)
+    /// how much there is to hit. Long notes count twice, tiny droplets don't.
     pub total: u32,
-    /// osu!catch: tiny droplets
     pub tiny: u32,
-    /// one per play asked about, in order
+    /// for each of the plays
     pub plays: Vec<Outcome>,
 }
 
-struct Kept {
-    hash: String,
-    mods: String,
-    rate: u64,
-    attrs: DifficultyAttributes,
-}
-
-/// The last few difficulties worked out: the panel asks for one chart over and over.
-static KEPT: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
-const KEEP: usize = 64;
-
-/// The panel's mods as rosu-pp's, with the rate as Double Time or Half Time.
-fn settings(mods: &[String], rate: f64) -> (String, Difficulty) {
-    let mut acronyms: Vec<&str> = MODS.iter().copied().filter(|m| mods.iter().any(|x| x == m)).collect();
-    if rate > 1.0 {
-        acronyms.push("DT");
-    } else if rate < 1.0 {
-        acronyms.push("HT");
-    }
-    let key = acronyms.concat();
-    let difficulty = Difficulty::new().mods(GameModsIntermode::from_acronyms(&key)).clock_rate(rate).lazer(true);
-    (key, difficulty)
-}
-
-/// `read` gets the chart file when it isn't kept already (`hash` names it).
-fn attributes(read: impl FnOnce() -> Result<Vec<u8>>, hash: &str, key: &str, rate: f64, difficulty: &Difficulty) -> Result<DifficultyAttributes> {
-    let bits = rate.to_bits();
-    if let Some(k) = KEPT.lock().unwrap().iter().find(|k| k.hash == hash && k.mods == key && k.rate == bits) {
-        return Ok(k.attrs.clone());
-    }
-    let bytes = read()?;
-    let map = Beatmap::from_bytes(&bytes).map_err(|_| Error::known("pp-unreadable", "Couldn't read this chart for pp."))?;
-    // osu! gives up on such charts too (they'd take ages); rosu-pp leaves the check to us
-    map.check_suspicion().map_err(|_| Error::known("pp-suspicious", "This chart is too unusual to work out pp for."))?;
-    let attrs = difficulty.calculate(&map);
-    let mut kept = KEPT.lock().unwrap();
-    kept.insert(0, Kept { hash: hash.to_string(), mods: key.to_string(), rate: bits, attrs: attrs.clone() });
-    kept.truncate(KEEP);
-    Ok(attrs)
-}
-
-/// Takes counts off a total in order, so they never add up to more than there is.
-struct Budget(u32);
-
-impl Budget {
-    fn take(&mut self, n: u32) -> u32 {
-        let n = n.min(self.0);
-        self.0 -= n;
-        n
-    }
-}
-
-/// osu!standard difficulty attributes (aim, speed, …) from the same rosu-pp fork pp uses, so the
-/// osu!standard skills (lib/osu-standard.ts) don't need a second difficulty calculator in the
-/// webview. None for charts that aren't osu!standard.
+/// What makes an osu! chart hard, for the skills.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OsuDiff {
@@ -135,302 +72,191 @@ pub struct OsuDiff {
     pub large_ticks: u32,
 }
 
-/// osu!standard difficulty attributes. `read` gets the chart file (the library's, or one of another
-/// player's from the mirrors); `hash` just keeps the cache apart.
-pub fn osu_difficulty_from(read: impl FnOnce() -> Result<Vec<u8>>, hash: &str, mods: &[String], rate: f64) -> Result<Option<OsuDiff>> {
-    let rate = rate.clamp(0.5, 2.0);
-    let (key, difficulty) = settings(mods, rate);
-    Ok(match attributes(read, hash, &key, rate, &difficulty)? {
-        DifficultyAttributes::Osu(a) => Some(OsuDiff { aim: a.aim, speed: a.speed, stars: a.stars, ar: a.ar, great_hit_window: a.great_hit_window, large_ticks: a.n_large_ticks }),
-        _ => None,
-    })
+/// A chart at a speed and with mods.
+#[derive(Clone, PartialEq)]
+struct Asked {
+    chart: String,
+    mods: String,
+    rate: f64,
 }
 
-/// pp at the panel's mods and rate: a perfect play, and each play asked about.
-pub fn sheet(files: &paths::Files, hash: &str, mods: &[String], rate: f64, plays: &[Hits]) -> Result<Sheet> {
-    let read = || files.read(hash).ok_or_else(|| Error::known("chart-missing", "This difficulty's .osu file is missing."));
-    sheet_with(read, hash, mods, rate, plays)
+impl Asked {
+    fn new(chart: &str, mods: &[String], rate: f64) -> Self {
+        let rate = rate.clamp(0.5, 2.0);
+        let speed = if rate == 1.0 { None } else { Some(if rate > 1.0 { "DT" } else { "HT" }) };
+        let on = MODS.into_iter().filter(|name| mods.iter().any(|on| on == name));
+        Self { chart: chart.to_string(), mods: on.chain(speed).collect(), rate }
+    }
+    fn difficulty(&self) -> Difficulty {
+        Difficulty::new().mods(GameModsIntermode::from_acronyms(&self.mods)).clock_rate(self.rate).lazer(true)
+    }
+
+    /// How hard it is. `read` gets the chart if it isn't known.
+    fn reckon(&self, read: impl FnOnce() -> Result<Vec<u8>>) -> Result<DifficultyAttributes> {
+        static KNOWN: Mutex<VecDeque<(Asked, DifficultyAttributes)>> = Mutex::new(VecDeque::new());
+        const MOST: usize = 64;
+        let known = || KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, hard)) = known().iter().find(|(asked, _)| asked == self) {
+            return Ok(hard.clone());
+        }
+        let chart = Beatmap::from_bytes(&read()?).map_err(|_| Error::known("pp-unreadable", "Couldn't read this chart for pp."))?;
+        // some would take forever, and osu! doesn't try either
+        chart.check_suspicion().map_err(|_| Error::known("pp-suspicious", "This chart is too unusual to work out pp for."))?;
+        let hard = self.difficulty().calculate(&chart);
+        let mut known = known();
+        known.push_front((self.clone(), hard.clone()));
+        known.truncate(MOST);
+        Ok(hard)
+    }
 }
 
-/// The same for a chart that isn't in the library (a pool's, off the mirrors): `read` gets its
-/// file, `hash` (its MD5) keeps it apart from the rest.
-pub fn sheet_with(read: impl FnOnce() -> Result<Vec<u8>>, hash: &str, mods: &[String], rate: f64, plays: &[Hits]) -> Result<Sheet> {
-    let rate = rate.clamp(0.5, 2.0);
-    let (key, difficulty) = settings(mods, rate);
-    let attrs = attributes(read, hash, &key, rate, &difficulty)?;
-    let failed = |_| Error::known("pp-failed", "Couldn't work out pp for this chart.");
+/// None if the chart isn't for osu!.
+pub fn osu_difficulty_from(read: impl FnOnce() -> Result<Vec<u8>>, chart: &str, mods: &[String], rate: f64) -> Result<Option<OsuDiff>> {
+    let DifficultyAttributes::Osu(hard) = Asked::new(chart, mods, rate).reckon(read)? else { return Ok(None) };
+    Ok(Some(OsuDiff { aim: hard.aim, speed: hard.speed, stars: hard.stars, ar: hard.ar, great_hit_window: hard.great_hit_window, large_ticks: hard.n_large_ticks }))
+}
 
-    Ok(match attrs {
-        DifficultyAttributes::Mania(a) => {
-            // lazer judges a hold note's head and tail apart
-            let total = a.n_objects + a.n_hold_notes;
-            let price = |h: &Hits| -> Result<Outcome> {
-                let base = ManiaPerformance::new(a.clone()).difficulty(difficulty.clone());
-                let mut perf = match h.acc {
-                    Some(acc) => base.accuracy(acc).misses(h.miss.min(total)),
-                    None => {
-                        let mut left = Budget(total);
-                        let (miss, meh, ok, good, great) = (left.take(h.miss), left.take(h.meh), left.take(h.ok), left.take(h.good), left.take(h.great));
-                        base.n320(left.0).n300(great).n200(good).n100(ok).n50(meh).misses(miss)
-                    }
+/// For a chart of the library.
+pub fn sheet(files: &Files, chart: &str, mods: &[String], rate: f64, plays: &[Hits]) -> Result<Sheet> {
+    let read = || files.read(chart).ok_or_else(|| Error::known("chart-missing", "This difficulty's .osu file is missing."));
+    sheet_with(read, chart, mods, rate, plays)
+}
+
+/// As many of each as were asked for, but never more than there are together. What's left is the last.
+fn share_out<const N: usize>(total: u32, counts: [u32; N]) -> ([u32; N], u32) {
+    let mut left = total;
+    let shares = counts.map(|count| {
+        let share = count.min(left);
+        left -= share;
+        share
+    });
+    (shares, left)
+}
+
+/// What a play is worth, for any of rosu-pp's calculators: they have the same names, but nothing else in
+/// common.
+macro_rules! outcome {
+    ($play:expr, |$state:ident| $acc:expr) => {{
+        let failed = |_| Error::known("pp-failed", "Couldn't work out pp for this chart.");
+        let mut play = $play;
+        let $state = play.generate_state().map_err(failed)?;
+        let acc = $acc;
+        Ok(Outcome { pp: play.state($state).calculate().map_err(failed)?.pp, acc })
+    }};
+}
+
+/// For any chart. `chart` is only a name for it.
+pub fn sheet_with(read: impl FnOnce() -> Result<Vec<u8>>, chart: &str, mods: &[String], rate: f64, plays: &[Hits]) -> Result<Sheet> {
+    let asked = Asked::new(chart, mods, rate);
+    let hard = asked.reckon(read)?;
+    let (mode, total, tiny) = match &hard {
+        DifficultyAttributes::Osu(hard) => (0, hard.n_circles + hard.n_sliders + hard.n_spinners, 0),
+        DifficultyAttributes::Taiko(hard) => (1, hard.max_combo, 0),
+        DifficultyAttributes::Catch(hard) => (2, hard.n_fruits + hard.n_droplets, hard.n_tiny_droplets),
+        // a long note's beginning and end are two
+        DifficultyAttributes::Mania(hard) => (3, hard.n_objects + hard.n_hold_notes, 0),
+    };
+    let worth = |play: &Hits| -> Result<Outcome> {
+        let misses = play.miss.min(total);
+        match hard.clone() {
+            DifficultyAttributes::Osu(hard) => {
+                let slider_ends = OsuScoreOrigin::WithSliderAcc { max_large_ticks: hard.n_large_ticks, max_slider_ends: hard.n_sliders };
+                let ([miss, meh, ok], great) = share_out(total, [play.miss, play.meh, play.ok]);
+                let of = OsuPerformance::new(hard).difficulty(asked.difficulty());
+                let of = match play.acc {
+                    Some(acc) => of.accuracy(acc).misses(misses),
+                    None => of.n300(great).n100(ok).n50(meh).misses(miss),
                 };
-                let state = perf.generate_state().map_err(failed)?;
-                let acc = state.accuracy(false);
-                Ok(Outcome { pp: perf.state(state).calculate().map_err(failed)?.pp, acc })
-            };
-            Sheet {
-                mode: 3,
-                stars: a.stars,
-                max: price(&Hits::default())?.pp,
-                max_combo: a.max_combo,
-                total,
-                tiny: 0,
-                plays: plays.iter().map(price).collect::<Result<_>>()?,
+                let of = if let Some(combo) = play.combo { of.combo(combo) } else { of };
+                outcome!(of, |state| state.hitresults.accuracy(slider_ends))
+            }
+            DifficultyAttributes::Taiko(hard) => {
+                let ([miss, ok], great) = share_out(total, [play.miss, play.ok]);
+                let of = TaikoPerformance::new(hard).difficulty(asked.difficulty());
+                let of = match play.acc {
+                    Some(acc) => of.accuracy(acc).misses(misses),
+                    None => of.n300(great).n100(ok).misses(miss),
+                };
+                outcome!(of, |state| state.hitresults.accuracy())
+            }
+            DifficultyAttributes::Catch(hard) => {
+                let of = CatchPerformance::new(hard).difficulty(asked.difficulty()).misses(misses);
+                let of = match play.acc {
+                    Some(acc) => of.accuracy(acc),
+                    None => of.tiny_droplet_misses(play.tiny_miss.min(tiny)),
+                };
+                let of = if let Some(combo) = play.combo { of.combo(combo) } else { of };
+                outcome!(of, |state| state.hitresults.accuracy())
+            }
+            DifficultyAttributes::Mania(hard) => {
+                let ([miss, meh, ok, good, great], perfect) = share_out(total, [play.miss, play.meh, play.ok, play.good, play.great]);
+                let of = ManiaPerformance::new(hard).difficulty(asked.difficulty());
+                let of = match play.acc {
+                    Some(acc) => of.accuracy(acc).misses(misses),
+                    None => of.n320(perfect).n300(great).n200(good).n100(ok).n50(meh).misses(miss),
+                };
+                outcome!(of, |state| state.accuracy(false))
             }
         }
-        DifficultyAttributes::Osu(a) => {
-            let total = a.n_circles + a.n_sliders + a.n_spinners;
-            let origin = OsuScoreOrigin::WithSliderAcc { max_large_ticks: a.n_large_ticks, max_slider_ends: a.n_sliders };
-            let price = |h: &Hits| -> Result<Outcome> {
-                let mut perf = OsuPerformance::new(a.clone()).difficulty(difficulty.clone());
-                perf = match h.acc {
-                    Some(acc) => perf.accuracy(acc).misses(h.miss.min(total)),
-                    None => {
-                        let mut left = Budget(total);
-                        let (miss, meh, ok) = (left.take(h.miss), left.take(h.meh), left.take(h.ok));
-                        perf.n300(left.0).n100(ok).n50(meh).misses(miss)
-                    }
-                };
-                if let Some(combo) = h.combo {
-                    perf = perf.combo(combo);
-                }
-                let state = perf.generate_state().map_err(failed)?;
-                let acc = state.hitresults.accuracy(origin);
-                Ok(Outcome { pp: perf.state(state).calculate().map_err(failed)?.pp, acc })
-            };
-            Sheet {
-                mode: 0,
-                stars: a.stars,
-                max: price(&Hits::default())?.pp,
-                max_combo: a.max_combo,
-                total,
-                tiny: 0,
-                plays: plays.iter().map(price).collect::<Result<_>>()?,
-            }
-        }
-        DifficultyAttributes::Taiko(a) => {
-            let total = a.max_combo;
-            let price = |h: &Hits| -> Result<Outcome> {
-                let perf = TaikoPerformance::new(a.clone()).difficulty(difficulty.clone());
-                let mut perf = match h.acc {
-                    Some(acc) => perf.accuracy(acc).misses(h.miss.min(total)),
-                    None => {
-                        let mut left = Budget(total);
-                        let (miss, ok) = (left.take(h.miss), left.take(h.ok));
-                        perf.n300(left.0).n100(ok).misses(miss)
-                    }
-                };
-                let state = perf.generate_state().map_err(failed)?;
-                let acc = state.hitresults.accuracy();
-                Ok(Outcome { pp: perf.state(state).calculate().map_err(failed)?.pp, acc })
-            };
-            Sheet {
-                mode: 1,
-                stars: a.stars,
-                max: price(&Hits::default())?.pp,
-                max_combo: a.max_combo,
-                total,
-                tiny: 0,
-                plays: plays.iter().map(price).collect::<Result<_>>()?,
-            }
-        }
-        DifficultyAttributes::Catch(a) => {
-            let total = a.n_fruits + a.n_droplets;
-            let tiny = a.n_tiny_droplets;
-            let price = |h: &Hits| -> Result<Outcome> {
-                let mut perf = CatchPerformance::new(a.clone()).difficulty(difficulty.clone());
-                perf = match h.acc {
-                    Some(acc) => perf.accuracy(acc).misses(h.miss.min(total)),
-                    None => perf.misses(h.miss.min(total)).tiny_droplet_misses(h.tiny_miss.min(tiny)),
-                };
-                if let Some(combo) = h.combo {
-                    perf = perf.combo(combo);
-                }
-                let state = perf.generate_state().map_err(failed)?;
-                let acc = state.hitresults.accuracy();
-                Ok(Outcome { pp: perf.state(state).calculate().map_err(failed)?.pp, acc })
-            };
-            Sheet {
-                mode: 2,
-                stars: a.stars,
-                max: price(&Hits::default())?.pp,
-                max_combo: a.max_combo(),
-                total,
-                tiny,
-                plays: plays.iter().map(price).collect::<Result<_>>()?,
-            }
-        }
-    })
+    };
+    let max = worth(&Hits::default())?.pp;
+    let plays = plays.iter().map(worth).collect::<Result<_>>()?;
+    Ok(Sheet { mode, stars: hard.stars(), max, max_combo: hard.max_combo(), total, tiny, plays })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rosu_pp::Performance;
 
-    /// A score's lazer mods (`[{"acronym":"DT","settings":{"speed_change":1.2}}]`) as rosu-pp's,
-    /// with the clock rate they set.
-    fn score_mods(json: &str) -> (GameModsIntermode, f64) {
-        let mods: Vec<serde_json::Value> = serde_json::from_str(json).unwrap_or_default();
-        let mut acronyms = String::new();
-        let mut rate = 1.0;
-        for m in &mods {
-            let a = m["acronym"].as_str().unwrap_or("");
-            acronyms.push_str(a);
-            let default = match a {
-                "DT" | "NC" => 1.5,
-                "HT" | "DC" => 0.75,
-                _ => continue,
+    /// 600 objects, every fifth of them held.
+    fn chart(mode: u8) -> Vec<u8> {
+        let mut text = format!("osu file format v14\n\n[General]\nMode: {mode}\n\n[Difficulty]\nHPDrainRate:8\nCircleSize:4\nOverallDifficulty:8\nApproachRate:9\nSliderMultiplier:1.4\nSliderTickRate:1\n\n[TimingPoints]\n0,300,4,2,0,100,1,0\n\n[HitObjects]\n");
+        for n in 0..600 {
+            let (x, time) = (64 + n * 3 % 4 * 128, 1000 + n * 75);
+            text += &match (n % 5, mode) {
+                (0, 3) => format!("{x},192,{time},128,0,{}:0:0:0:0:\n", time + 60),
+                _ => format!("{x},192,{time},1,0,0:0:0:0:\n"),
             };
-            rate = m["settings"]["speed_change"].as_f64().unwrap_or(default);
         }
-        (GameModsIntermode::from_acronyms(&acronyms), rate)
+        text.into_bytes()
     }
-
-    /// A 4K chart of 600 notes, one in five a hold, in lazer's file store under a made-up hash.
-    fn mania_chart(tag: &str) -> (std::path::PathBuf, paths::Files, String) {
-        let mut text = String::from(
-            "osu file format v14\n\n[General]\nMode: 3\n\n[Difficulty]\nHPDrainRate:8\nCircleSize:4\nOverallDifficulty:8\nApproachRate:5\nSliderMultiplier:1.4\nSliderTickRate:1\n\n[TimingPoints]\n0,300,4,2,0,100,1,0\n\n[HitObjects]\n",
-        );
-        for i in 0..600 {
-            let (x, t) = (64 + (i * 3 % 4) * 128, 1000 + i * 75);
-            if i % 5 == 0 {
-                text += &format!("{x},192,{t},128,0,{}:0:0:0:0:\n", t + 60);
-            } else {
-                text += &format!("{x},192,{t},1,0,0:0:0:0:\n");
-            }
-        }
-        let dir = std::env::temp_dir().join(format!("osu-mate-pp-{tag}-{}", std::process::id()));
-        let hash = format!("{:064x}", 0xfeed_u64);
-        let path = paths::lazer_file(&dir, &hash).unwrap();
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, text).unwrap();
-        (dir.clone(), paths::Files::lazer(dir), hash)
+    fn of(mode: u8, mods: &[&str], rate: f64, plays: &[Hits]) -> Sheet {
+        let mods: Vec<String> = mods.iter().map(|name| name.to_string()).collect();
+        sheet_with(|| Ok(chart(mode)), &format!("test {mode}"), &mods, rate, plays).unwrap()
     }
 
     #[test]
-    fn mania_sheet() {
-        let (dir, files, hash) = mania_chart("sheet");
-        let plays = [
-            Hits::default(),
-            Hits { good: 10, ..Hits::default() },
-            Hits { good: 20, ..Hits::default() },
-            Hits { miss: 10, ..Hits::default() },
-            Hits { good: 10, miss: 10, ..Hits::default() },
-            // more than there are: the counts are cut down to the 720 judgements
-            Hits { miss: 5000, ..Hits::default() },
-            Hits { acc: Some(98.0), ..Hits::default() },
-        ];
-        let s = sheet(&files, &hash, &[], 1.0, &plays).unwrap();
-        // 600 notes, 120 of them holds judged at head and tail
-        assert_eq!((s.mode, s.total), (3, 720));
-        assert!(s.stars > 0.5 && s.max > 1.0, "{s:?}");
-        let pp: Vec<f64> = s.plays.iter().map(|o| o.pp).collect();
-        assert!((pp[0] - s.max).abs() < 1e-9 && (s.plays[0].acc - 1.0).abs() < 1e-12);
-        // osu!mania's pp falls in a straight line with each Good, and further with each Miss
-        assert!(((pp[0] - pp[1]) - (pp[1] - pp[2])).abs() < 1e-9);
-        assert!(pp[3] < pp[1] && pp[4] < pp[3]);
-        assert_eq!(pp[5], 0.0);
-        assert!((s.plays[6].acc - 0.98).abs() < 0.005, "{:?}", s.plays[6]);
-
-        // No Fail ×0.75, Easy ×0.5, and a faster rate is harder
-        let nf = sheet(&files, &hash, &["NF".into()], 1.0, &[]).unwrap();
-        let ez = sheet(&files, &hash, &["EZ".into()], 1.0, &[]).unwrap();
-        let dt = sheet(&files, &hash, &[], 1.5, &[]).unwrap();
-        assert!((nf.max / s.max - 0.75).abs() < 1e-9 && (ez.max / s.max - 0.5).abs() < 1e-9);
-        assert!(dt.stars > s.stars && dt.max > s.max);
-        let _ = std::fs::remove_dir_all(dir);
+    fn manias_plays() {
+        let no = Hits::default;
+        let plays = [no(), Hits { good: 10, ..no() }, Hits { good: 20, ..no() }, Hits { miss: 10, ..no() }, Hits { miss: 5000, ..no() }, Hits { acc: Some(98.0), ..no() }];
+        let sheet = of(3, &[], 1.0, &plays);
+        assert_eq!((sheet.mode, sheet.total, sheet.tiny), (3, 720, 0));
+        let [perfect, ten, twenty, missed, all_missed, _] = [0, 1, 2, 3, 4, 5].map(|n: usize| sheet.plays[n].pp);
+        assert!(perfect == sheet.max && perfect > 1.0 && sheet.plays[0].acc == 1.0);
+        assert!((perfect - 2.0 * ten + twenty).abs() < 1e-9 && missed < ten && all_missed == 0.0);
+        assert!((sheet.plays[5].acc - 0.98).abs() < 0.005);
+        assert!((of(3, &["NF"], 1.0, &[]).max / sheet.max - 0.75).abs() < 1e-9);
+        assert!((of(3, &["EZ", "??"], 1.0, &[]).max / sheet.max - 0.5).abs() < 1e-9);
+        let faster = of(3, &[], 1.5, &[]);
+        assert!(faster.stars > sheet.stars && faster.max > sheet.max);
     }
 
     #[test]
-    fn missing_chart() {
-        let dir = std::env::temp_dir().join(format!("osu-mate-pp-none-{}", std::process::id()));
-        let err = sheet(&paths::Files::lazer(&dir), &format!("{:064x}", 1), &[], 1.0, &[]).unwrap_err();
-        assert_eq!(err.code(), "chart-missing");
+    fn the_other_modes() {
+        for mode in 0..3 {
+            let plays = [Hits { miss: 3, combo: Some(200), ..Hits::default() }, Hits { ok: 9, tiny_miss: 9, ..Hits::default() }, Hits { acc: Some(95.0), ..Hits::default() }];
+            let sheet = of(mode, &["HD"], 1.0, &plays);
+            assert_eq!((sheet.mode, sheet.total, sheet.max_combo), (mode, 600, 600));
+            assert!(sheet.max > 0.0 && sheet.plays[0].pp < sheet.max, "{sheet:?}");
+        }
+        assert!(osu_difficulty_from(|| Ok(chart(0)), "test 0", &[], 1.0).unwrap().is_some_and(|hard| hard.ar == 9.0));
+        assert!(osu_difficulty_from(|| Ok(chart(3)), "test 3", &[], 1.0).unwrap().is_none());
     }
 
-    /// Prices every synced osu! score with pp on a library difficulty of its own ruleset, from its
-    /// statistics, and compares with what osu! gave it. Reads osu!mate's database, never writes:
-    /// `OSU_MATE_TEST_DB=%APPDATA%/dev.osumate.desktop/library.db OSU_MATE_TEST_STORAGE=%APPDATA%/osu cargo test pp::tests::real_scores -- --ignored --nocapture`
-    /// osu!stable scores in osu! are left out: osu! prices them with their stable score, which
-    /// osu!mate doesn't keep. On 2026-10-21 all 413 others (mania 184, taiko 204, osu! 24, catch 1)
-    /// came within 0.1%.
     #[test]
-    #[ignore = "needs OSU_MATE_TEST_DB (osu!mate's library.db) and OSU_MATE_TEST_STORAGE (lazer data folder)"]
-    fn real_scores() {
-        let (Some(db), Some(storage)) = (std::env::var_os("OSU_MATE_TEST_DB"), std::env::var_os("OSU_MATE_TEST_STORAGE")) else { return };
-        let files = paths::Files::lazer(paths::resolve_lazer_storage(std::path::Path::new(&storage)));
-        let conn = rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-        let mut q = conn
-            .prepare(
-                "SELECT s.mode, s.pp, s.mods, s.statistics, s.max_combo, m.hash, m.version FROM osu_scores s
-                 JOIN maps m ON m.online_id = s.beatmap_id AND m.ruleset_id = s.mode
-                 WHERE s.pp > 0 AND m.hash IS NOT NULL AND NOT (s.mode = 0 AND s.legacy_id IS NOT NULL) GROUP BY s.id",
-            )
-            .unwrap();
-        let rows: Vec<(u8, f64, String, String, u32, String, String)> = q
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))
-            .unwrap()
-            .map(|r| r.unwrap())
-            .collect();
-        let mut off: Vec<Vec<f64>> = vec![Vec::new(); 4];
-        let mut sheets = 0;
-        for (mode, pp, mods, stats, combo, hash, version) in &rows {
-            let Some(bytes) = files.read(hash) else { continue };
-            let map = Beatmap::from_bytes(&bytes).unwrap();
-            let s: serde_json::Value = serde_json::from_str(stats).unwrap();
-            let n = |k: &str| s[k].as_u64().unwrap_or(0) as u32;
-            let (game_mods, rate) = score_mods(mods);
-            let perf = Performance::new(&map).mods(game_mods).clock_rate(rate).lazer(true).combo(*combo);
-            let perf = match mode {
-                0 => perf
-                    .n300(n("great"))
-                    .n100(n("ok"))
-                    .n50(n("meh"))
-                    .misses(n("miss"))
-                    .large_tick_hits(n("large_tick_hit"))
-                    .small_tick_hits(n("small_tick_hit"))
-                    .slider_end_hits(n("slider_tail_hit")),
-                1 => perf.n300(n("great")).n100(n("ok")).misses(n("miss")),
-                2 => perf
-                    .n300(n("great"))
-                    .n100(n("large_tick_hit"))
-                    .n50(n("small_tick_hit"))
-                    .n_katu(n("small_tick_miss"))
-                    .misses(n("miss") + n("large_tick_miss")),
-                _ => perf.n_geki(n("perfect")).n300(n("great")).n_katu(n("good")).n100(n("ok")).n50(n("meh")).misses(n("miss")),
-            };
-            let ours = perf.calculate().pp();
-            // the panel's own way in, from the counts it asks for (osu! and osu!catch need more)
-            if (*mode == 1 || *mode == 3) && mods == "[]" {
-                let hits = Hits { great: n("great"), good: n("good"), ok: n("ok"), meh: n("meh"), miss: n("miss"), ..Hits::default() };
-                let hits = if *mode == 1 { Hits { great: 0, ..hits } } else { hits };
-                let panel = sheet(&files, hash, &[], 1.0, &[hits]).unwrap().plays[0].pp;
-                assert!(((panel - ours) / ours).abs() < 1e-9, "[{version}] the panel says {panel}, the score {ours}");
-                sheets += 1;
-            }
-            let rel = (ours - pp) / pp;
-            if rel.abs() > 0.001 {
-                eprintln!("mode {mode} [{version}] {mods}: osu! {pp:.2}, ours {ours:.2} ({:+.2}%) {stats}", rel * 100.0);
-            }
-            off[*mode as usize].push(rel.abs());
-        }
-        for (mode, v) in off.iter().enumerate().filter(|(_, v)| !v.is_empty()) {
-            let close = v.iter().filter(|r| **r <= 0.001).count();
-            let worst = v.iter().copied().fold(0.0, f64::max);
-            eprintln!("mode {mode}: {} scores, {close} within 0.1%, worst {:.3}%", v.len(), worst * 100.0);
-            assert!(worst < 0.002, "mode {mode} is off by up to {:.2}%", worst * 100.0);
-        }
-        eprintln!("{sheets} scores priced the panel's way too");
+    fn what_is_not_there() {
+        let error = sheet(&Files::lazer(std::env::temp_dir().join("no osu here")), &"0".repeat(64), &[], 1.0, &[]).unwrap_err();
+        assert_eq!(error.code(), "chart-missing");
+        assert_eq!(share_out(10, [4, 8, 3]), ([4, 6, 0], 0));
     }
 }

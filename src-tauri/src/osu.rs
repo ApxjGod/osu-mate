@@ -111,6 +111,7 @@ pub struct Chart {
 }
 
 /// None if it's for another mode.
+#[cfg(test)]
 pub fn parse(text: &str, mods: Mods) -> Option<Chart> {
     from(&Beatmap::read(text), mods)
 }

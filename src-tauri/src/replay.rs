@@ -1,69 +1,56 @@
-//! Replays for the playfield: the lazer scores of a difficulty that come with a replay, and a
-//! replay's frames read from its `.osr` (in lazer's files/, by hash).
-//!
-//! `.osr` is osu!'s legacy replay format, which lazer writes too: a header (ruleset, beatmap MD5,
-//! player, counts, mods …) and the frames as LZMA-compressed text, `delta|x|y|buttons,` each.
-//! Frames are read the way lazer's LegacyScoreDecoder reads them (MIT, ppy Pty Ltd): the seed
-//! frame (`-12345`) and stable's two lead-in frames at (256, -500) are dropped, and so are
-//! frames that go back in time. osu!mania keeps its keys in x (bit n: column n down).
-use std::io::Cursor;
-use std::path::Path;
+//! Replays, for the playfield to play: lazer's own, and those osu! keeps of the player's scores. An `.osr`
+//! says who played what and how, and then where the cursor was and which buttons were down, as text packed
+//! with LZMA. What's read of it, and what isn't, is as in lazer (MIT, ppy Pty Ltd).
+
+use std::io::{self, Cursor, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
+use serde_json::{json, Value};
 
 use crate::error::{Error, Result};
+use crate::osu_auth::{self, Endpoints};
+use crate::osu_scores::{mods_of, parse_iso, RULESETS};
 
-#[derive(Serialize, Debug)]
-#[serde(rename_all = "camelCase")]
+/// A score of the library that has a replay.
+#[derive(Debug, Serialize)]
 pub struct ReplayEntry {
-    /// lazer's score id
     pub id: String,
     pub user: Option<String>,
-    /// unix ms
+    /// ms since 1970, as all dates
     pub date: Option<i64>,
     pub accuracy: Option<f64>,
     pub score: Option<i64>,
     pub rank: Option<i64>,
     pub combo: Option<i64>,
     pub mods: Vec<String>,
-    /// playback rate from the mods, when not 1×
+    /// None is as fast as the song
     pub rate: Option<f64>,
-    /// lazer's judgement counts (perfect, great, … miss)
+    /// lazer's counts, as JSON
     pub statistics: Option<String>,
 }
 
-/// The lazer scores on a library difficulty (by its id) that have a replay, best first.
-pub fn list(conn: &Connection, map_id: &str) -> Result<Vec<ReplayEntry>> {
-    let mut st = conn.prepare(
-        "SELECT id, user, date, accuracy, total_score, rank, max_combo, mods, statistics FROM scores
-         WHERE map_md5 = (SELECT md5 FROM maps WHERE id = ?1) AND replay IS NOT NULL
-         ORDER BY 5 DESC LIMIT 100",
-    )?;
-    let rows = st.query_map([map_id], |r| {
-        let mods: Option<String> = r.get(7)?;
-        let (mods, rate) = crate::osu_scores::mods_of(mods.as_deref().unwrap_or(""));
-        Ok(ReplayEntry {
-            id: r.get(0)?,
-            user: r.get(1)?,
-            date: r.get(2)?,
-            accuracy: r.get(3)?,
-            score: r.get(4)?,
-            rank: r.get(5)?,
-            combo: r.get(6)?,
-            mods,
-            rate,
-            statistics: r.get(8)?,
-        })
+/// The replays of a map, the best first.
+pub fn list(conn: &Connection, map: &str) -> Result<Vec<ReplayEntry>> {
+    const FIND: &str = "SELECT scores.id, user, date, accuracy, total_score, rank, max_combo, mods, statistics
+        FROM scores JOIN maps ON maps.md5 = scores.map_md5
+        WHERE maps.id = ? AND replay IS NOT NULL ORDER BY total_score DESC LIMIT 100";
+    let mut find = conn.prepare(FIND)?;
+    let found = find.query_map([map], |row| {
+        let (id, user, date, accuracy, score, rank, combo, mods, statistics) = row.try_into()?;
+        let mods: Option<String> = mods;
+        let (mods, rate) = mods_of(&mods.unwrap_or_default());
+        Ok(ReplayEntry { id, user, date, accuracy, score, rank, combo, mods, rate, statistics })
     })?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    Ok(found.collect::<rusqlite::Result<_>>()?)
 }
 
-/// One of the player's scores on osu! for a library difficulty (`online_list`).
-#[derive(Serialize, Debug)]
+/// A score on osu!.
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OnlineEntry {
-    /// osu!'s score id
     pub id: i64,
     pub user: Option<String>,
     pub date: i64,
@@ -73,407 +60,291 @@ pub struct OnlineEntry {
     pub combo: i64,
     pub mods: Vec<String>,
     pub rate: Option<f64>,
-    /// osu! keeps a replay of it
+    /// osu! doesn't keep all of them
     pub has_replay: bool,
-    /// it's downloaded already
+    /// it's here already
     pub cached: bool,
 }
 
-fn cache_path(data_dir: &Path, score_id: i64) -> std::path::PathBuf {
-    data_dir.join("replays").join(format!("{score_id}.osr"))
+fn kept(data: &Path, score: i64) -> PathBuf {
+    data.join("replays").join(format!("{score}.osr"))
+}
+fn not_on_osu() -> Error {
+    Error::known("osu-not-found", "This difficulty isn't on osu!.")
 }
 
-/// The logged-in player's scores on osu! for a library difficulty, best first, without the ones
-/// lazer has a replay of here. One request to osu!'s API, made when the player asks.
-/// The library is only held around the request, never during it.
-pub fn online_list<'a>(
-    db: impl Fn() -> std::sync::MutexGuard<'a, Connection>,
-    data_dir: &Path,
-    ep: &crate::osu_auth::Endpoints,
-    map_id: &str,
-) -> Result<Vec<OnlineEntry>> {
-    let (beatmap, mode): (Option<i64>, Option<i64>) = db()
-        .query_row("SELECT online_id, ruleset_id FROM maps WHERE id = ?1", [map_id], |r| Ok((r.get(0)?, r.get(1)?)))
-        .optional()?
-        .unwrap_or((None, None));
-    let beatmap = beatmap.filter(|&b| b > 0).ok_or_else(|| Error::known("osu-not-found", "This difficulty isn't on osu!."))?;
-    let name = mode.and_then(|m| usize::try_from(m).ok()).and_then(|m| crate::osu_scores::RULESETS.get(m)).copied().unwrap_or("mania");
-    let account = crate::osu_auth::account(data_dir).ok_or_else(|| Error::known("osu-logged-out", "Log in with osu! in Settings first."))?;
-    let v = crate::osu_auth::with_token(data_dir, ep, |token| {
-        match crate::osu_auth::api_get(ep, token, &format!("beatmaps/{beatmap}/scores/users/{}/all?ruleset={name}", account.id)) {
-            Err(e) if e.code() == "osu-not-found" => Ok(serde_json::json!({ "scores": [] })),
-            r => r,
-        }
+/// The player's scores on osu! for a map, the best first, without those lazer has a replay of. The library
+/// isn't held while osu! is asked.
+pub fn online_list<'a>(library: impl Fn() -> MutexGuard<'a, Connection>, data: &Path, osu: &Endpoints, map: &str) -> Result<Vec<OnlineEntry>> {
+    let find = "SELECT online_id, ruleset_id FROM maps WHERE id = ? AND online_id > 0";
+    let found: Option<(i64, Option<i64>)> = library().query_row(find, [map], |row| row.try_into()).optional()?;
+    let (map, mode) = found.ok_or_else(not_on_osu)?;
+    let mode = mode.and_then(|mode| RULESETS.get(usize::try_from(mode).ok()?)).copied().unwrap_or("mania");
+    let player = osu_auth::account(data).ok_or_else(|| Error::known("osu-logged-out", "Log in with osu! in Settings first."))?;
+    let address = format!("beatmaps/{map}/scores/users/{}/all?ruleset={mode}", player.id);
+    let answer = osu_auth::with_token(data, osu, |token| match osu_auth::api_get(osu, token, &address) {
+        // that's osu!'s way to say there are none
+        Err(Error::Known("osu-not-found", _)) => Ok(json!({})),
+        answer => answer,
     })?;
-    // lazer's own replays of these scores are listed already
-    let conn = db();
-    let mut here = conn.prepare("SELECT 1 FROM scores WHERE online_id = ?1 AND replay IS NOT NULL")?;
-    let mut out = Vec::new();
-    for s in v["scores"].as_array().map(Vec::as_slice).unwrap_or_default() {
-        let Some(id) = s["id"].as_i64() else { continue };
+
+    let library = library();
+    let mut here = library.prepare("SELECT 1 FROM scores WHERE online_id = ? AND replay IS NOT NULL")?;
+    let mut entries = Vec::new();
+    for score in answer["scores"].as_array().into_iter().flatten() {
+        let Some(id) = score["id"].as_i64() else { continue };
         if here.exists([id])? {
             continue;
         }
-        let (mods, rate) = crate::osu_scores::mods_of(&s["mods"].to_string());
-        out.push(OnlineEntry {
+        let (mods, rate) = mods_of(&score["mods"].to_string());
+        entries.push(OnlineEntry {
             id,
-            user: Some(account.username.clone()),
-            date: s["ended_at"].as_str().and_then(crate::osu_scores::parse_iso).unwrap_or(0),
-            accuracy: s["accuracy"].as_f64().unwrap_or(0.0),
-            score: s["total_score"].as_i64().unwrap_or(0),
+            user: Some(player.username.clone()),
+            date: score["ended_at"].as_str().and_then(parse_iso).unwrap_or(0),
+            accuracy: score["accuracy"].as_f64().unwrap_or(0.0),
+            score: score["total_score"].as_i64().unwrap_or(0),
             rank: -1,
-            combo: s["max_combo"].as_i64().unwrap_or(0),
+            combo: score["max_combo"].as_i64().unwrap_or(0),
             mods,
             rate,
-            has_replay: s["has_replay"].as_bool().or_else(|| s["replay"].as_bool()).unwrap_or(false),
-            cached: cache_path(data_dir, id).is_file(),
+            has_replay: [&score["has_replay"], &score["replay"]].into_iter().find_map(Value::as_bool).unwrap_or(false),
+            cached: kept(data, id).is_file(),
         });
     }
-    out.sort_by(|a, b| b.score.cmp(&a.score));
-    Ok(out)
+    entries.sort_by_key(|entry| std::cmp::Reverse(entry.score));
+    Ok(entries)
 }
 
-/// One download at a time.
-static DOWNLOADING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-/// A score's replay from osu! (downloaded once, then read from osu!mate's cache). Replays only:
-/// never beatmap files.
-pub fn online_load(data_dir: &Path, ep: &crate::osu_auth::Endpoints, score_id: i64) -> Result<Replay> {
-    let path = cache_path(data_dir, score_id);
-    if let Ok(bytes) = std::fs::read(&path) {
-        if let Ok(r) = parse(&bytes) {
-            return Ok(r);
-        }
-    }
-    let _one = DOWNLOADING.lock().unwrap_or_else(|e| e.into_inner());
-    let bytes = crate::osu_auth::with_token(data_dir, ep, |token| crate::osu_auth::api_get_bytes(ep, token, &format!("scores/{score_id}/download")))?;
-    let replay = parse(&bytes)?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    std::fs::write(&path, &bytes)?;
-    Ok(replay)
+/// A replay osu! has. It's downloaded once, and never two at a time.
+pub fn online_load(data: &Path, osu: &Endpoints, score: i64) -> Result<Replay> {
+    static TURN: Mutex<()> = Mutex::new(());
+    let path = kept(data, score);
+    let here = || parse(&std::fs::read(&path)?);
+    here().or_else(|_| {
+        let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+        let bytes = osu_auth::with_token(data, osu, |token| osu_auth::api_get_bytes(osu, token, &format!("scores/{score}/download")))?;
+        let replay = parse(&bytes)?;
+        std::fs::create_dir_all(data.join("replays"))?;
+        std::fs::write(&path, bytes)?;
+        Ok(replay)
+    })
 }
 
-#[derive(Serialize, Debug, PartialEq)]
+#[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Replay {
-    /// 0 osu!, 1 taiko, 2 catch, 3 mania
     pub mode: u8,
     pub player: String,
     pub beatmap_md5: String,
-    /// [time, x, y, buttons] per frame, song ms
+    /// `time, x, y, buttons` of each frame, in ms of the song. osu!mania has its columns in x, a bit each.
     pub frames: Vec<f64>,
 }
 
-/// A lazer score's replay, read from lazer's files.
-pub fn load(conn: &Connection, storage: &Path, score_id: &str) -> Result<Replay> {
-    let hash: Option<String> = conn
-        .query_row("SELECT replay FROM scores WHERE id = ?1", [score_id], |r| r.get(0))
-        .optional()?
-        .flatten();
-    let hash = hash.ok_or_else(|| Error::known("replay-missing", "lazer has no replay for this score."))?;
-    let path = crate::paths::lazer_file(storage, &hash).ok_or_else(|| Error::known("replay-missing", "lazer has no replay for this score."))?;
-    let bytes = std::fs::read(&path).map_err(|_| Error::known("replay-missing", "The replay file isn't in lazer's files any more. Update the library."))?;
-    parse(&bytes)
+/// The replay of a score in the library.
+pub fn load(conn: &Connection, storage: &Path, score: &str) -> Result<Replay> {
+    let missing = |why| Error::known("replay-missing", why);
+    let key: Option<String> = conn.query_row("SELECT replay FROM scores WHERE id = ? AND replay IS NOT NULL", [score], |row| row.get(0)).optional()?;
+    let path = key.and_then(|key| crate::paths::lazer_file(storage, &key)).ok_or_else(|| missing("lazer has no replay for this score."))?;
+    parse(&std::fs::read(path).map_err(|_| missing("The replay file isn't in lazer's files any more. Update the library."))?)
 }
 
-struct Reader<'a> {
-    b: &'a [u8],
-    i: usize,
+pub fn parse(osr: &[u8]) -> Result<Replay> {
+    let (Header { mode, player, beatmap_md5, .. }, packed) = split(osr).ok_or_else(unreadable)?;
+    let text = unpack(packed).ok_or_else(unreadable)?;
+    Ok(Replay { mode, player, beatmap_md5, frames: frames(&String::from_utf8_lossy(&text)) })
 }
 
-impl<'a> Reader<'a> {
-    fn take(&mut self, n: usize) -> Result<&'a [u8]> {
-        let end = self.i.checked_add(n).filter(|&e| e <= self.b.len()).ok_or_else(bad)?;
-        let s = &self.b[self.i..end];
-        self.i = end;
-        Ok(s)
-    }
-    fn u8(&mut self) -> Result<u8> {
-        Ok(self.take(1)?[0])
-    }
-    fn u16(&mut self) -> Result<u16> {
-        Ok(u16::from_le_bytes(self.take(2)?.try_into().unwrap()))
-    }
-    fn i32(&mut self) -> Result<i32> {
-        Ok(i32::from_le_bytes(self.take(4)?.try_into().unwrap()))
-    }
-    fn i64(&mut self) -> Result<i64> {
-        Ok(i64::from_le_bytes(self.take(8)?.try_into().unwrap()))
-    }
-    /// 0x00, or 0x0b and a ULEB128 length and UTF-8
-    fn string(&mut self) -> Result<String> {
-        match self.u8()? {
-            0 => Ok(String::new()),
-            0x0b => {
-                let mut len = 0usize;
-                let mut shift = 0;
-                loop {
-                    let b = self.u8()?;
-                    len |= ((b & 0x7f) as usize) << shift;
-                    if b & 0x80 == 0 {
-                        break;
-                    }
-                    shift += 7;
-                    if shift > 28 {
-                        return Err(bad());
-                    }
-                }
-                Ok(String::from_utf8_lossy(self.take(len)?).into_owned())
-            }
-            _ => Err(bad()),
-        }
-    }
-}
-
-fn bad() -> Error {
+fn unreadable() -> Error {
     Error::known("replay-unreadable", "The replay file couldn't be read.")
 }
 
-pub fn parse(bytes: &[u8]) -> Result<Replay> {
-    let (h, data) = read_header(bytes)?;
-    let mut text = Capped(Vec::new());
-    lzma_rs::lzma_decompress(&mut Cursor::new(data), &mut text).map_err(|_| bad())?;
-    let text = String::from_utf8_lossy(&text.0);
-    Ok(Replay { mode: h.mode, player: h.player, beatmap_md5: h.beatmap_md5, frames: frames(&text) })
-}
-
-/// Everything about a score an `.osr` says besides its frames.
-#[derive(Debug, Clone, PartialEq)]
+/// All an `.osr` says about the score.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Header {
-    /// 0 osu!, 1 taiko, 2 catch, 3 mania
     pub mode: u8,
     pub version: i32,
     pub beatmap_md5: String,
     pub player: String,
-    /// stable's counts: 300, 100, 50, geki, katu, miss
+    /// 300, 100, 50, geki, katu and misses, as stable counts
     pub counts: [u16; 6],
     pub score: i32,
     pub combo: u16,
-    /// stable's mod bits
+    /// stable's bits
     pub mods: i32,
-    /// unix ms
     pub date: i64,
-    /// what lazer adds to replays it writes (`LegacyReplaySoloScoreInfo`): `mods` with their
-    /// settings, `statistics`, `maximum_statistics`, `rank` …
-    pub lazer: Option<serde_json::Value>,
+    /// what lazer has to add: mods with their settings, its own counts, the rank
+    pub lazer: Option<Value>,
 }
 
-/// lazer's replays have versions from this on (LegacyScoreEncoder.FIRST_LAZER_VERSION)
-const FIRST_LAZER_VERSION: i32 = 30000001;
-
-/// An `.osr`'s header (with lazer's score info, when it has one), without unpacking the frames.
-pub fn header(bytes: &[u8]) -> Result<Header> {
-    read_header(bytes).map(|(h, _)| h)
+pub fn header(osr: &[u8]) -> Result<Header> {
+    split(osr).map(|(header, _)| header).ok_or_else(unreadable)
 }
 
-/// The header and the packed frames.
-fn read_header(bytes: &[u8]) -> Result<(Header, &[u8])> {
-    let mut r = Reader { b: bytes, i: 0 };
-    let mode = r.u8()?;
-    let version = r.i32()?;
-    let beatmap_md5 = r.string()?;
-    let player = r.string()?;
-    let _replay_md5 = r.string()?;
-    let mut counts = [0u16; 6];
-    for c in &mut counts {
-        *c = r.u16()?;
+/// What's left of a file. Numbers are written with the smallest part first.
+struct Rest<'a>(&'a [u8]);
+
+impl<'a> Rest<'a> {
+    fn take(&mut self, count: usize) -> Option<&'a [u8]> {
+        let (taken, rest) = self.0.split_at_checked(count)?;
+        self.0 = rest;
+        Some(taken)
     }
-    let score = r.i32()?;
-    let combo = r.u16()?;
-    let _perfect = r.u8()?;
-    let mods = r.i32()?;
-    let _life = r.string()?;
-    let ticks = r.i64()?;
-    let len = r.i32()?;
-    if len <= 0 {
-        return Err(bad());
+    fn bytes<const N: usize>(&mut self) -> Option<[u8; N]> {
+        self.take(N)?.try_into().ok()
     }
-    let data = r.take(len as usize)?;
-    // lazer's score info after the frames (older replays end here, or after the online id)
-    let mut lazer = None;
-    if version >= FIRST_LAZER_VERSION {
-        let _online_id = r.i64()?;
-        // Target Practice (stable) keeps its accuracy here
-        if mods & (1 << 23) != 0 {
-            r.take(8)?;
+    fn byte(&mut self) -> Option<u8> {
+        self.bytes().map(|[byte]| byte)
+    }
+    fn short(&mut self) -> Option<u16> {
+        self.bytes().map(u16::from_le_bytes)
+    }
+    fn int(&mut self) -> Option<i32> {
+        self.bytes().map(i32::from_le_bytes)
+    }
+    fn long(&mut self) -> Option<i64> {
+        self.bytes().map(i64::from_le_bytes)
+    }
+    /// Its length first, in front of it.
+    fn packed(&mut self) -> Option<&'a [u8]> {
+        let length = self.int()?;
+        self.take(usize::try_from(length).ok().filter(|length| *length > 0)?)
+    }
+    /// 0 is no text. 11 is, and then comes its length, seven bits to a byte as long as the eighth is set.
+    fn text(&mut self) -> Option<String> {
+        match self.byte()? {
+            0 => return Some(String::new()),
+            11 => {}
+            _ => return None,
         }
-        if let Ok(n) = r.i32() {
-            if n > 0 {
-                if let Ok(packed) = r.take(n as usize) {
-                    let mut json = Capped(Vec::new());
-                    if lzma_rs::lzma_decompress(&mut Cursor::new(packed), &mut json).is_ok() {
-                        lazer = serde_json::from_slice(&json.0).ok();
-                    }
-                }
+        let mut length = 0;
+        for shift in (0..35).step_by(7) {
+            let byte = self.byte()?;
+            length |= usize::from(byte & 127) << shift;
+            if byte < 128 {
+                return Some(String::from_utf8_lossy(self.take(length)?).into_owned());
             }
         }
+        None
     }
-    // .NET ticks (100 ns from year 1) to unix ms
-    let date = (ticks - 621_355_968_000_000_000) / 10_000;
-    Ok((Header { mode, version, beatmap_md5, player, counts, score, combo, mods, date, lazer }, data))
 }
 
-/// The frames' text, unpacked up to a size no real replay comes near (hours of play are a few
-/// MB): a crafted .osr can't make it ask for gigabytes.
-struct Capped(Vec<u8>);
-
-const MAX_FRAMES_TEXT: usize = 64 * 1024 * 1024;
-
-impl std::io::Write for Capped {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        if self.0.len() + buf.len() > MAX_FRAMES_TEXT {
-            return Err(std::io::Error::other("replay too big"));
-        }
-        self.0.extend_from_slice(buf);
-        Ok(buf.len())
+/// The header, and the frames as they're packed.
+fn split(osr: &[u8]) -> Option<(Header, &[u8])> {
+    /// lazer's versions begin here
+    const LAZER: i32 = 30_000_001;
+    const TARGET_PRACTICE: i32 = 1 << 23;
+    let mut rest = Rest(osr);
+    let (mode, version, beatmap_md5, player) = (rest.byte()?, rest.int()?, rest.text()?, rest.text()?);
+    // its own checksum
+    rest.text()?;
+    let mut counts = [0; 6];
+    for count in &mut counts {
+        *count = rest.short()?;
     }
-    fn flush(&mut self) -> std::io::Result<()> {
+    let (score, combo, _perfect, mods) = (rest.int()?, rest.short()?, rest.byte()?, rest.int()?);
+    // how the health went
+    rest.text()?;
+    // .NET counts tenths of microseconds since the year 1
+    let date = (rest.long()? - 621_355_968_000_000_000) / 10_000;
+    let frames = rest.packed()?;
+    let mut lazer = None;
+    if version >= LAZER {
+        // the score's number on osu!, and after it stable has the accuracy in target practice
+        rest.long()?;
+        if mods & TARGET_PRACTICE != 0 {
+            rest.long()?;
+        }
+        lazer = rest.packed().and_then(unpack).and_then(|text| serde_json::from_slice(&text).ok());
+    }
+    Some((Header { mode, version, beatmap_md5, player, counts, score, combo, mods, date, lazer }, frames))
+}
+
+/// More than any replay is. Something small can be packed so that it never ends.
+const MOST: usize = 64 << 20;
+
+struct UpTo(Vec<u8>);
+
+impl Write for UpTo {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.0.len() + bytes.len() > MOST {
+            return Err(io::ErrorKind::OutOfMemory.into());
+        }
+        self.0.write(bytes)
+    }
+    fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
 }
 
-/// The frames, as lazer's LegacyScoreDecoder reads them.
+fn unpack(packed: &[u8]) -> Option<Vec<u8>> {
+    let mut text = UpTo(Vec::new());
+    lzma_rs::lzma_decompress(&mut Cursor::new(packed), &mut text).ok()?;
+    Some(text.0)
+}
+
+/// `time since the last|x|y|buttons,` over and over.
 fn frames(text: &str) -> Vec<f64> {
-    let mut out = Vec::new();
-    let mut last = 0.0f64;
-    for (i, frame) in text.split(',').enumerate() {
-        let p: Vec<&str> = frame.split('|').collect();
-        if p.len() < 4 {
+    let mut frames = Vec::new();
+    let mut time = 0.0;
+    for (n, frame) in text.split(',').enumerate() {
+        let mut fields = frame.split('|').map(|field| field.trim().parse::<f64>().ok());
+        let (Some(Some(since)), Some(Some(x)), Some(Some(y)), Some(buttons)) = (fields.next(), fields.next(), fields.next(), fields.next()) else { continue };
+        // the last one is the seed of the random numbers
+        if since == -12345.0 {
             continue;
         }
-        if p[0] == "-12345" {
-            continue;
+        time += since;
+        // stable begins with two that are nowhere, and nothing goes back in time
+        let nowhere = n < 2 && (x, y) == (256.0, -500.0);
+        if !nowhere && since >= 0.0 {
+            frames.extend([time, x, y, buttons.unwrap_or(0.0)]);
         }
-        let num = |s: &str| s.trim().parse::<f64>().ok();
-        let (Some(diff), Some(x), Some(y)) = (num(p[0]), num(p[1]), num(p[2])) else { continue };
-        let buttons = num(p[3]).unwrap_or(0.0);
-        last += diff;
-        // stable's two lead-in frames
-        if i < 2 && x == 256.0 && y == -500.0 {
-            continue;
-        }
-        // like lazer: frames going back in time are skipped
-        if diff < 0.0 {
-            continue;
-        }
-        out.extend([last, x, y, buttons]);
     }
-    out
+    frames
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_replay_bomb_stops_at_the_cap() {
-        // 80 MB of zeros pack into a few KB
+    fn pack(text: &[u8]) -> Vec<u8> {
         let mut packed = Vec::new();
-        lzma_rs::lzma_compress(&mut Cursor::new(vec![0u8; 80 * 1024 * 1024]), &mut packed).unwrap();
-        let mut out = Capped(Vec::new());
-        assert!(lzma_rs::lzma_decompress(&mut Cursor::new(packed), &mut out).is_err());
-        assert!(out.0.len() <= MAX_FRAMES_TEXT);
+        lzma_rs::lzma_compress(&mut Cursor::new(text), &mut packed).unwrap();
+        [&(packed.len() as i32).to_le_bytes()[..], &packed].concat()
+    }
+    fn text(text: &str) -> Vec<u8> {
+        [&[11, text.len() as u8], text.as_bytes()].concat()
+    }
+    fn osr(version: i32, frames: &[u8], after: &[u8]) -> Vec<u8> {
+        let counts: Vec<u8> = (1..=6u16).flat_map(u16::to_le_bytes).collect();
+        let date = 621_355_968_000_000_000i64 + 5_000 * 10_000;
+        let begin = [&[3][..], &version.to_le_bytes(), &text("abc"), &text("player"), &[0], &counts, &1000i32.to_le_bytes(), &5u16.to_le_bytes(), &[1], &64i32.to_le_bytes(), &[0]].concat();
+        [&begin[..], &date.to_le_bytes(), &pack(frames), &7i64.to_le_bytes(), after].concat()
     }
 
     #[test]
-    fn reads_frames_like_lazer() {
-        let f = frames("0|256|-500|0,-1|256|-500|0,100|1|0|0,20|0|0|0,-5|3|0|0,10|2|0|0,-12345|0|0|7,");
-        // the lead-ins go; the frame going back is dropped but its time still counts
-        assert_eq!(f, vec![99.0, 1.0, 0.0, 0.0, 119.0, 0.0, 0.0, 0.0, 124.0, 2.0, 0.0, 0.0]);
-    }
-
-    #[test]
-    fn reads_an_osr() {
-        // a small .osr built by hand: header, then "0|256|-500|0,-1|256|-500|0,50|5|0|0,30|0|0|0," in LZMA
-        let text = b"0|256|-500|0,-1|256|-500|0,50|5|0|0,30|0|0|0,";
-        let mut packed = Vec::new();
-        lzma_rs::lzma_compress(&mut Cursor::new(&text[..]), &mut packed).unwrap();
-        let mut b = vec![3u8];
-        b.extend(20240101i32.to_le_bytes());
-        let s = |b: &mut Vec<u8>, v: &str| {
-            b.push(0x0b);
-            b.push(v.len() as u8);
-            b.extend(v.as_bytes());
-        };
-        s(&mut b, "abc");
-        s(&mut b, "player");
-        b.push(0);
-        b.extend([0u8; 12]);
-        b.extend(1000i32.to_le_bytes());
-        b.extend(5u16.to_le_bytes());
-        b.push(1);
-        b.extend(0i32.to_le_bytes());
-        b.push(0);
-        b.extend(0i64.to_le_bytes());
-        b.extend((packed.len() as i32).to_le_bytes());
-        b.extend(&packed);
-        b.extend(0i64.to_le_bytes());
-        let r = parse(&b).unwrap();
-        assert_eq!(r.mode, 3);
-        assert_eq!(r.player, "player");
-        assert_eq!(r.beatmap_md5, "abc");
-        assert_eq!(r.frames, vec![49.0, 5.0, 0.0, 0.0, 79.0, 0.0, 0.0, 0.0]);
-    }
-}
-
-#[cfg(test)]
-mod real {
-    use super::*;
-
-    /// Writes the chart, replay and lazer's counts of the newest scores of a ruleset
-    /// (OSU_MATE_REPLAY_RULESET: mania, the default, taiko, osu or fruits) in a sidecar export
-    /// (OSU_MATE_REPLAY_SCORES) to OSU_MATE_REPLAY_EXPORT (a folder), for the judging test. Run by hand;
-    /// reads lazer's files and the library read-only.
-    #[test]
-    #[ignore]
-    fn export_real_replays() {
-        let data = std::path::PathBuf::from(std::env::var("APPDATA").unwrap());
-        let out = std::path::PathBuf::from(std::env::var("OSU_MATE_REPLAY_EXPORT").unwrap());
-        let export: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(std::env::var("OSU_MATE_REPLAY_SCORES").unwrap()).unwrap()).unwrap();
-        let storage = data.join("osu");
-        let conn = Connection::open_with_flags(data.join("dev.osumate.desktop").join("library.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-        let files = crate::paths::Files::lazer(&storage);
-        let ruleset = std::env::var("OSU_MATE_REPLAY_RULESET").unwrap_or_else(|_| "mania".into());
-        let mut scores: Vec<&serde_json::Value> = export["scores"].as_array().unwrap().iter().filter(|s| s["ruleset"] == ruleset.as_str() && s["replay"].is_string()).collect();
-        scores.sort_by_key(|s| -s["date"].as_i64().unwrap_or(0));
-        let mut n = 0;
-        for s in scores {
-            let limit: usize = std::env::var("OSU_MATE_REPLAY_LIMIT").ok().and_then(|v| v.parse().ok()).unwrap_or(16);
-            if n >= limit {
-                break;
-            }
-            let Some((hash, od, map_id)) = conn
-                .query_row("SELECT hash, od, id FROM maps WHERE md5 = ?1", [s["mapMd5"].as_str().unwrap_or("")], |r| Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)?, r.get::<_, String>(2)?)))
-                .optional()
-                .unwrap()
-            else {
-                continue;
-            };
-            let (acronyms, rate) = crate::osu_scores::mods_of(s["mods"].as_str().unwrap_or(""));
-            let mut m = crate::mods::Mods::default();
-            m.mirror = acronyms.iter().any(|a| a == "MR");
-            if ruleset != "mania" {
-                m.easy = acronyms.iter().any(|a| a == "EZ");
-                m.hard_rock = acronyms.iter().any(|a| a == "HR");
-            }
-            let Ok(text) = crate::charts::read(&files, &hash) else { continue };
-            let chart = serde_json::from_slice::<serde_json::Value>(&crate::charts::json(&text, m).unwrap()).unwrap();
-            // converts aren't played here
-            if (ruleset == "taiko" && chart["taiko"].is_null()) || (ruleset == "osu" && chart["osu"].is_null()) || (ruleset == "fruits" && chart["catch"].is_null()) {
-                continue;
-            }
-            let Some(path) = crate::paths::lazer_file(&storage, s["replay"].as_str().unwrap()) else { continue };
-            let Ok(replay) = parse(&std::fs::read(path).unwrap()) else { continue };
-            let case = serde_json::json!({
-                "id": s["id"], "mapId": map_id, "user": s["user"], "date": s["date"], "rawMods": s["mods"], "mods": acronyms, "rate": rate.unwrap_or(1.0), "od": od, "accuracy": s["accuracy"],
-                "statistics": s["statistics"].as_str().and_then(|v| serde_json::from_str::<serde_json::Value>(v).ok()),
-                "notes": chart["notes"], "keys": chart["keys"], "taiko": chart["taiko"], "osu": chart["osu"], "catch": chart["catch"], "frames": replay.frames,
-            });
-            std::fs::write(out.join(format!("{n}.json")), case.to_string()).unwrap();
-            n += 1;
+    fn a_whole_file() {
+        let file = osr(20_240_101, b"0|256|-500|0,-1|256|-500|0,50|5|0|0,30|0|0|0,", &[]);
+        assert_eq!(parse(&file).unwrap(), Replay { mode: 3, player: "player".into(), beatmap_md5: "abc".into(), frames: vec![49.0, 5.0, 0.0, 0.0, 79.0, 0.0, 0.0, 0.0] });
+        let about = header(&file).unwrap();
+        assert_eq!((about.counts, about.score, about.combo, about.mods, about.date, about.lazer), ([1, 2, 3, 4, 5, 6], 1000, 5, 64, 5_000, None));
+        for length in [0, 1, 20, file.len() - 40] {
+            assert_eq!(parse(&file[..length]).unwrap_err().code(), "replay-unreadable");
         }
-        println!("{n} replays");
+        let lazers = header(&osr(30_000_016, b"0|0|0|0,", &pack(br#"{"rank":"S"}"#))).unwrap();
+        assert_eq!(lazers.lazer, Some(json!({ "rank": "S" })));
+        assert_eq!(header(&osr(30_000_001, b"0|0|0|0,", &[])).unwrap().lazer, None);
+    }
+
+    #[test]
+    fn frames_that_do_not_count() {
+        let found = frames("0|256|-500|0,-1|256|-500|0,100|1|0|0,20|0|0|0,-5|3|0|0,10|2|0|x,1|2|3,-12345|0|0|7,");
+        // going back isn't shown, but the time goes on from there
+        assert_eq!(found, [99.0, 1.0, 0.0, 0.0, 119.0, 0.0, 0.0, 0.0, 124.0, 2.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn it_does_not_unpack_forever() {
+        assert!(unpack(&pack(&vec![0; MOST + (1 << 20)])[4..]).is_none());
     }
 }

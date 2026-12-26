@@ -1243,7 +1243,7 @@ fn rate_missing(conn: &Connection, files: &crate::paths::Files, lib: &Library, p
 
 /// Bump when Wife% or SSRs come out differently: MinaCalc's version, then the Wife% estimate's
 /// (vibro.rs has its own version, added in).
-const SSR_VERSION: i64 = 527_02 * 100_000 + crate::vibro::VERSION;
+const SSR_VERSION: i64 = 52_702 * 100_000 + crate::vibro::VERSION;
 
 /// Mods that change what's played beyond the rate: such plays get no SSR.
 const CHANGES_CHART: [&str; 16] = ["HO", "IN", "NR", "RD", "CS", "DS", "AT", "CN", "1K", "2K", "3K", "4K", "5K", "6K", "7K", "8K"];

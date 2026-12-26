@@ -1,1750 +1,978 @@
-//! vibro.rs — osu!mania charts, or parts of them, that no hand plays as written.
+//! Finds osu!mania charts, or parts of them, that are "vibro": faster than fingers go, so they're shaken
+//! instead of played. Etterna's calculator (msd.rs) rates them as if each note had been hit, which would make
+//! the skills far too good. If it's a small part, it's cut out and the rest is rated; else the play doesn't
+//! count at all. Nor do charts the calculator can't make sense of.
 //!
-//! Some charts are "vibro": jacks, trills, walls or rolls past what fingers can do, so they get
-//! mashed rather than read, and MinaCalc rates them as if every note were hit. Those are the
-//! charts that get farmed. This finds them from the notes alone, at the rate played (never from
-//! titles, mappers or star ratings), and says what a pass there is worth for the skills:
+//! What counts as too fast is mania-tracker's (github.com/Manolo-dl/mania-hub, `algorithms/vibro`, version 11;
+//! MIT, © 2026 aleju03, see THIRD_PARTY.md), tried out by them on many charts. All numbers are theirs. One
+//! thing differs: hands taking turns are looked for in 6K and 7K, too.
 //!
-//! - clean: rated as is;
-//! - adjusted: the parts past a human hand are a small share, so they're cut out (no time
-//!   stitching) and the rest is rated, with all the accuracy lost put on what's left
-//!   (`kept_accuracy`);
-//! - excluded: too much of it, the pass doesn't count;
-//! - unrateable: built from what the calculator can't follow at all (jumptrills, notes stacked on
-//!   one column, chords written as notes a few ms apart), doesn't count either.
-//!
-//! A port of mania-tracker's vibro detection (github.com/Manolo-dl/mania-hub,
-//! `algorithms/vibro/sections.ts`, `motion.ts`, `detection.ts` at VIBRO_SECTION_VERSION 11, and
-//! the stacked-head rule of `classification/dan-eligibility.ts`; MIT, © 2026 aleju03; see
-//! THIRD_PARTY.md). Every threshold is theirs, measured on their corpus. Times are the file's ms;
-//! gaps are compared against limits scaled by the rate (a gap of g at 1.5× lasts g / 1.5).
-//! Where osu!mate differs: the wide-keymode jumptrill rule also runs on 6K and 7K (mania-tracker
-//! rates those with its own calculator), and charts outside the section scan (4K with many holds,
-//! 5K and up) get the rate check at every rate, where mania-tracker trusts ranked charts at 1×.
+//! Times are the file's, and limits are ms at the speed that's played.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
+use std::ops::Range;
 
 use crate::chart::{Chart, Kind};
+use crate::msd;
 
-/// Bump when the verdicts can come out differently (osu_scores.rs reworks the SSRs then).
-pub const VERSION: i64 = 11_01;
+/// What's kept of plays is reckoned again when this goes up.
+pub const VERSION: i64 = 1101;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-enum Reason {
-    RepeatedWall,
-    SustainedJack,
-    RepeatedJackStream,
-    RepeatedChord,
-    RapidJackBurst,
-    IsolatedJack,
-    FastRoll,
-    ExtremeDensity,
-    SplitHandDouble,
-    FingerRateCeiling,
-    HandActionCeiling,
-    FourKeyCycle,
-    LockedHands,
-    FastTrill,
-    Jumptrill,
-    StackedHeads,
-    FlamChords,
-    SustainedDensity,
-}
-
-/// Reasons that make a chart unrateable rather than vibro.
-const UNRATEABLE: [Reason; 3] = [Reason::Jumptrill, Reason::StackedHeads, Reason::FlamChords];
-
-#[derive(Debug, Clone)]
-struct Section {
-    start: f64,
-    end: f64,
-    reasons: Vec<Reason>,
-}
-
-impl Section {
-    fn new(start: f64, end: f64, reason: Reason) -> Section {
-        Section { start, end, reasons: vec![reason] }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Status {
-    Clean,
-    Adjusted,
-    Excluded,
-}
-
-#[derive(Debug, Clone)]
-struct Analysis {
-    status: Status,
-    sections: Vec<Section>,
-    excluded_ms: f64,
-    active_ms: f64,
-    time_share: f64,
-    note_share: f64,
-    judgement_share: f64,
-    remaining: i64,
-    repeat_share: f64,
-    shares: BTreeMap<Reason, f64>,
-}
-
-impl Analysis {
-    fn clean(notes: usize) -> Analysis {
-        Analysis {
-            status: Status::Clean,
-            sections: Vec::new(),
-            excluded_ms: 0.0,
-            active_ms: 0.0,
-            time_share: 0.0,
-            note_share: 0.0,
-            judgement_share: 0.0,
-            remaining: notes as i64,
-            repeat_share: 0.0,
-            shares: BTreeMap::new(),
-        }
-    }
-
-    /// The whole chart out for one reason.
-    fn whole(active_ms: f64, start: f64, end: f64, reason: Reason) -> Analysis {
-        Analysis {
-            status: Status::Excluded,
-            sections: vec![Section::new(start, end, reason)],
-            excluded_ms: active_ms,
-            active_ms,
-            time_share: 1.0,
-            note_share: 1.0,
-            judgement_share: 1.0,
-            remaining: 0,
-            repeat_share: 0.0,
-            shares: BTreeMap::from([(reason, 1.0)]),
-        }
-    }
-
-    fn unrateable(&self) -> bool {
-        self.status == Status::Excluded && !self.shares.is_empty() && self.shares.keys().all(|r| UNRATEABLE.contains(r))
-    }
-}
-
-/// What a pass at a rate is worth for the skills.
-#[derive(Debug, Clone, PartialEq)]
+/// What a play of a chart is good for.
+#[derive(Clone, Debug, PartialEq)]
 pub enum Verdict {
     Clean,
-    /// a small share past a human hand: these spans (file ms) are cut, the rest is rated with the
-    /// accuracy lost on `judgement_share` of the judgements put on the rest
+    /// Without these parts, which are that much of all there's to hit.
     Adjusted { sections: Vec<(f64, f64)>, judgement_share: f64 },
-    /// vibro: doesn't count
     Excluded,
-    /// nothing a hand can't do, the calculator just can't follow it: doesn't count
+    /// Hands can do it, but the calculator can't tell what it is.
     Unrateable,
 }
 
 impl Verdict {
-    /// As stored with a play's SSR: 0 clean, 1 adjusted, 2 vibro, 3 unrateable.
+    /// The number it has in the library.
     pub fn code(&self) -> u8 {
         match self {
-            Verdict::Clean => 0,
-            Verdict::Adjusted { .. } => 1,
-            Verdict::Excluded => 2,
-            Verdict::Unrateable => 3,
+            Self::Clean => 0,
+            Self::Adjusted { .. } => 1,
+            Self::Excluded => 2,
+            Self::Unrateable => 3,
         }
     }
-
-    /// What the frontend calls a code (`code`); None for clean.
+    /// The name of a number, if there's something to say.
     pub fn label(code: u8) -> Option<&'static str> {
-        match code {
-            1 => Some("adjusted"),
-            2 => Some("vibro"),
-            3 => Some("unrateable"),
-            _ => None,
-        }
+        [None, Some("adjusted"), Some("vibro"), Some("unrateable")].get(usize::from(code)).copied().flatten()
     }
 }
 
-/* ---------- the chart as notes ---------- */
+/// What a chart is at a speed. Only 4K with few long notes is looked at part by part.
+pub fn check(chart: &Chart, rate: f64) -> Verdict {
+    if chart.mode != 3 || !(4..=18).contains(&chart.keys) || chart.objects.is_empty() || !rate.is_finite() || rate <= 0.0 {
+        return Verdict::Clean;
+    }
+    let map = Map::new(chart, rate);
+    let held = map.notes.iter().filter(|note| note.hold).count();
+    let by_parts = map.keys == 4 && held as f64 / map.notes.len() as f64 <= 0.1;
+    let unrateable = map.stacked() || map.flams() || !by_parts && map.takes_turns();
+    if unrateable {
+        return Verdict::Unrateable;
+    }
+    let mut found = Found::default();
+    if map.keys == 4 {
+        found.past_a_hand(&map);
+    }
+    if by_parts {
+        found.everything_else(&map.rows);
+    }
+    match map.without(found) {
+        verdict if by_parts => verdict,
+        Verdict::Excluded => Verdict::Excluded,
+        _ if map.rolls() || map.walls() => Verdict::Excluded,
+        _ => Verdict::Clean,
+    }
+}
 
-#[derive(Debug, Clone, Copy)]
+/// What a play is worth, of a chart that was found to be `verdict` at that speed.
+pub fn ssr(chart: &Chart, rate: f64, wife: f64, verdict: &Verdict) -> Option<[f32; 8]> {
+    let worth = match verdict {
+        Verdict::Adjusted { sections, judgement_share } => msd::ssr(&trimmed(chart, sections), rate, kept_accuracy(wife, *judgement_share)),
+        _ => msd::ssr(chart, rate, wife),
+    };
+    worth.map(msd::Msd::to_array)
+}
+
+/// Without all notes that are somewhere in these parts.
+fn trimmed(chart: &Chart, parts: &[(f64, f64)]) -> Chart {
+    let mut rest = chart.clone();
+    rest.objects.retain(|note| !in_any(note.time.into(), note.end.max(note.time).into(), parts));
+    rest
+}
+fn in_any(from: f64, to: f64, parts: &[(f64, f64)]) -> bool {
+    parts.get(parts.partition_point(|part| part.1 < from)).is_some_and(|part| part.0 <= to)
+}
+
+/// As if everything that went wrong had gone wrong in what's left.
+fn kept_accuracy(accuracy: f64, cut: f64) -> f64 {
+    if !accuracy.is_finite() || !cut.is_finite() || cut >= 1.0 {
+        return 0.0;
+    }
+    (1.0 - (1.0 - accuracy) / (1.0 - cut.max(0.0))).clamp(0.0, 1.0)
+}
+
+/// Numbers up to `count` in runs: one goes with those before it if `together` says so, which gets the first
+/// one of the run and the one.
+fn runs(count: usize, together: impl Fn(usize, usize) -> bool) -> Vec<Range<usize>> {
+    let mut runs: Vec<Range<usize>> = Vec::new();
+    for n in 0..count {
+        match runs.last_mut() {
+            Some(run) if together(run.start, n) => run.end = n + 1,
+            _ => runs.push(n..n + 1),
+        }
+    }
+    runs
+}
+
+/// How many times are before this one.
+fn before(times: &[f64], time: f64) -> usize {
+    times.partition_point(|other| *other < time)
+}
+
+/// Why something is too fast, as far as it matters.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Why {
+    /// the same chord over and over
+    Wall,
+    /// the same finger over and over
+    Jack,
+    /// one finger after the other
+    Roll,
+    /// it can't be cut out, there's too much of it
+    Dense,
+    /// hands taking turns, which the calculator doesn't get
+    Turns,
+    Other,
+}
+
+#[derive(Clone, Debug)]
+struct Part {
+    from: f64,
+    to: f64,
+    why: Why,
+}
+
+/// Parts that go over each other are one, and also those that only touch if `touching`.
+fn merged(mut parts: Vec<Part>, touching: bool) -> Vec<Part> {
+    parts.sort_by(|a, b| a.from.total_cmp(&b.from));
+    let mut out: Vec<Part> = Vec::new();
+    for part in parts {
+        match out.last_mut() {
+            Some(last) if part.from < last.to || touching && part.from == last.to => {
+                last.to = last.to.max(part.to);
+                // it's a roll only if it's nothing else
+                if last.why == Why::Roll {
+                    last.why = part.why;
+                }
+            }
+            _ => out.push(part),
+        }
+    }
+    out
+}
+
+/// Everything that starts at one time is a row, with a bit for each column.
+struct Rows {
+    times: Vec<f64>,
+    columns: Vec<u32>,
+    /// how many notes come before each row, and in the end all of them
+    notes: Vec<usize>,
+    rate: f64,
+}
+
+impl Rows {
+    fn new<'a>(notes: impl Iterator<Item = &'a Note>, rate: f64) -> Self {
+        let mut rows: BTreeMap<i64, u32> = BTreeMap::new();
+        for note in notes {
+            *rows.entry(note.time as i64).or_default() |= 1 << note.column;
+        }
+        let mut sum = 0;
+        let counted = rows.values().map(|row| {
+            sum += row.count_ones() as usize;
+            sum
+        });
+        let notes = std::iter::once(0).chain(counted).collect();
+        Self { times: rows.keys().map(|time| *time as f64).collect(), columns: rows.into_values().collect(), notes, rate }
+    }
+    fn len(&self) -> usize {
+        self.times.len()
+    }
+    fn size(&self, row: usize) -> u32 {
+        self.columns[row].count_ones()
+    }
+    /// How many notes these rows have, and all.
+    fn count(&self, rows: Range<usize>) -> usize {
+        self.notes[rows.end] - self.notes[rows.start]
+    }
+    fn all(&self) -> usize {
+        self.count(0..self.len())
+    }
+    /// The rows with all of these columns.
+    fn with(&self, columns: u32) -> Vec<usize> {
+        (0..self.len()).filter(|row| self.columns[*row] & columns == columns).collect()
+    }
+
+    /// Is it at most that many ms from the one to the other?
+    fn within(&self, from: usize, to: usize, ms: f64) -> bool {
+        self.times[to] - self.times[from] <= ms * self.rate
+    }
+    fn after_last(&self, row: usize, ms: f64) -> bool {
+        self.within(row - 1, row, ms)
+    }
+    fn same_as_last(&self, row: usize) -> bool {
+        self.columns[row] == self.columns[row - 1]
+    }
+    /// ms between rows that follow each other. Where nothing happens it's never more than a second.
+    fn gaps(&self, rows: Range<usize>) -> impl Iterator<Item = f64> + '_ {
+        self.times[rows].windows(2).map(|two| (two[1] - two[0]).min(1000.0 * self.rate) / self.rate)
+    }
+    /// The rows from one time to another.
+    fn between(&self, from: f64, to: f64) -> Range<usize> {
+        before(&self.times, from)..self.times.partition_point(|time| *time <= to)
+    }
+    /// Each row as the last of a window that long, with the first one in it.
+    fn windows(&self, ms: f64) -> impl Iterator<Item = Range<usize>> + '_ {
+        let mut first = 0;
+        (0..self.len()).map(move |last| {
+            while (self.times[last] - self.times[first]) / self.rate > ms + 1e-6 {
+                first += 1;
+            }
+            first..last + 1
+        })
+    }
+    /// For each of these rows, how many fingers are back within that time.
+    fn returns(&self, rows: Range<usize>, ms: f64) -> Vec<usize> {
+        let mut last = [f64::NEG_INFINITY; 4];
+        let back = |row: usize| {
+            let on = last.iter_mut().enumerate().filter(|(column, _)| self.columns[row] & 1 << column != 0);
+            on.filter_map(|(_, last)| (self.times[row] - std::mem::replace(last, self.times[row]) <= ms * self.rate).then_some(())).count()
+        };
+        rows.map(back).collect()
+    }
+    /// Runs of these rows with a finger's hits that far apart at most.
+    fn hits(&self, rows: &[usize], ms: f64) -> Vec<Range<usize>> {
+        runs(rows.len(), |first, n| n > first && self.within(rows[n - 1], rows[n], ms))
+    }
+    /// Runs of all four columns at once.
+    fn quads(&self, ms: f64, least: usize) -> Vec<Range<usize>> {
+        let mut quads = runs(self.len(), |first, n| self.columns[first] == QUAD && self.columns[n] == QUAD && self.after_last(n, ms));
+        quads.retain(|run| run.len() >= least && self.columns[run.start] == QUAD);
+        quads
+    }
+}
+
+const QUAD: u32 = 0b1111;
+const HANDS: [u32; 2] = [0b0011, 0b1100];
+const PAIRS: [u32; 6] = [0b0011, 0b0101, 0b0110, 0b1001, 0b1010, 0b1100];
+
+/// How fast a chord can be that comes again.
+fn chord_again(columns: u32) -> f64 {
+    if columns == QUAD { 95.0 } else { 92.0 }
+}
+
 struct Note {
     time: f64,
     end: f64,
-    col: usize,
+    column: usize,
     hold: bool,
 }
 
 struct Map {
     keys: usize,
     notes: Vec<Note>,
+    rows: Rows,
 }
 
 impl Map {
-    fn of(chart: &Chart) -> Option<Map> {
-        if chart.mode != 3 || chart.keys < 4 || chart.keys > 18 {
-            return None;
-        }
-        let keys = chart.keys as usize;
-        let mut notes: Vec<Note> = chart
-            .objects
-            .iter()
-            .map(|o| {
-                let hold = o.kind == Kind::Hold;
-                Note { time: o.time as f64, end: if hold { o.end.max(o.time) as f64 } else { o.time as f64 }, col: (o.lane as usize).min(keys - 1), hold }
-            })
-            .collect();
-        notes.sort_by(|a, b| a.time.total_cmp(&b.time));
-        (!notes.is_empty()).then_some(Map { keys, notes })
+    fn new(chart: &Chart, rate: f64) -> Self {
+        let note = |note: &crate::chart::HitObject| Note { time: note.time.into(), end: note.end.max(note.time).into(), column: note.lane.into(), hold: note.kind == Kind::Hold };
+        let notes: Vec<Note> = chart.objects.iter().map(note).collect();
+        Self { keys: chart.keys.into(), rows: Rows::new(notes.iter(), rate), notes }
+    }
+    fn taps(&self) -> Rows {
+        Rows::new(self.notes.iter().filter(|note| !note.hold), self.rows.rate)
     }
 
-    fn holds(&self) -> usize {
-        self.notes.iter().filter(|n| n.hold).count()
+    /// Is there a pile of notes in one place?
+    fn stacked(&self) -> bool {
+        let mut places: Vec<(i64, usize)> = self.notes.iter().map(|note| (note.time as i64, note.column)).collect();
+        places.sort_unstable();
+        places.chunk_by(|a, b| a == b).any(|pile| pile.len() >= 8)
+    }
+
+    /// Is much of it quads that were written as two chords, one a few ms after the other? Then each finger is
+    /// free for a while after both.
+    fn flams(&self) -> bool {
+        if self.keys != 4 {
+            return false;
+        }
+        let taps = self.taps();
+        let mut next = [f64::INFINITY; 4];
+        let mut again = vec![f64::INFINITY; taps.len()];
+        for row in (0..taps.len()).rev() {
+            for (_, next) in next.iter_mut().enumerate().filter(|(column, _)| taps.columns[row] & 1 << column != 0) {
+                again[row] = again[row].min(std::mem::replace(next, taps.times[row]));
+            }
+        }
+        let as_one = runs(taps.len(), |first, n| {
+            taps.within(first, n, 40.0) && (first..n).all(|other| taps.columns[other] & taps.columns[n] == 0 && again[other] - taps.times[n] >= 100.0 * taps.rate)
+        });
+        let flams = as_one.into_iter().filter(|run| run.len() > 1 && run.clone().all(|row| taps.size(row) > 1));
+        flams.map(|run| taps.count(run)).sum::<usize>() as f64 >= self.notes.len() as f64 * 0.3
+    }
+
+    /// Is much of it one hand after the other? With an odd number of keys the one in the middle can be
+    /// either's.
+    fn takes_turns(&self) -> bool {
+        let half = self.keys / 2;
+        let left = (1 << half) - 1;
+        let hands = [left, left << (self.keys - half)];
+        let middle = if self.keys % 2 == 1 { 1 << half } else { 0 };
+        let (_, notes) = if self.keys == 4 { turns(&self.taps(), hands, middle, 65.0) } else { turns(&self.rows, hands, middle, 75.0) };
+        notes as f64 >= self.notes.len() as f64 * 0.3
+    }
+
+    /// Is much of 4K one finger quickly after the other, and each soon back?
+    fn rolls(&self) -> bool {
+        let rows = &self.rows;
+        if self.keys != 4 || self.notes.len() < 300 {
+            return false;
+        }
+        let gaps = |ms| (0..4).flat_map(|column| rows.with(1 << column).windows(2).map(|two| rows.within(two[0], two[1], ms)).collect::<Vec<_>>()).collect::<Vec<bool>>();
+        let back = gaps(70.0);
+        let soon = back.iter().filter(|soon| **soon).count() as f64;
+        let quick = (1..rows.len()).filter(|row| rows.after_last(*row, 25.0) && rows.columns[*row] & rows.columns[row - 1] == 0).count() as f64;
+        !back.is_empty() && soon / back.len() as f64 >= 0.25 && quick / (rows.len() - 1) as f64 >= 0.3
+    }
+
+    /// Is half of it (almost) all keys at once, and fast?
+    fn walls(&self) -> bool {
+        let rows = &self.rows;
+        let wall = |row: usize| rows.size(row) as usize >= self.keys - 1;
+        let walls = (1..rows.len()).filter(|row| rows.after_last(*row, 70.0) && wall(*row) && wall(row - 1)).count();
+        self.notes.len() >= 200 && rows.len() > 1 && walls as f64 / (rows.len() - 1) as f64 >= 0.5
+    }
+
+    /// Can what was found be cut out, and is there enough left then?
+    fn without(&self, found: Found) -> Verdict {
+        if found.parts.is_empty() {
+            return Verdict::Clean;
+        }
+        let rows = &self.rows;
+        let has = |why| found.parts.iter().any(|part| part.why == why);
+        let (dense, only_turns) = (has(Why::Dense), found.parts.iter().all(|part| part.why == Why::Turns));
+        let parts: Vec<(f64, f64)> = merged(found.parts, true).into_iter().map(|part| (part.from, part.to)).collect();
+
+        let (mut cut, mut cut_hits) = (0, 0);
+        for note in self.notes.iter().filter(|note| in_any(note.time, note.end, &parts)) {
+            cut += 1;
+            // the end of a long note counts, too
+            cut_hits += 1 + usize::from(note.hold);
+        }
+        let left = self.notes.len() - cut;
+        let time: f64 = rows.gaps(0..rows.len()).sum();
+        let cut_time: f64 = parts.iter().flat_map(|(from, to)| rows.gaps(rows.between(*from, *to))).sum();
+        let most = if again_and_again(rows) >= 0.25 { 0.13 } else { 0.25 };
+        let fine = !dense
+            && same_chords(rows) < 0.3
+            && cut_time / time <= 0.15
+            && cut as f64 / self.notes.len() as f64 <= most
+            && left >= 300
+            && time - cut_time >= 20_000.0;
+        match (fine, only_turns) {
+            (true, _) => Verdict::Adjusted { sections: parts, judgement_share: cut_hits as f64 / (cut_hits + left) as f64 },
+            (_, true) => Verdict::Unrateable,
+            _ => Verdict::Excluded,
+        }
     }
 }
 
-/// The rows: each moment with a note, the columns that start there, and the notes before each.
-#[derive(Clone)]
-struct Scan {
-    times: Vec<f64>,
-    rows: Vec<u32>,
-    prefix: Vec<usize>,
-    rate: f64,
+/// How much of a chart is in rows where some finger has four hits in a row. At higher speeds it's still
+/// the chart as it was written that matters.
+fn again_and_again(rows: &Rows) -> f64 {
+    let limit = 95.0 * rows.rate.min(1.0);
+    let mut on = vec![false; rows.len()];
+    for column in 0..4 {
+        let hits = rows.with(1 << column);
+        for run in runs(hits.len(), |first, n| n > first && hits[n] == hits[n - 1] + 1 && rows.times[hits[n]] - rows.times[hits[n - 1]] <= limit) {
+            if run.len() >= 4 {
+                on[hits[run.start]..=hits[run.end - 1]].fill(true);
+            }
+        }
+    }
+    let notes: usize = (0..rows.len()).filter(|row| on[*row]).map(|row| rows.count(row..row + 1)).sum();
+    notes as f64 / rows.all() as f64
 }
 
-impl Scan {
-    fn of<'a>(notes: impl Iterator<Item = &'a Note>, rate: f64) -> Scan {
-        let mut masks: BTreeMap<i64, u32> = BTreeMap::new();
-        for n in notes {
-            *masks.entry(n.time as i64).or_insert(0) |= 1 << n.col.min(31);
-        }
-        let times: Vec<f64> = masks.keys().map(|&t| t as f64).collect();
-        let rows: Vec<u32> = masks.values().copied().collect();
-        let mut prefix = Vec::with_capacity(rows.len() + 1);
-        prefix.push(0);
-        for m in &rows {
-            prefix.push(prefix.last().unwrap() + pc(*m));
-        }
-        Scan { times, rows, prefix, rate }
-    }
-
-    fn total(&self) -> usize {
-        *self.prefix.last().unwrap_or(&0)
-    }
-
-    fn len(&self) -> usize {
-        self.times.len()
-    }
-
-    /// The rows column `col` has a note in.
-    fn column(&self, col: usize) -> Vec<usize> {
-        (0..self.len()).filter(|&i| self.rows[i] & (1 << col) != 0).collect()
-    }
+/// How much of a chart is one chord four times or more.
+fn same_chords(rows: &Rows) -> f64 {
+    let limit = 95.0 * rows.rate.min(1.0);
+    let same = runs(rows.len(), |first, n| n > first && rows.same_as_last(n) && rows.times[n] - rows.times[n - 1] <= limit);
+    let notes: usize = same.into_iter().filter(|run| run.len() >= 4 && rows.size(run.start) > 1).map(|run| rows.count(run)).sum();
+    notes as f64 / rows.all() as f64
 }
 
-/// What the scans find: sections past a human hand, and short repetitions that only count when
-/// they keep coming back (`recurring_repetitions`).
+/// Where hands take turns, mostly with all their fingers, and how many notes that is.
+fn turns(rows: &Rows, hands: [u32; 2], middle: u32, ms: f64) -> (Vec<Part>, usize) {
+    /// Fingers of a hand that come down as good as together.
+    struct Press {
+        from: f64,
+        to: f64,
+        hand: usize,
+        columns: u32,
+    }
+    let mut presses: Vec<Press> = Vec::new();
+    // the last one of each hand
+    let mut last: [Option<usize>; 2] = [None; 2];
+    for (time, columns) in rows.times.iter().zip(&rows.columns) {
+        let open = |presses: &[Press], last: Option<usize>, columns: u32| last.filter(|n| time - presses[*n].from <= 30.0 * rows.rate && presses[*n].columns & columns == 0);
+        let mut sides = hands.map(|hand| columns & hand);
+        if columns & middle != 0 {
+            let with = match sides {
+                [0, 0] => (0..2).find(|hand| open(&presses, last[*hand], middle).is_some()),
+                [_, 0] => Some(0),
+                [0, _] => Some(1),
+                _ => None,
+            };
+            if let Some(hand) = with {
+                sides[hand] |= middle;
+            }
+        }
+        for (hand, columns) in sides.into_iter().enumerate().filter(|(_, columns)| *columns != 0) {
+            if let Some(n) = open(&presses, last[hand], columns) {
+                presses[n].columns |= columns;
+                presses[n].to = *time;
+            } else {
+                last[hand] = Some(presses.len());
+                presses.push(Press { from: *time, to: *time, hand, columns });
+            }
+        }
+    }
+    let taking_turns = runs(presses.len(), |first, n| n > first && presses[n].hand != presses[n - 1].hand && presses[n].from - presses[n - 1].from <= ms * rows.rate);
+    let mut parts = Vec::new();
+    let mut notes = 0;
+    for run in taking_turns.into_iter().map(|run| &presses[run]) {
+        let whole = run.iter().filter(|press| press.columns & hands[press.hand] == hands[press.hand]).count();
+        if run.len() >= 8 && whole as f64 >= run.len() as f64 * 0.75 {
+            parts.push(Part { from: run[0].from, to: run[run.len() - 1].to, why: Why::Turns });
+            notes += run.iter().map(|press| press.columns.count_ones() as usize).sum::<usize>();
+        }
+    }
+    (parts, notes)
+}
+
+/// What's too fast in a 4K chart.
 #[derive(Default)]
 struct Found {
-    intervals: Vec<Section>,
-    bursts: Vec<Section>,
+    parts: Vec<Part>,
+    /// too short to matter, unless they keep coming
+    short: Vec<Part>,
 }
 
 impl Found {
-    fn add(&mut self, start: f64, end: f64, reason: Reason) {
-        if end > start {
-            self.intervals.push(Section::new(start, end, reason));
+    fn add(&mut self, from: f64, to: f64, why: Why) {
+        if to > from {
+            self.parts.push(Part { from, to, why });
         }
     }
-}
+    fn add_rows(&mut self, rows: &Rows, run: Range<usize>, why: Why) {
+        self.add(rows.times[run.start], rows.times[run.end - 1], why);
+    }
 
-fn pc(mask: u32) -> usize {
-    mask.count_ones() as usize
-}
+    /// By how fast fingers and hands go, whatever they play.
+    fn past_a_hand(&mut self, map: &Map) {
+        self.split_doubles(&map.rows);
+        self.cycles(map);
+        self.fingers(map);
+        for hand in HANDS {
+            let on = map.rows.columns.iter().zip(&map.rows.times).filter(|(columns, _)| *columns & hand != 0);
+            let times: Vec<f64> = on.map(|(_, time)| *time).collect();
+            self.too_often(&times, map.rows.rate, |_, _| 23.0);
+        }
+    }
 
-fn lower_bound(values: &[f64], target: f64) -> usize {
-    values.partition_point(|&v| v < target)
-}
+    /// By what's played.
+    fn everything_else(&mut self, rows: &Rows) {
+        self.same_rows(rows);
+        self.quads(rows);
+        self.locked_hands(rows);
+        self.trills(rows);
+        let (parts, notes) = turns(rows, HANDS, 0, 65.0);
+        if notes as f64 >= rows.all() as f64 * 0.3 {
+            self.parts.extend(parts);
+        }
+        self.big_chords(rows);
+        self.one_finger(rows);
+        self.short_jacks_all_along(rows);
+        self.fixed_fingers(rows);
+        self.jacks(rows);
+        self.rolls(rows);
+        for window in rows.windows(1000.0).filter(|window| window.len() >= 65) {
+            self.add_rows(rows, window, Why::Other);
+        }
+        // each finger 12.2 times a second for ten seconds
+        for window in rows.windows(10_000.0).filter(|window| rows.count(window.clone()) as f64 >= 12.2 * 4.0 * 10.0) {
+            self.add_rows(rows, window, Why::Dense);
+        }
+        self.keeps_coming(rows);
+    }
 
-/// Time with notes going on, in real ms: gaps count at most a second.
-fn active_ms(s: &Scan) -> f64 {
-    (1..s.len()).map(|i| (s.times[i] - s.times[i - 1]).min(1000.0 * s.rate) / s.rate).sum()
-}
+    /// Where there's more than `most` a second for a second. It gets the first and the last one.
+    fn too_often(&mut self, times: &[f64], rate: f64, most: impl Fn(usize, usize) -> f64) {
+        let mut first = 0;
+        for last in 0..times.len() {
+            while (times[last] - times[first]) / rate > 1000.0 {
+                first += 1;
+            }
+            let ms = (times[last] - times[first]) / rate;
+            if ms >= 900.0 && (last - first) as f64 / (ms / 1000.0) >= most(first, last) {
+                self.add(times[first], times[last], Why::Other);
+            }
+        }
+    }
 
-fn merge(mut sections: Vec<Section>, touching: bool) -> Vec<Section> {
-    sections.sort_by(|a, b| a.start.total_cmp(&b.start));
-    let mut out: Vec<Section> = Vec::new();
-    for s in sections {
-        match out.last_mut() {
-            Some(p) if s.start < p.end || (touching && s.start == p.end) => {
-                p.end = p.end.max(s.end);
-                for r in s.reasons {
-                    if !p.reasons.contains(&r) {
-                        p.reasons.push(r);
+    fn fingers(&mut self, map: &Map) {
+        let rows = &map.rows;
+        let fast: Vec<usize> = (1..rows.len()).filter(|row| (rows.times[*row] - rows.times[row - 1]) / rows.rate <= 95.0).collect();
+        let quads = fast.iter().filter(|row| rows.columns[**row] == QUAD).count();
+        let many_quads = !fast.is_empty() && quads as f64 / fast.len() as f64 >= 0.2;
+        for column in 0..4 {
+            let times: Vec<f64> = map.notes.iter().filter(|note| note.column == column).map(|note| note.time).collect();
+            // if it's in every row, the others go along, and that's a bit easier
+            let every_row = |first: usize, last: usize| before(&rows.times, times[last]) - before(&rows.times, times[first]) == last - first;
+            self.too_often(&times, rows.rate, |first, last| if many_quads && every_row(first, last) { 14.1 } else { 13.5 });
+        }
+    }
+
+    /// Both fingers of a hand a few ms apart, over and over.
+    fn split_doubles(&mut self, rows: &Rows) {
+        for hand in HANDS {
+            let mut hits: Vec<(f64, bool)> = Vec::new();
+            for (time, _) in rows.times.iter().zip(&rows.columns).filter(|(_, columns)| *columns & hand != 0) {
+                match hits.last_mut() {
+                    Some((first, double)) if (time - *first) / rows.rate <= 30.0 => *double = true,
+                    _ => hits.push((*time, false)),
+                }
+            }
+            let doubles = runs(hits.len(), |first, n| hits[first].1 && hits[n].1 && (hits[n].0 - hits[n - 1].0) / rows.rate <= 250.0);
+            for run in doubles.into_iter().filter(|run| run.len() >= 16 && hits[run.start].1) {
+                let (from, to) = (hits[run.start].0, hits[run.end - 1].0);
+                if (run.len() - 1) as f64 / ((to - from) / rows.rate / 1000.0) >= 12.0 {
+                    self.add(from, to, Why::Other);
+                }
+            }
+        }
+    }
+
+    /// Every finger once in each of many beats, and hardly a note that isn't part of it: whatever it looks
+    /// like, it's one motion over and over. Beats of all lengths are tried, from eight places each.
+    fn cycles(&mut self, map: &Map) {
+        const LEAST: usize = 12;
+        let rate = map.rows.rate;
+        let all: Vec<f64> = map.notes.iter().map(|note| note.time).collect();
+        let columns = [0, 1, 2, 3].map(|column| map.notes.iter().filter(|note| note.column == column).map(|note| note.time).collect::<Vec<f64>>());
+        // most charts don't have it, and that's quicker to see
+        let longest = (LEAST as u32 * 105) as f64 * rate;
+        let enough = |times: &[f64], from: f64| times.get(before(times, from) + LEAST - 2).is_some_and(|time| *time <= from + longest);
+        if !columns[0].iter().any(|from| columns.iter().all(|times| enough(times, *from))) {
+            return;
+        }
+        let count = |from: f64, to: f64| before(&all, to + 1e-6) - before(&all, from);
+        let off = 43.0 * rate;
+        let mut parts = Vec::new();
+        for beat in (55..=105).step_by(2).map(|ms| f64::from(ms) * rate) {
+            for place in 0..8 {
+                let mut next = [0; 4];
+                let mut time = all[0] - off + f64::from(place) * (beat / 8.0);
+                // the beats up to now: from when to when, how many, and how far apart the fingers were at most
+                let mut run: Option<(f64, f64, usize, f64)> = None;
+                while time <= all[all.len() - 1] + off {
+                    let (mut first, mut last, mut complete) = (f64::INFINITY, f64::NEG_INFINITY, true);
+                    for (times, next) in columns.iter().zip(&mut next) {
+                        while times.get(*next).is_some_and(|note| *note < time - off) {
+                            *next += 1;
+                        }
+                        match times.get(*next).filter(|note| **note <= time + off) {
+                            Some(note) => {
+                                (first, last) = (first.min(*note), last.max(*note));
+                                *next += 1;
+                            }
+                            None => complete = false,
+                        }
+                    }
+                    time += beat;
+                    if complete {
+                        let (from, to, beats, spread) = run.unwrap_or((first, last, 0, 0.0));
+                        run = Some((from.min(first), to.max(last), beats + 1, spread.max(last - first)));
+                        if time <= all[all.len() - 1] + off {
+                            continue;
+                        }
+                    }
+                    let Some((from, to, beats, spread)) = run.take() else { continue };
+                    // quads can be a little slower, but then there have to be more
+                    let slow_quads = spread <= 10.0 * rate && (to - from) / (beats as f64 - 1.0).max(1.0) > 95.0 * rate;
+                    let least = if slow_quads { 24 } else { LEAST };
+                    if beats >= least && (beats * 4) as f64 >= count(from, to) as f64 * 0.98 {
+                        parts.push(Part { from, to, why: Why::Other });
                     }
                 }
             }
-            _ => out.push(s),
+        }
+        let notes: usize = merged(parts.clone(), true).iter().map(|part| count(part.from, part.to)).sum();
+        if notes as f64 >= all.len() as f64 * 0.12 {
+            self.parts.extend(parts);
         }
     }
-    out
-}
 
-fn shares(intervals: &[Section], rate: f64, active: f64) -> BTreeMap<Reason, f64> {
-    let mut out = BTreeMap::new();
-    if active <= 0.0 {
-        return out;
-    }
-    let mut by: BTreeMap<Reason, Vec<Section>> = BTreeMap::new();
-    for s in intervals {
-        for r in &s.reasons {
-            by.entry(*r).or_default().push(s.clone());
-        }
-    }
-    for (r, group) in by {
-        let covered: f64 = merge(group, true).iter().map(|m| (m.end - m.start) / rate).sum();
-        out.insert(r, covered / active);
-    }
-    out
-}
-
-fn overlaps(start: f64, end: f64, sections: &[Section]) -> bool {
-    let low = sections.partition_point(|s| s.end < start);
-    low < sections.len() && sections[low].start <= end
-}
-
-/* ---------- unrateable charts ---------- */
-
-/// osu!mania can't tell this many notes on one column at one moment apart (mania-tracker's dan
-/// eligibility rule).
-const STACKED_HEAD_MIN: usize = 8;
-
-fn stacked_heads(map: &Map, rate: f64) -> Option<Analysis> {
-    let mut heads: HashMap<(usize, i64), usize> = HashMap::new();
-    for n in &map.notes {
-        *heads.entry((n.col, n.time as i64)).or_insert(0) += 1;
-    }
-    if heads.values().copied().max().unwrap_or(0) < STACKED_HEAD_MIN {
-        return None;
-    }
-    let active = active_ms(&Scan::of(map.notes.iter(), rate));
-    let first = map.notes.iter().map(|n| n.time).fold(f64::INFINITY, f64::min);
-    let last = map.notes.iter().map(|n| n.time).fold(f64::NEG_INFINITY, f64::max);
-    Some(Analysis::whole(active, first, last, Reason::StackedHeads))
-}
-
-const FLAM_PRESS_MS: f64 = 40.0;
-const FLAM_FINGER_FREE_MS: f64 = 100.0;
-const FLAM_CHART_SHARE: f64 = 0.3;
-
-/// 4K: chords written as rows a few ms apart that a player strikes together, holding a large
-/// share of the notes.
-fn collapsed_notes(map: &Map, rate: f64) -> Option<Analysis> {
-    if map.keys != 4 {
-        return None;
-    }
-    let taps = Scan::of(map.notes.iter().filter(|n| !n.hold), rate);
-    if taps.len() == 0 || (flam_chord_notes(&taps) as f64) < map.notes.len() as f64 * FLAM_CHART_SHARE {
-        return None;
-    }
-    let s = Scan::of(map.notes.iter(), rate);
-    Some(Analysis::whole(active_ms(&s), s.times[0], *s.times.last().unwrap(), Reason::FlamChords))
-}
-
-fn flam_chord_notes(s: &Scan) -> usize {
-    let (times, rows, prefix, rate) = (&s.times, &s.rows, &s.prefix, s.rate);
-    let n = times.len();
-    let mut next_on = vec![f64::INFINITY; n];
-    let mut next_col = [f64::INFINITY; 4];
-    for i in (0..n).rev() {
-        let mut next = f64::INFINITY;
-        for (c, at) in next_col.iter_mut().enumerate() {
-            if rows[i] & (1 << c) == 0 {
-                continue;
+    fn same_rows(&mut self, rows: &Rows) {
+        let mut same = |least: usize, why, again: &dyn Fn(usize) -> bool| {
+            for run in runs(rows.len(), |first, n| n > first && again(n)).into_iter().filter(|run| run.len() >= least) {
+                self.add_rows(rows, run, why);
             }
-            next = next.min(*at);
-            *at = times[i];
+        };
+        same(12, Why::Wall, &|n| rows.same_as_last(n) && rows.size(n) > 1 && rows.after_last(n, chord_again(rows.columns[n])));
+        same(25, Why::Other, &|n| rows.same_as_last(n) && rows.after_last(n, 92.0));
+        for pair in PAIRS {
+            same(12, Why::Wall, &|n| rows.columns[n] & rows.columns[n - 1] & pair == pair && rows.after_last(n, 70.0));
         }
-        next_on[i] = next;
     }
-    let mut flam = 0;
-    let mut start = 0;
-    let mut mask = rows[0];
-    let close = |start: usize, end: usize, flam: &mut usize| {
-        if end - start < 2 {
-            return;
+
+    fn quads(&mut self, rows: &Rows) {
+        // slower ones if there are many in a row
+        let mut walls = rows.quads(105.0, 24);
+        // or if there's nothing much around them, more than once
+        let alone = |wall: &Range<usize>| {
+            let around: Vec<usize> = (wall.start.saturating_sub(16).max(1)..wall.start).chain(wall.end..rows.len().min(wall.end + 16)).collect();
+            let chords = around.iter().filter(|row| rows.size(**row) > 1 && !rows.same_as_last(**row)).count();
+            !around.is_empty() && (chords as f64 / around.len() as f64) < 0.4
+        };
+        walls.extend(Some(rows.quads(105.0, 12).into_iter().filter(alone).collect::<Vec<_>>()).filter(|alone| alone.len() > 1).into_iter().flatten());
+        // or if they're much of the chart
+        for (ms, least, share) in [(125.0, 12, 0.25), (100.0, 3, 0.3)] {
+            let many = rows.quads(ms, least);
+            if many.iter().map(|run| run.len() * 4).sum::<usize>() as f64 >= rows.all() as f64 * share {
+                walls.extend(many);
+            }
         }
-        if (start..end).any(|k| prefix[k + 1] - prefix[k] < 2) {
-            return;
-        }
-        *flam += prefix[end] - prefix[start];
-    };
-    for i in 1..n {
-        let mut joins = times[i] - times[start] <= FLAM_PRESS_MS * rate && rows[i] & mask == 0;
-        let mut k = start;
-        while joins && k < i {
-            joins = next_on[k] - times[i] >= FLAM_FINGER_FREE_MS * rate;
-            k += 1;
-        }
-        if joins {
-            mask |= rows[i];
-            continue;
-        }
-        close(start, i, &mut flam);
-        start = i;
-        mask = rows[i];
+        walls.into_iter().for_each(|run| self.add_rows(rows, run, Why::Wall));
     }
-    close(start, n, &mut flam);
-    flam
-}
 
-/// The section scan's charts: 4K with at most 10% holds.
-fn uses_sections(map: &Map) -> bool {
-    map.keys == 4 && map.holds() as f64 / map.notes.len() as f64 <= 0.1
-}
-
-/* ---------- the section scan (4K rice) ---------- */
-
-fn analyze_sections(map: &Map, rate: f64) -> Analysis {
-    let mut r = Analysis::clean(map.notes.len());
-    if !uses_sections(map) {
-        return r;
-    }
-    if let Some(u) = stacked_heads(map, rate).or_else(|| collapsed_notes(map, rate)) {
-        return u;
-    }
-    let s = Scan::of(map.notes.iter(), rate);
-    r.active_ms = active_ms(&s);
-    let mut f = Found::default();
-    for (start, end, reason) in motion(map, &s) {
-        f.add(start, end, reason);
-    }
-    repeated_rows(&s, &mut f);
-    quad_body(&s, &mut f);
-    locked_hands(&s, &mut f);
-    fast_trills(&s, &mut f);
-    jumptrills(&s, &mut f);
-    hammered_chords(&s, &mut f);
-    one_finger_body(&s, &mut f);
-    repeated_jack_streams(&s, &mut f);
-    repeated_pairs(&s, &mut f);
-    fixed_finger_windows(&s, &mut f);
-    isolated_jacks(&s, &mut f);
-    let returns = fast_finger_returns(&s, 70.0);
-    fast_rolls(&s, &mut f, &returns);
-    extreme_density(&s, &mut f);
-    sustained_density(&s, &mut f);
-    recurring_repetitions(&s, &mut f);
-    r.shares = shares(&f.intervals, rate, r.active_ms);
-    r.sections = merge(f.intervals, true);
-    if !r.sections.is_empty() {
-        coverage(&mut r, map, &s);
-    }
-    r
-}
-
-/// Rows `matches` links to the one before, in runs of at least `min` links.
-fn consecutive(s: &Scan, f: &mut Found, min: usize, reason: Reason, matches: impl Fn(usize) -> bool) {
-    let n = s.len();
-    let mut start = 1;
-    for i in 1..=n {
-        if i < n && matches(i) {
-            continue;
+    /// Only both fingers of a hand together, or all four, and never a change without one that stays.
+    fn locked_hands(&mut self, rows: &Rows) {
+        let locked = |row: usize| HANDS.contains(&rows.columns[row]) || rows.columns[row] == QUAD;
+        let mut found = runs(rows.len(), |first, n| n > first && locked(first) && locked(n) && rows.columns[n] & rows.columns[n - 1] != 0 && rows.after_last(n, 95.0));
+        found.retain(|run| run.len() >= 24 && HANDS.iter().all(|hand| rows.columns[run.clone()].contains(hand)));
+        let notes: usize = found.iter().map(|run| rows.count(run.clone())).sum();
+        let much = notes as f64 >= rows.all() as f64 * 0.4;
+        for run in found.into_iter().filter(|run| much || run.len() >= 64) {
+            self.add_rows(rows, run, Why::Other);
         }
-        if i >= start && i - start >= min {
-            f.add(s.times[start - 1], s.times[i - 1], reason);
-        }
-        start = i + 1;
     }
-}
 
-const REPEATED_QUAD_GAP_MS: f64 = 95.0;
-const SLOW_QUAD_MIN_ROWS: usize = 24;
-const REPEATED_ROW_GAP_MS: f64 = 92.0;
-const SLOW_QUAD_GAP_MS: f64 = 105.0;
-const RECURRING_REPETITION_GAP_MS: f64 = 80.0;
-
-fn repeated_row_gap(mask: u32) -> f64 {
-    if mask == 15 { REPEATED_QUAD_GAP_MS } else { REPEATED_ROW_GAP_MS }
-}
-
-fn idle_quad_walls(s: &Scan, f: &mut Found) {
-    let (times, rows, rate, n) = (&s.times, &s.rows, s.rate, s.len());
-    let mut idle: Vec<(f64, f64)> = Vec::new();
-    let mut start: Option<usize> = None;
-    for i in 0..=n {
-        let quad = i < n && rows[i] == 15;
-        if quad && start.is_some() && times[i] - times[i - 1] <= SLOW_QUAD_GAP_MS * rate {
-            continue;
+    /// Two fingers in turn.
+    fn trills(&mut self, rows: &Rows) {
+        let single = |row: usize| rows.size(row) == 1;
+        for run in runs(rows.len(), |first, n| n > first && single(n) && single(n - 1) && !rows.same_as_last(n) && rows.after_last(n, 45.0)) {
+            let back = rows.columns[run.clone()].windows(3).filter(|three| three[0] == three[2]).count();
+            if run.len() >= 48 && back as f64 >= (run.len() - 2) as f64 * 0.8 {
+                self.add_rows(rows, run, Why::Other);
+            }
         }
-        if let Some(st) = start {
-            if i - st >= 12 {
-                let (mut active, mut context) = (0, 0);
-                let mut count = |k: usize| {
-                    context += 1;
-                    if pc(rows[k]) >= 2 && rows[k] != rows[k - 1] {
-                        active += 1;
+    }
+
+    /// Three and more at a time, mostly the same three for a while.
+    fn big_chords(&mut self, rows: &Rows) {
+        let big = |row: usize| rows.size(row) > 2;
+        for run in runs(rows.len(), |first, n| n > first && big(n) && big(n - 1) && rows.after_last(n, 92.0)).into_iter().filter(|run| run.len() >= 24) {
+            let same: usize = rows.columns[run.clone()].chunk_by(|a, b| a == b).filter(|same| same.len() >= 4 && same[0].count_ones() == 3).map(<[u32]>::len).sum();
+            if same as f64 >= run.len() as f64 * 0.66 {
+                self.add_rows(rows, run, Why::Wall);
+            }
+        }
+    }
+
+    /// One finger in nearly every row, if much of the chart is that.
+    fn one_finger(&mut self, rows: &Rows) {
+        let mut on = vec![false; rows.len()];
+        let mut found = Vec::new();
+        for column in 0..4 {
+            let hits = rows.with(1 << column);
+            for run in rows.hits(&hits, 90.0).into_iter().filter(|run| run.len() >= 7) {
+                let place = hits[run.start]..hits[run.end - 1] + 1;
+                let count = run.len() as f64;
+                if count / place.len() as f64 >= 0.9 && count / rows.count(place.clone()) as f64 >= 0.4 {
+                    on[place.clone()].fill(true);
+                    found.push(place);
+                }
+            }
+        }
+        let notes: usize = (0..rows.len()).filter(|row| on[*row]).map(|row| rows.count(row..row + 1)).sum();
+        if notes as f64 >= rows.all() as f64 * 0.25 {
+            found.into_iter().for_each(|run| self.add_rows(rows, run, Why::Jack));
+        }
+    }
+
+    /// Rows that come a few times each, and then the next one does. Any 64 rows are looked at.
+    fn short_jacks_all_along(&mut self, rows: &Rows) {
+        const WINDOW: usize = 64;
+        let mut again = vec![false; rows.len()];
+        for run in runs(rows.len(), |first, n| n > first && rows.same_as_last(n) && rows.after_last(n, 100.0)) {
+            let limit = chord_again(rows.columns[run.start]);
+            if (3..12).contains(&run.len()) && (run.start + 1..run.end).all(|row| rows.after_last(row, limit)) {
+                again[run].fill(true);
+            }
+        }
+        for fast in runs(rows.len(), |first, n| n > first && rows.after_last(n, 100.0)) {
+            for start in fast.start..(fast.end + 1).saturating_sub(WINDOW) {
+                let window = start..start + WINDOW;
+                let jacks = || window.clone().filter(|row| again[*row]);
+                let chords = jacks().filter(|row| rows.size(*row) > 1).count();
+                let different = jacks().any(|row| jacks().next().is_some_and(|first| rows.columns[first] != rows.columns[row]));
+                if jacks().count() as f64 / WINDOW as f64 >= 0.7 && chords as f64 / WINDOW as f64 >= 0.35 && different {
+                    self.add_rows(rows, window, Why::Other);
+                }
+            }
+        }
+    }
+
+    /// The same one, two or four fingers so many times, that close together, whatever else is played.
+    fn fixed_fingers(&mut self, rows: &Rows) {
+        /// ms from one to the next, and on average
+        struct Limit {
+            most: f64,
+            average: f64,
+            hits: usize,
+            why: Why,
+        }
+        const ONE: &[Limit] = &[Limit { most: 30.0, average: 30.0, hits: 4, why: Why::Other }, Limit { most: 85.0, average: 55.0, hits: 9, why: Why::Other }];
+        const TWO: &[Limit] = &[
+            Limit { most: 55.0, average: 55.0, hits: 4, why: Why::Other },
+            Limit { most: 60.0, average: 60.0, hits: 6, why: Why::Other },
+            Limit { most: 92.0, average: 92.0, hits: 12, why: Why::Wall },
+        ];
+        const FOUR: &[Limit] = &[Limit { most: 92.0, average: 92.0, hits: 8, why: Why::Wall }];
+        for fingers in [1, 2, 4, 8, QUAD].into_iter().chain(PAIRS) {
+            let count = fingers.count_ones() as usize;
+            let hits = rows.with(fingers);
+            let limits = [ONE, TWO, TWO, FOUR][count - 1];
+            for limit in limits {
+                for run in rows.hits(&hits, limit.most) {
+                    let run = &hits[run];
+                    for window in run.windows(limit.hits) {
+                        let (first, last) = (window[0], window[limit.hits - 1]);
+                        let fast = rows.within(first, last, (limit.hits - 1) as f64 * limit.average);
+                        // for two fingers that's not much, so it has to be them that it's about
+                        let slow_pair = count == 2 && limit.why == Why::Wall;
+                        if fast && (!slow_pair || about_a_pair(rows, fingers, run, first..last + 1, limit.hits)) {
+                            self.add_rows(rows, first..last + 1, limit.why);
+                        }
                     }
+                }
+            }
+            self.short_ones(rows, &hits, count);
+        }
+    }
+
+    fn short_ones(&mut self, rows: &Rows, hits: &[usize], fingers: usize) {
+        let (least, most, why) = match fingers {
+            1 => (6, 24, Why::Jack),
+            2 => (4, 11, Why::Wall),
+            _ => (4, 7, Why::Wall),
+        };
+        for run in rows.hits(hits, 100.0).into_iter().filter(|run| (least..=most).contains(&run.len())) {
+            for window in hits[run].windows(least) {
+                let place = window[0]..window[least - 1] + 1;
+                let share = (least * fingers) as f64 / rows.count(place.clone()) as f64;
+                let enough = match fingers {
+                    1 => share > 0.5 && least as f64 / place.len() as f64 >= 0.9,
+                    2 => share >= 2.0 / 3.0,
+                    _ => true,
                 };
-                for k in st.saturating_sub(16).max(1)..st {
-                    count(k);
-                }
-                for k in i..n.min(i + 16) {
-                    count(k);
-                }
-                if context > 0 && (active as f64) / (context as f64) < 0.4 {
-                    idle.push((times[st], times[i - 1]));
+                if enough && rows.within(place.start, place.end - 1, (least - 1) as f64 * 80.0) {
+                    self.short.push(Part { from: rows.times[place.start], to: rows.times[place.end - 1], why });
                 }
             }
         }
-        start = quad.then_some(i);
     }
-    if idle.len() < 2 {
-        return;
-    }
-    for (a, b) in idle {
-        f.add(a, b, Reason::RepeatedWall);
-    }
-}
 
-fn repeated_rows(s: &Scan, f: &mut Found) {
-    let (times, rows, rate) = (&s.times, &s.rows, s.rate);
-    consecutive(s, f, 11, Reason::RepeatedWall, |i| {
-        rows[i] == rows[i - 1] && pc(rows[i]) >= 2 && times[i] - times[i - 1] <= repeated_row_gap(rows[i]) * rate
-    });
-    consecutive(s, f, SLOW_QUAD_MIN_ROWS - 1, Reason::RepeatedWall, |i| {
-        rows[i] == 15 && rows[i - 1] == 15 && times[i] - times[i - 1] <= SLOW_QUAD_GAP_MS * rate
-    });
-    idle_quad_walls(s, f);
-    consecutive(s, f, 24, Reason::SustainedJack, |i| rows[i] == rows[i - 1] && times[i] - times[i - 1] <= 92.0 * rate);
-}
-
-/// Runs of quads at most `gap` ms apart and at least `min_rows` long: (first row, last row).
-fn quad_walls(s: &Scan, gap: f64, min_rows: usize) -> Vec<(usize, usize)> {
-    let (times, rows, n) = (&s.times, &s.rows, s.len());
-    let mut walls = Vec::new();
-    let mut start: Option<usize> = None;
-    for i in 0..=n {
-        let quad = i < n && rows[i] == 15;
-        if quad && start.is_some() && times[i] - times[i - 1] <= gap * s.rate {
-            continue;
-        }
-        if let Some(st) = start {
-            if i - st >= min_rows {
-                walls.push((st, i - 1));
-            }
-        }
-        start = quad.then_some(i);
-    }
-    walls
-}
-
-fn quad_body(s: &Scan, f: &mut Found) {
-    for (gap, min_rows, share) in [(125.0, 12, 0.25), (100.0, 3, 0.3)] {
-        let walls = quad_walls(s, gap, min_rows);
-        let notes: usize = walls.iter().map(|(a, b)| (b - a + 1) * 4).sum();
-        if (notes as f64) < s.total() as f64 * share {
-            continue;
-        }
-        for (a, b) in walls {
-            f.add(s.times[a], s.times[b], Reason::RepeatedWall);
-        }
-    }
-}
-
-fn locked_hands(s: &Scan, f: &mut Found) {
-    let (times, rows, prefix, rate, n) = (&s.times, &s.rows, &s.prefix, s.rate, s.len());
-    let mut runs: Vec<(usize, usize)> = Vec::new();
-    let mut run_notes = 0;
-    let mut start: Option<usize> = None;
-    for i in 0..=n {
-        let locked = i < n && (rows[i] == 3 || rows[i] == 12 || rows[i] == 15);
-        if locked && start.is_some() && rows[i] & rows[i - 1] != 0 && times[i] - times[i - 1] <= 95.0 * rate {
-            continue;
-        }
-        if let Some(st) = start {
-            if i - st >= 24 {
-                let left = (st..i).any(|k| rows[k] == 3);
-                let right = (st..i).any(|k| rows[k] == 12);
-                if left && right {
-                    runs.push((st, i - 1));
-                    run_notes += prefix[i] - prefix[st];
+    /// One finger for long, if there's little else at the time, or if there are many of them.
+    fn jacks(&mut self, rows: &Rows) {
+        let (mut mostly, mut notes) = (Vec::new(), 0);
+        let mut slower: Vec<(Part, usize)> = Vec::new();
+        for column in 0..4 {
+            let hits = rows.with(1 << column);
+            for run in rows.hits(&hits, 100.0).into_iter().filter(|run| run.len() >= 9) {
+                let place = hits[run.start]..hits[run.end - 1] + 1;
+                let (from, to, count) = (rows.times[place.start], rows.times[place.end - 1], run.len() as f64);
+                let part = Part { from, to, why: Why::Jack };
+                let share = count / rows.count(place.clone()) as f64;
+                let nearly_alone = share > 0.5 && count / place.len() as f64 >= 0.9;
+                let average = (to - from) / (count - 1.0);
+                let long = run.len() >= 25;
+                let fast = long && average <= 92.0 * rows.rate;
+                if long && !fast && average <= 100.0 * rows.rate && nearly_alone {
+                    slower.push((part.clone(), column));
+                }
+                if fast && (share >= 0.65 || nearly_alone) {
+                    self.parts.push(part.clone());
+                }
+                if share >= 0.65 {
+                    notes += run.len();
+                    mostly.push(part);
                 }
             }
         }
-        start = locked.then_some(i);
-    }
-    let body = run_notes as f64 >= s.total() as f64 * 0.4;
-    for (a, b) in runs {
-        if body || b - a + 1 >= 64 {
-            f.add(times[a], times[b], Reason::LockedHands);
+        if mostly.len() >= 4 && notes as f64 / rows.all() as f64 >= 0.2 {
+            self.parts.extend(mostly);
         }
-    }
-}
 
-fn fast_trills(s: &Scan, f: &mut Found) {
-    let (times, rows, rate, n) = (&s.times, &s.rows, s.rate, s.len());
-    let single = |m: u32| m != 0 && m & (m - 1) == 0;
-    let mut start = 0;
-    let mut returns = 0;
-    for i in 1..=n {
-        if i < n && single(rows[i]) && single(rows[i - 1]) && rows[i] != rows[i - 1] && times[i] - times[i - 1] <= 45.0 * rate {
-            if i - start >= 2 && rows[i] == rows[i - 2] {
-                returns += 1;
+        // slower ones only if another finger does it, too, and there's a wall nearby
+        let walls = merged(self.parts.iter().filter(|part| part.why == Why::Wall).cloned().collect(), true);
+        let nearby = 2000.0 * rows.rate;
+        slower.sort_by(|a, b| a.0.from.total_cmp(&b.0.from));
+        for group in runs(slower.len(), |first, n| n > first && slower[n].0.from - slower[n - 1].0.to <= nearby) {
+            let group = &slower[group];
+            let (from, to) = (group[0].0.from - nearby, group[group.len() - 1].0.to + nearby);
+            let wall = walls.iter().any(|wall| wall.to - wall.from >= 1000.0 * rows.rate && wall.from <= to && wall.to >= from);
+            if wall && group.iter().any(|(_, column)| *column != group[0].1) {
+                self.parts.extend(group.iter().map(|(part, _)| part.clone()));
             }
-            continue;
         }
-        let length = i - start;
-        if length >= 48 && returns as f64 >= (length as f64 - 2.0) * 0.8 {
-            f.add(times[start], times[i - 1], Reason::FastTrill);
-        }
-        start = i;
-        returns = 0;
     }
-}
 
-const JUMPTRILL_PRESS_MS: f64 = 30.0;
-const JUMPTRILL_GAP_MS: f64 = 65.0;
-const JUMPTRILL_CHART_SHARE: f64 = 0.3;
-
-fn jumptrills(s: &Scan, f: &mut Found) {
-    let (bursts, notes) = jumptrill_bursts(s, [0b0011, 0b1100], None, JUMPTRILL_GAP_MS);
-    if notes as f64 >= s.total() as f64 * JUMPTRILL_CHART_SHARE {
-        f.intervals.extend(bursts);
-    }
-}
-
-/// Runs of presses alternating between the hands (`hands`: each hand's columns; an odd keymode's
-/// middle column joins the hand it's pressed with), mostly with the whole hand.
-fn jumptrill_bursts(s: &Scan, hands: [u32; 2], middle: Option<usize>, gap: f64) -> (Vec<Section>, usize) {
-    struct Press {
-        start: f64,
-        end: f64,
-        hand: usize,
-        mask: u32,
-    }
-    let (times, rows, rate) = (&s.times, &s.rows, s.rate);
-    let mid = middle.map_or(0, |c| 1u32 << c);
-    let mut presses: Vec<Press> = Vec::new();
-    let mut open: [Option<usize>; 2] = [None, None];
-    for i in 0..s.len() {
-        let mut sides = [rows[i] & hands[0], rows[i] & hands[1]];
-        if rows[i] & mid != 0 {
-            if sides[0] != 0 && sides[1] == 0 {
-                sides[0] |= mid;
-            } else if sides[1] != 0 && sides[0] == 0 {
-                sides[1] |= mid;
-            } else if sides[0] == 0 && sides[1] == 0 {
-                let hand = (0..2).find(|&h| open[h].is_some_and(|p| times[i] - presses[p].start <= JUMPTRILL_PRESS_MS * rate && presses[p].mask & mid == 0));
-                if let Some(h) = hand {
-                    sides[h] |= mid;
+    /// One finger quickly after the other, and each soon back.
+    fn rolls(&mut self, rows: &Rows) {
+        let back = rows.returns(0..rows.len(), 70.0);
+        let (mut found, mut all) = (Vec::new(), 0);
+        for run in runs(rows.len(), |first, n| n > first && rows.columns[n] & rows.columns[n - 1] == 0 && rows.after_last(n, 25.0)).into_iter().filter(|run| run.len() > 8) {
+            let rest = run.start + 1..run.end;
+            let notes = rows.count(rest.clone());
+            let part = Part { from: rows.times[run.start], to: rows.times[run.end - 1], why: Why::Roll };
+            if rows.returns(run.clone(), 80.0).iter().sum::<usize>() as f64 / notes as f64 >= 0.25 {
+                self.short.push(part.clone());
+            }
+            if back[rest].iter().sum::<usize>() as f64 / notes as f64 >= 0.25 {
+                if run.len() > 24 {
+                    self.parts.push(part.clone());
                 }
+                found.push(part);
+                all += notes;
             }
         }
-        for (hand, &bits) in sides.iter().enumerate() {
-            if bits == 0 {
-                continue;
-            }
-            if let Some(p) = open[hand] {
-                let press = &mut presses[p];
-                if times[i] - press.start <= JUMPTRILL_PRESS_MS * rate && press.mask & bits == 0 {
-                    press.mask |= bits;
-                    press.end = times[i];
-                    continue;
-                }
-            }
-            presses.push(Press { start: times[i], end: times[i], hand, mask: bits });
-            open[hand] = Some(presses.len() - 1);
+        if found.len() >= 4 && all as f64 / rows.all() as f64 >= 0.2 {
+            self.parts.extend(found);
         }
     }
-    let mut bursts = Vec::new();
-    let mut notes = 0;
-    let mut start = 0;
-    let full = |p: &Press| p.mask & hands[p.hand] == hands[p.hand];
-    for i in 1..=presses.len() {
-        if i < presses.len() && presses[i].hand != presses[i - 1].hand && presses[i].start - presses[i - 1].start <= gap * rate {
-            continue;
-        }
-        let run = &presses[start..i];
-        if run.len() >= 8 && run.iter().filter(|&p| full(p)).count() as f64 >= run.len() as f64 * 0.75 {
-            bursts.push(Section::new(run[0].start, run[run.len() - 1].end, Reason::Jumptrill));
-            notes += run.iter().map(|p| pc(p.mask)).sum::<usize>();
-        }
-        start = i;
-    }
-    (bursts, notes)
-}
 
-fn hammered_chords(s: &Scan, f: &mut Found) {
-    let (times, rows, rate, n) = (&s.times, &s.rows, s.rate, s.len());
-    let mut start = 0;
-    for i in 1..=n {
-        if i < n && pc(rows[i]) >= 3 && pc(rows[i - 1]) >= 3 && times[i] - times[i - 1] <= 92.0 * rate {
-            continue;
-        }
-        if i - start >= 24 && pc(rows[start]) >= 3 {
-            let mut in_runs = 0;
-            let mut run_start = start;
-            for k in start + 1..=i {
-                if k < i && rows[k] == rows[k - 1] {
-                    continue;
-                }
-                if k - run_start >= 4 && pc(rows[run_start]) == 3 {
-                    in_runs += k - run_start;
-                }
-                run_start = k;
-            }
-            if in_runs as f64 >= (i - start) as f64 * 0.66 {
-                f.add(times[start], times[i - 1], Reason::RepeatedChord);
-            }
-        }
-        start = i;
-    }
-}
-
-fn one_finger_body(s: &Scan, f: &mut Found) {
-    let (times, prefix, rate, n) = (&s.times, &s.prefix, s.rate, s.len());
-    let mut runs: Vec<(usize, usize)> = Vec::new();
-    let mut covered = vec![false; n];
-    for col in 0..4 {
-        let idx = s.column(col);
-        let mut start = 0;
-        for i in 1..=idx.len() {
-            if i < idx.len() && times[idx[i]] - times[idx[i - 1]] <= 90.0 * rate {
-                continue;
-            }
-            let count = (i - start) as f64;
-            let (first, last) = (idx[start], idx[i - 1]);
-            if count >= 7.0 && count / (last - first + 1) as f64 >= 0.9 && count / (prefix[last + 1] - prefix[first]) as f64 >= 0.4 {
-                runs.push((first, last));
-                covered[first..=last].fill(true);
-            }
-            start = i;
-        }
-    }
-    let notes: usize = (0..n).filter(|&i| covered[i]).map(|i| prefix[i + 1] - prefix[i]).sum();
-    if (notes as f64) < s.total() as f64 * 0.25 {
-        return;
-    }
-    for (a, b) in runs {
-        f.add(times[a], times[b], Reason::IsolatedJack);
-    }
-}
-
-fn repeated_jack_streams(s: &Scan, f: &mut Found) {
-    const WINDOW: usize = 64;
-    let (times, rows, rate, n) = (&s.times, &s.rows, s.rate, s.len());
-    let mut burst_rows = vec![0i32; n];
-    let mut burst_shapes = vec![0usize; n];
-    let mut repeat_start = 0;
-    let mut max_gap: f64 = 0.0;
-    for i in 1..=n {
-        if i < n && rows[i] == rows[i - 1] && times[i] - times[i - 1] <= 100.0 * rate {
-            max_gap = max_gap.max(times[i] - times[i - 1]);
-            continue;
-        }
-        let count = i - repeat_start;
-        if (3..12).contains(&count) && max_gap <= repeated_row_gap(rows[repeat_start]) * rate {
-            burst_rows[repeat_start..i].fill(1);
-            burst_shapes[repeat_start..i].fill(rows[repeat_start] as usize & 15);
-        }
-        repeat_start = i;
-        max_gap = 0.0;
-    }
-    let chord = |i: usize| (burst_rows[i] == 1 && pc(rows[i]) >= 2) as i32;
-    let mut fast_start = 0;
-    let (mut repeated, mut chords) = (0, 0);
-    let mut shape_counts = [0i32; 16];
-    let mut distinct = 0;
-    for i in 0..n {
-        if i > 0 && times[i] - times[i - 1] > 100.0 * rate {
-            fast_start = i;
-        }
-        repeated += burst_rows[i];
-        chords += chord(i);
-        if burst_shapes[i] != 0 {
-            if shape_counts[burst_shapes[i]] == 0 {
-                distinct += 1;
-            }
-            shape_counts[burst_shapes[i]] += 1;
-        }
-        if i >= WINDOW {
-            let o = i - WINDOW;
-            repeated -= burst_rows[o];
-            chords -= chord(o);
-            if burst_shapes[o] != 0 {
-                shape_counts[burst_shapes[o]] -= 1;
-                if shape_counts[burst_shapes[o]] == 0 {
-                    distinct -= 1;
-                }
-            }
-        }
-        if i + 1 >= fast_start + WINDOW && repeated as f64 / WINDOW as f64 >= 0.7 && chords as f64 / WINDOW as f64 >= 0.35 && distinct >= 2 {
-            f.add(times[i + 1 - WINDOW], times[i], Reason::RepeatedJackStream);
-        }
-    }
-}
-
-fn repeated_pairs(s: &Scan, f: &mut Found) {
-    let (times, rows, rate) = (&s.times, &s.rows, s.rate);
-    for pair in [3u32, 5, 6, 9, 10, 12] {
-        consecutive(s, f, 11, Reason::RepeatedChord, |i| rows[i] & pair == pair && rows[i - 1] & pair == pair && times[i] - times[i - 1] <= 70.0 * rate);
-    }
-}
-
-struct Band {
-    gap: f64,
-    average: f64,
-    min_hits: usize,
-    min_share: f64,
-    reason: Reason,
-}
-
-const SINGLE_FINGER_BANDS: [Band; 2] = [
-    Band { gap: 30.0, average: 30.0, min_hits: 4, min_share: 0.0, reason: Reason::RapidJackBurst },
-    Band { gap: 85.0, average: 55.0, min_hits: 9, min_share: 0.0, reason: Reason::RapidJackBurst },
-];
-const PAIR_BANDS: [Band; 3] = [
-    Band { gap: 55.0, average: 55.0, min_hits: 4, min_share: 0.0, reason: Reason::RapidJackBurst },
-    Band { gap: 60.0, average: 60.0, min_hits: 6, min_share: 0.0, reason: Reason::RapidJackBurst },
-    Band { gap: 92.0, average: 92.0, min_hits: 12, min_share: 0.7, reason: Reason::RepeatedChord },
-];
-const QUAD_BANDS: [Band; 1] = [Band { gap: 92.0, average: 92.0, min_hits: 8, min_share: 0.0, reason: Reason::RepeatedWall }];
-const PAIR_LOCK_GAP_MS: f64 = 85.0;
-
-fn fixed_finger_windows(s: &Scan, f: &mut Found) {
-    let (times, rows, prefix, rate) = (&s.times, &s.rows, &s.prefix, s.rate);
-    for mask in [1u32, 2, 4, 8, 3, 5, 6, 9, 10, 12, 15] {
-        let fingers = pc(mask);
-        let idx: Vec<usize> = (0..s.len()).filter(|&i| rows[i] & mask == mask).collect();
-        let bands: &[Band] = match fingers {
-            1 => &SINGLE_FINGER_BANDS,
-            4 => &QUAD_BANDS,
-            _ => &PAIR_BANDS,
+    /// Short ones that are most of what's played for a while.
+    fn keeps_coming(&mut self, rows: &Rows) {
+        // two chords in turn are such, too
+        let two = |row: usize| rows.size(row) == 2;
+        let in_turn = |first: usize, n: usize| {
+            let other = n > first && two(n) && two(n - 1) && rows.columns[n] & rows.columns[n - 1] == 0 && rows.after_last(n, 50.0);
+            other && (n == first + 1 || rows.columns[n] == rows.columns[n - 2] && rows.within(n - 2, n, 80.0))
         };
-        for band in bands {
-            let pairish = fingers == 2 && band.min_share > 0.0;
-            let mut phrase_start = 0;
-            let mut phrase_end = 0;
-            for i in 0..idx.len() {
-                if i > 0 && times[idx[i]] - times[idx[i - 1]] > band.gap * rate {
-                    phrase_start = i;
+        let in_turn = runs(rows.len(), in_turn).into_iter().filter(|run| run.len() >= 8);
+        self.short.extend(in_turn.map(|run| Part { from: rows.times[run.start], to: rows.times[run.end - 1], why: Why::Wall }));
+
+        let short = merged(std::mem::take(&mut self.short), false);
+        let mut keep = vec![false; short.len()];
+        for first in 0..short.len() {
+            let (mut time, mut count, mut others) = (0.0, 0, 0);
+            for (n, part) in short.iter().enumerate().skip(first) {
+                let last = (n > first).then(|| &short[n - 1]);
+                let span = part.to - short[first].from;
+                if span > 6400.0 * rows.rate || last.is_some_and(|last| part.from - last.to > 1000.0 * rows.rate) {
+                    break;
                 }
-                if pairish && i == phrase_start {
-                    phrase_end = i;
-                    while phrase_end + 1 < idx.len() && times[idx[phrase_end + 1]] - times[idx[phrase_end]] <= band.gap * rate {
-                        phrase_end += 1;
-                    }
-                }
-                if i + 1 < band.min_hits || i + 1 - band.min_hits < phrase_start {
-                    continue;
-                }
-                let (first, last) = (idx[i + 1 - band.min_hits], idx[i]);
-                if times[last] - times[first] > (band.min_hits - 1) as f64 * band.average * rate {
-                    continue;
-                }
-                let local = (prefix[last + 1] - prefix[first]) as f64;
-                if pairish {
-                    let locked = (times[last] - times[first]) / (last - first) as f64 <= PAIR_LOCK_GAP_MS * rate;
-                    let held = (first..=last).filter(|&r| if locked { rows[r] & mask == mask } else { rows[r] == mask }).count();
-                    let phrase_hits = phrase_end - phrase_start + 1;
-                    let phrase_notes = (prefix[idx[phrase_end] + 1] - prefix[idx[phrase_start]]) as f64;
-                    let sustained = phrase_hits >= 25 && (phrase_hits * fingers) as f64 / phrase_notes >= band.min_share;
-                    if !sustained && (held as f64) / ((last - first + 1) as f64) < 2.0 / 3.0 {
-                        continue;
-                    }
-                }
-                if (band.min_hits * fingers) as f64 / local >= band.min_share {
-                    f.add(times[first], times[last], band.reason);
+                time += part.to - part.from;
+                // a row can be the end of one and the beginning of the next
+                count += rows.between(part.from, part.to).len() - usize::from(last.is_some_and(|last| last.to == part.from));
+                others += usize::from(part.why != Why::Roll);
+                if n >= first + 2 && others >= 2 && count >= 24 && time / span >= 0.7 {
+                    keep[first..=n].fill(true);
                 }
             }
         }
-        short_repetitions(s, f, &idx, fingers);
+        self.parts.extend(short.into_iter().zip(keep).filter(|(_, keep)| *keep).map(|(part, _)| part));
     }
 }
 
-fn short_repetitions(s: &Scan, f: &mut Found, idx: &[usize], fingers: usize) {
-    let (times, prefix, rate) = (&s.times, &s.prefix, s.rate);
-    let min_hits = if fingers == 1 { 6 } else { 4 };
-    let max_hits = match fingers {
-        1 => 24,
-        2 => 11,
-        _ => 7,
-    };
-    let reason = match fingers {
-        1 => Reason::IsolatedJack,
-        2 => Reason::RepeatedChord,
-        _ => Reason::RepeatedWall,
-    };
-    let mut start = 0;
-    for end in 1..=idx.len() {
-        if end < idx.len() && times[idx[end]] - times[idx[end - 1]] <= 100.0 * rate {
-            continue;
-        }
-        let hits = end - start;
-        if (min_hits..=max_hits).contains(&hits) {
-            for i in start + min_hits - 1..end {
-                let (first, last) = (idx[i + 1 - min_hits], idx[i]);
-                if times[last] - times[first] > (min_hits - 1) as f64 * RECURRING_REPETITION_GAP_MS * rate {
-                    continue;
-                }
-                let share = (min_hits * fingers) as f64 / (prefix[last + 1] - prefix[first]) as f64;
-                let skip = if fingers == 1 { share <= 0.5 || (min_hits as f64) / ((last - first + 1) as f64) < 0.9 } else { fingers == 2 && share < 2.0 / 3.0 };
-                if !skip {
-                    f.bursts.push(Section::new(times[first], times[last], reason));
-                }
-            }
-        }
-        start = end;
-    }
-}
-
-fn isolated_jacks(s: &Scan, f: &mut Found) {
-    let (times, prefix, rate) = (&s.times, &s.prefix, s.rate);
-    let mut bursts: Vec<Section> = Vec::new();
-    let mut slower: Vec<(Section, usize)> = Vec::new();
-    let mut burst_notes = 0;
-    for col in 0..4 {
-        let idx = s.column(col);
-        let mut start = 0;
-        for i in 1..=idx.len() {
-            if i < idx.len() && times[idx[i]] - times[idx[i - 1]] <= 100.0 * rate {
-                continue;
-            }
-            let count = i - start;
-            if count >= 9 {
-                let (first, last) = (idx[start], idx[i - 1]);
-                let c = count as f64;
-                let local = (prefix[last + 1] - prefix[first]) as f64;
-                let rows_spanned = (last - first + 1) as f64;
-                let dominant = c / local >= 0.65;
-                let average = (times[last] - times[first]) / (c - 1.0);
-                let long_run = count >= 25 && average <= 92.0 * rate;
-                let accompanied = long_run && c / local > 0.5 && c / rows_spanned >= 0.9;
-                if !long_run && count >= 25 && average <= 100.0 * rate && c / local > 0.5 && c / rows_spanned >= 0.9 {
-                    slower.push((Section::new(times[first], times[last], Reason::IsolatedJack), col));
-                }
-                if dominant || accompanied {
-                    let section = Section::new(times[first], times[last], Reason::IsolatedJack);
-                    if dominant {
-                        bursts.push(section.clone());
-                        burst_notes += count;
-                    }
-                    if long_run {
-                        f.intervals.push(section);
-                    }
-                }
-            }
-            start = i;
-        }
-    }
-    if bursts.len() >= 4 && burst_notes as f64 / s.total() as f64 >= 0.2 {
-        f.intervals.extend(bursts);
-    }
-    let walls: Vec<Section> = merge(
-        f.intervals.iter().filter(|x| x.reasons.contains(&Reason::RepeatedWall) || x.reasons.contains(&Reason::RepeatedChord)).cloned().collect(),
-        true,
-    )
-    .into_iter()
-    .filter(|w| w.end - w.start >= 1000.0 * rate)
-    .collect();
-    slower.sort_by(|a, b| a.0.start.total_cmp(&b.0.start));
-    let mut start = 0;
-    for end in 1..=slower.len() {
-        if end < slower.len() && slower[end].0.start - slower[end - 1].0.end <= 2000.0 * rate {
-            continue;
-        }
-        let phrase = &slower[start..end];
-        let columns: HashSet<usize> = phrase.iter().map(|p| p.1).collect();
-        let (from, to) = (phrase[0].0.start, phrase[phrase.len() - 1].0.end);
-        if columns.len() >= 2 && walls.iter().any(|w| w.start <= to + 2000.0 * rate && w.end >= from - 2000.0 * rate) {
-            f.intervals.extend(phrase.iter().map(|p| p.0.clone()));
-        }
-        start = end;
-    }
-}
-
-/// Per row, the fingers that hit again within `gap` ms.
-fn fast_finger_returns(s: &Scan, gap: f64) -> Vec<usize> {
-    let mut last = [f64::NEG_INFINITY; 4];
-    (0..s.len())
-        .map(|i| {
-            let mut fast = 0;
-            for (c, at) in last.iter_mut().enumerate() {
-                if s.rows[i] & (1 << c) == 0 {
-                    continue;
-                }
-                if s.times[i] - *at <= gap * s.rate {
-                    fast += 1;
-                }
-                *at = s.times[i];
-            }
-            fast
-        })
-        .collect()
-}
-
-fn fast_rolls(s: &Scan, f: &mut Found, returns: &[usize]) {
-    let (times, rows, prefix, rate, n) = (&s.times, &s.rows, &s.prefix, s.rate, s.len());
-    let mut roll_start = 1;
-    let mut rolls: Vec<Section> = Vec::new();
-    let mut roll_notes = 0;
-    for i in 1..=n {
-        if i < n && rows[i] & rows[i - 1] == 0 && times[i] - times[i - 1] <= 25.0 * rate {
-            continue;
-        }
-        if i >= roll_start && i - roll_start >= 8 {
-            let fast: usize = returns[roll_start..i].iter().sum();
-            let notes = prefix[i] - prefix[roll_start];
-            let mut last = [f64::NEG_INFINITY; 4];
-            let mut context = 0;
-            for row in roll_start - 1..i {
-                for (c, at) in last.iter_mut().enumerate() {
-                    if rows[row] & (1 << c) == 0 {
-                        continue;
-                    }
-                    if times[row] - *at <= RECURRING_REPETITION_GAP_MS * rate {
-                        context += 1;
-                    }
-                    *at = times[row];
-                }
-            }
-            let section = Section::new(times[roll_start - 1], times[i - 1], Reason::FastRoll);
-            if context as f64 / notes as f64 >= 0.25 {
-                f.bursts.push(section.clone());
-            }
-            if fast as f64 / notes as f64 >= 0.25 {
-                if i - roll_start >= 24 {
-                    f.intervals.push(section.clone());
-                }
-                rolls.push(section);
-                roll_notes += notes;
-            }
-        }
-        roll_start = i + 1;
-    }
-    if rolls.len() >= 4 && roll_notes as f64 / s.total() as f64 >= 0.2 {
-        f.intervals.extend(rolls);
-    }
-}
-
-fn alternating_chords(s: &Scan, f: &mut Found) {
-    let (times, rows, rate, n) = (&s.times, &s.rows, s.rate, s.len());
-    let mut start = 0;
-    for i in 1..=n {
-        if i < n
-            && pc(rows[i]) == 2
-            && pc(rows[i - 1]) == 2
-            && rows[i] & rows[i - 1] == 0
-            && times[i] - times[i - 1] <= 50.0 * rate
-            && (i == start + 1 || (i >= 2 && rows[i] == rows[i - 2] && times[i] - times[i - 2] <= RECURRING_REPETITION_GAP_MS * rate))
-        {
-            continue;
-        }
-        if i - start >= 8 {
-            f.bursts.push(Section::new(times[start], times[i - 1], Reason::RepeatedChord));
-        }
-        start = i;
-    }
-}
-
-/// Short repetitions that keep coming back: several bursts covering most of a phrase.
-fn recurring_repetitions(s: &Scan, f: &mut Found) {
-    alternating_chords(s, f);
-    let bursts = merge(f.bursts.clone(), false);
-    if bursts.len() < 3 {
-        return;
-    }
-    let index: HashMap<i64, usize> = s.times.iter().enumerate().map(|(i, &t)| (t as i64, i)).collect();
-    let at = |t: f64| index.get(&(t as i64)).copied().unwrap_or(0) as i64;
-    let (mut dur, mut rows, mut jacks) = (vec![0.0], vec![0i64], vec![0i64]);
-    for (i, b) in bursts.iter().enumerate() {
-        dur.push(dur[i] + b.end - b.start);
-        let shared = i > 0 && bursts[i - 1].end == b.start;
-        rows.push(rows[i] + at(b.end) - at(b.start) + if shared { 0 } else { 1 });
-        jacks.push(jacks[i] + b.reasons.iter().any(|r| *r != Reason::FastRoll) as i64);
-    }
-    let mut included = vec![0i32; bursts.len() + 1];
-    let mut phrase_start = 0;
-    for end in 0..bursts.len() {
-        if end > 0 && bursts[end].start - bursts[end - 1].end > 1000.0 * s.rate {
-            phrase_start = end;
-        }
-        let mut start = end as isize - 2;
-        while start >= phrase_start as isize {
-            let st = start as usize;
-            let span = bursts[end].end - bursts[st].start;
-            if span > 6400.0 * s.rate {
-                break;
-            }
-            let duration = dur[end + 1] - dur[st];
-            let shared_first = st > 0 && bursts[st - 1].end == bursts[st].start;
-            let n_rows = rows[end + 1] - rows[st] + shared_first as i64;
-            let n_jacks = jacks[end + 1] - jacks[st];
-            if n_jacks >= 2 && n_rows >= 24 && span > 0.0 && duration / span >= 0.7 {
-                included[st] += 1;
-                included[end + 1] -= 1;
-            }
-            start -= 1;
-        }
-    }
-    let mut support = 0;
-    for (i, b) in bursts.iter().enumerate() {
-        support += included[i];
-        if support > 0 {
-            f.intervals.push(b.clone());
-        }
-    }
-}
-
-fn extreme_density(s: &Scan, f: &mut Found) {
-    let mut ws = 0;
-    for i in 0..s.len() {
-        while s.times[i] - s.times[ws] > 1000.0 * s.rate {
-            ws += 1;
-        }
-        if i - ws + 1 >= 65 {
-            f.add(s.times[ws], s.times[i], Reason::ExtremeDensity);
-        }
-    }
-}
-
-/// Ten seconds of four fingers each past 12.2 hits a second.
-fn sustained_density(s: &Scan, f: &mut Found) {
-    let min_notes = 12.2 * 4.0 * 10.0;
-    let mut ws = 0;
-    for i in 0..s.len() {
-        while (s.times[i] - s.times[ws]) / s.rate > 10_000.0 + 1e-6 {
-            ws += 1;
-        }
-        if (s.prefix[i + 1] - s.prefix[ws]) as f64 >= min_notes {
-            f.add(s.times[ws], s.times[i], Reason::SustainedDensity);
-        }
-    }
-}
-
-/// How much the sections take, and whether cutting them leaves enough to rate.
-fn coverage(r: &mut Analysis, map: &Map, s: &Scan) {
-    let (times, rate) = (&s.times, s.rate);
-    let (mut removed, mut weight) = (0i64, 0i64);
-    for n in &map.notes {
-        if overlaps(n.time, n.end, &r.sections) {
-            removed += 1;
-            weight += if n.hold { 2 } else { 1 };
-        }
-    }
-    r.remaining -= removed;
-    r.note_share = removed as f64 / map.notes.len() as f64;
-    r.repeat_share = repeat_share(s, rate.min(1.0));
-    r.judgement_share = weight as f64 / (weight + r.remaining) as f64;
-    let mut si = 0;
-    for i in 1..times.len() {
-        while si < r.sections.len() && r.sections[si].end < times[i - 1] {
-            si += 1;
-        }
-        let mut j = si;
-        while j < r.sections.len() && r.sections[j].start < times[i] {
-            let sec = &r.sections[j];
-            let overlap = times[i].min(sec.end) - times[i - 1].max(sec.start);
-            if overlap > 0.0 {
-                r.excluded_ms += overlap.min(1000.0 * rate) / rate;
-            }
-            j += 1;
-        }
-    }
-    r.time_share = if r.active_ms > 0.0 { r.excluded_ms / r.active_ms } else { 1.0 };
-    let note_cap = if r.repeat_share >= 0.25 { 0.13 } else { 0.25 };
-    let hammered = chord_run_share(s, rate.min(1.0)) >= 0.3;
-    r.status = if !r.shares.contains_key(&Reason::SustainedDensity)
-        && !hammered
-        && r.time_share <= 0.15
-        && r.note_share <= note_cap
-        && r.remaining >= 300
-        && r.active_ms - r.excluded_ms >= 20_000.0
-    {
-        Status::Adjusted
-    } else {
-        Status::Excluded
-    };
-}
-
-/// The share of notes in runs of 4+ hits on one finger in consecutive rows (read at `rate`).
-fn repeat_share(s: &Scan, rate: f64) -> f64 {
-    let total = s.total();
-    if total == 0 {
-        return 0.0;
-    }
-    let mut covered = vec![false; s.len()];
-    for col in 0..4 {
-        let idx = s.column(col);
-        let mut start = 0;
-        for i in 1..=idx.len() {
-            if i < idx.len() && idx[i] == idx[i - 1] + 1 && s.times[idx[i]] - s.times[idx[i - 1]] <= 95.0 * rate {
-                continue;
-            }
-            if i - start >= 4 {
-                for &k in &idx[start..i] {
-                    covered[k] = true;
-                }
-            }
-            start = i;
-        }
-    }
-    let notes: usize = (0..s.len()).filter(|&i| covered[i]).map(|i| pc(s.rows[i])).sum();
-    notes as f64 / total as f64
-}
-
-/// The share of notes in runs of 4+ of one chord (read at `rate`).
-fn chord_run_share(s: &Scan, rate: f64) -> f64 {
-    let total = s.total();
-    if total == 0 {
-        return 0.0;
-    }
-    let (rows, n) = (&s.rows, s.len());
-    let mut notes = 0;
-    let mut start = 0;
-    for i in 1..=n {
-        if i < n && rows[i] == rows[i - 1] && pc(rows[i]) >= 2 && s.times[i] - s.times[i - 1] <= 95.0 * rate {
-            continue;
-        }
-        if i - start >= 4 && pc(rows[start]) >= 2 {
-            notes += s.prefix[i] - s.prefix[start];
-        }
-        start = i;
-    }
-    notes as f64 / total as f64
-}
-
-/* ---------- motion: past a finger's or a hand's speed ---------- */
-
-/// The motion scans' sections (4K): split-hand doubles, four-key cycles, a finger or a hand past
-/// its ceiling.
-fn motion(map: &Map, s: &Scan) -> Vec<(f64, f64, Reason)> {
-    let mut out = split_hand_doubles(s);
-    out.extend(four_key_cycles(map, s.rate));
-    out.extend(finger_rate_ceiling(map, s));
-    out.extend(hand_action_ceiling(map, s.rate));
-    out
-}
-
-fn split_hand_doubles(s: &Scan) -> Vec<(f64, f64, Reason)> {
-    let rate = s.rate;
-    let mut out = Vec::new();
-    for mask in [0b0011u32, 0b1100] {
-        let mut actions: Vec<(f64, bool)> = Vec::new();
-        for i in 0..s.len() {
-            if s.rows[i] & mask == 0 {
-                continue;
-            }
-            let t = s.times[i];
-            match actions.last_mut() {
-                Some(last) if (t - last.0) / rate <= 30.0 => last.1 = true,
-                _ => actions.push((t, false)),
-            }
-        }
-        let mut start: Option<usize> = None;
-        let mut close = |end: Option<usize>, start: &mut Option<usize>| {
-            let (Some(st), Some(end)) = (*start, end) else {
-                *start = None;
-                return;
-            };
-            let count = end - st + 1;
-            let span = (actions[end].0 - actions[st].0) / rate / 1000.0;
-            let cycle = if span > 0.0 { (count - 1) as f64 / span } else { 0.0 };
-            if count >= 16 && cycle >= 12.0 {
-                out.push((actions[st].0, actions[end].0, Reason::SplitHandDouble));
-            }
-            *start = None;
-        };
-        for i in 0..actions.len() {
-            if !actions[i].1 {
-                close(i.checked_sub(1), &mut start);
-                continue;
-            }
-            if start.is_some() && (actions[i].0 - actions[i - 1].0) / rate > 250.0 {
-                close(i.checked_sub(1), &mut start);
-            }
-            if start.is_none() {
-                start = Some(i);
-            }
-        }
-        close(actions.len().checked_sub(1), &mut start);
-    }
-    out
-}
-
-/// Spans of a sorted list of times where `count` within a second, over at least 0.9 of it, hits
-/// `ceiling` a second (`anchored`: whether a window may use the anchor ceiling instead).
-fn rate_ceiling(list: &[f64], rate: f64, ceiling: impl Fn(usize, usize) -> f64, reason: Reason, out: &mut Vec<(f64, f64, Reason)>) {
-    let mut start = 0;
-    let mut open: Option<(f64, f64)> = None;
-    for i in 0..list.len() {
-        while (list[i] - list[start]) / rate > 1000.0 {
-            start += 1;
-        }
-        let span = (list[i] - list[start]) / rate;
-        if span < 900.0 {
-            continue;
-        }
-        if ((i - start) as f64) / (span / 1000.0) < ceiling(start, i) {
-            continue;
-        }
-        match open {
-            Some((from, to)) if list[start] <= to => open = Some((from, list[i])),
-            Some((from, to)) => {
-                out.push((from, to, reason));
-                open = Some((list[start], list[i]));
-            }
-            None => open = Some((list[start], list[i])),
-        }
-    }
-    if let Some((from, to)) = open {
-        out.push((from, to, reason));
-    }
-}
-
-fn finger_rate_ceiling(map: &Map, s: &Scan) -> Vec<(f64, f64, Reason)> {
-    let rate = s.rate;
-    let mut columns: Vec<Vec<f64>> = vec![Vec::new(); 4];
-    for n in &map.notes {
-        if n.col < 4 {
-            columns[n.col].push(n.time);
-        }
-    }
-    let (mut fast_rows, mut fast_quads) = (0, 0);
-    for k in 1..s.len() {
-        if (s.times[k] - s.times[k - 1]) / rate > REPEATED_QUAD_GAP_MS {
-            continue;
-        }
-        fast_rows += 1;
-        if s.rows[k] == 0b1111 {
-            fast_quads += 1;
-        }
-    }
-    let anchors = fast_rows > 0 && fast_quads as f64 / fast_rows as f64 >= 0.2;
-    let mut out = Vec::new();
-    for mut col in columns {
-        col.sort_by(f64::total_cmp);
-        let ceiling = |a: usize, b: usize| {
-            let anchored = anchors && lower_bound(&s.times, col[b]) - lower_bound(&s.times, col[a]) == b - a;
-            if anchored { 14.1 } else { 13.5 }
-        };
-        rate_ceiling(&col, rate, ceiling, Reason::FingerRateCeiling, &mut out);
-    }
-    out
-}
-
-fn hand_action_ceiling(map: &Map, rate: f64) -> Vec<(f64, f64, Reason)> {
-    let mut out = Vec::new();
-    for hand in [0b0011u32, 0b1100] {
-        let mut times: Vec<f64> = map.notes.iter().filter(|n| hand & (1 << n.col.min(31)) != 0).map(|n| n.time).collect();
-        times.sort_by(f64::total_cmp);
-        times.dedup();
-        rate_ceiling(&times, rate, |_, _| 23.0, Reason::HandActionCeiling, &mut out);
-    }
-    out
-}
-
-const CYCLE_TOLERANCE_MS: f64 = 43.0;
-const CYCLE_PURITY: f64 = 0.98;
-const CYCLE_MIN_PERIOD_MS: u32 = 55;
-const CYCLE_MAX_PERIOD_MS: u32 = 105;
-const CYCLE_MIN_PULSES: usize = 12;
-const CYCLE_QUAD_SPREAD_MS: f64 = 10.0;
-const CYCLE_BODY_SHARE: f64 = 0.12;
-
-fn could_carry_cycle(columns: &[Vec<f64>], rate: f64) -> bool {
-    let window = CYCLE_MIN_PULSES as f64 * CYCLE_MAX_PERIOD_MS as f64 * rate;
-    if columns.iter().any(|c| c.len() < CYCLE_MIN_PULSES - 1) {
-        return false;
-    }
-    columns[0].iter().any(|&anchor| {
-        columns.iter().all(|c| {
-            let from = lower_bound(c, anchor);
-            c[from..].iter().take_while(|&&t| t <= anchor + window).count() >= CYCLE_MIN_PULSES - 1
-        })
-    })
-}
-
-/// A fixed-period cycle every column feeds, taking nearly every note in its span: rotating
-/// chords, rolls or jumptrills that come down to one four-finger motion over and over.
-fn four_key_cycles(map: &Map, rate: f64) -> Vec<(f64, f64, Reason)> {
-    let mut columns: Vec<Vec<f64>> = vec![Vec::new(); 4];
-    let mut all: Vec<f64> = Vec::new();
-    for n in &map.notes {
-        if n.col >= 4 {
-            continue;
-        }
-        columns[n.col].push(n.time);
-        all.push(n.time);
-    }
-    for c in &mut columns {
-        c.sort_by(f64::total_cmp);
-    }
-    all.sort_by(f64::total_cmp);
-    if all.is_empty() || !could_carry_cycle(&columns, rate) {
-        return Vec::new();
-    }
-    let tolerance = CYCLE_TOLERANCE_MS * rate;
-    let (first_note, last_note) = (all[0], all[all.len() - 1]);
-    let inside = |from: f64, to: f64| lower_bound(&all, to + 1e-6) - lower_bound(&all, from);
-    let mut found: Vec<(f64, f64, Reason)> = Vec::new();
-    let mut step = CYCLE_MIN_PERIOD_MS;
-    while step <= CYCLE_MAX_PERIOD_MS {
-        let period = step as f64 * rate;
-        let mut phase = 0.0;
-        while phase < period {
-            let mut cursor = [0usize; 4];
-            let (mut from, mut to) = (f64::INFINITY, f64::NEG_INFINITY);
-            let mut pulses = 0usize;
-            let mut spread: f64 = 0.0;
-            let mut close = |from: &mut f64, to: &mut f64, pulses: &mut usize, spread: &mut f64| {
-                let slow_quads = *spread <= CYCLE_QUAD_SPREAD_MS * rate && (*to - *from) / (*pulses as f64 - 1.0).max(1.0) > REPEATED_QUAD_GAP_MS * rate;
-                let min_pulses = if slow_quads { SLOW_QUAD_MIN_ROWS } else { CYCLE_MIN_PULSES };
-                if *pulses >= min_pulses && (*pulses * 4) as f64 >= inside(*from, *to) as f64 * CYCLE_PURITY {
-                    found.push((*from, *to, Reason::FourKeyCycle));
-                }
-                *from = f64::INFINITY;
-                *to = f64::NEG_INFINITY;
-                *pulses = 0;
-                *spread = 0.0;
-            };
-            let mut time = first_note - tolerance + phase;
-            while time <= last_note + tolerance {
-                let mut take = [0usize; 4];
-                let mut complete = true;
-                for c in 0..4 {
-                    let notes = &columns[c];
-                    let mut i = cursor[c];
-                    while i < notes.len() && notes[i] < time - tolerance {
-                        i += 1;
-                    }
-                    if i < notes.len() && notes[i] <= time + tolerance {
-                        take[c] = i + 1;
-                    } else {
-                        take[c] = i;
-                        complete = false;
-                    }
-                }
-                if !complete {
-                    close(&mut from, &mut to, &mut pulses, &mut spread);
-                    cursor = take;
-                    time += period;
-                    continue;
-                }
-                let (mut first, mut last) = (f64::INFINITY, f64::NEG_INFINITY);
-                for c in 0..4 {
-                    let t = columns[c][take[c] - 1];
-                    first = first.min(t);
-                    last = last.max(t);
-                }
-                cursor = take;
-                from = from.min(first);
-                to = to.max(last);
-                spread = spread.max(last - first);
-                pulses += 1;
-                time += period;
-            }
-            close(&mut from, &mut to, &mut pulses, &mut spread);
-            phase += period / 8.0;
-        }
-        step += 2;
-    }
-    if covers_enough(&found, &all) { found } else { Vec::new() }
-}
-
-fn covers_enough(found: &[(f64, f64, Reason)], all: &[f64]) -> bool {
-    if found.is_empty() || all.is_empty() {
-        return false;
-    }
-    let mut spans: Vec<(f64, f64)> = found.iter().map(|&(a, b, _)| (a, b)).collect();
-    spans.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut merged: Vec<(f64, f64)> = Vec::new();
-    for (a, b) in spans {
-        match merged.last_mut() {
-            Some(last) if a <= last.1 => last.1 = last.1.max(b),
-            _ => merged.push((a, b)),
-        }
-    }
-    let covered: usize = merged.iter().map(|&(a, b)| lower_bound(all, b + 1e-6) - lower_bound(all, a)).sum();
-    covered as f64 >= all.len() as f64 * CYCLE_BODY_SHARE
-}
-
-/* ---------- other charts (4K with holds, 5K and up) ---------- */
-
-/// 4K past 10% holds: the motion scans on the note heads; only a chart they'd exclude counts.
-fn hold_vibro(map: &Map, rate: f64) -> bool {
-    if map.keys != 4 || uses_sections(map) {
-        return false;
-    }
-    let s = Scan::of(map.notes.iter(), rate);
-    let mut f = Found::default();
-    for (a, b, reason) in motion(map, &s) {
-        f.add(a, b, reason);
-    }
-    if f.intervals.is_empty() {
-        return false;
-    }
-    let mut r = Analysis::clean(map.notes.len());
-    r.active_ms = active_ms(&s);
-    r.shares = shares(&f.intervals, rate, r.active_ms);
-    r.sections = merge(f.intervals, true);
-    coverage(&mut r, map, &s);
-    r.status == Status::Excluded
-}
-
-/// Charts built from jumptrills, each hand being its half of the keys (an odd keymode's middle key
-/// joins the hand it's pressed with): unrateable.
-fn wide_jumptrill(map: &Map, rate: f64) -> Option<Analysis> {
-    if map.keys == 4 && uses_sections(map) {
-        return None;
-    }
-    let half = map.keys / 2;
-    let middle = (map.keys % 2 == 1).then_some(half);
-    let mut hands = [0u32; 2];
-    for c in 0..map.keys.min(31) {
-        if Some(c) != middle {
-            hands[if c < half { 0 } else { 1 }] |= 1 << c;
-        }
-    }
-    let s = Scan::of(map.notes.iter(), rate);
-    let four = map.keys == 4;
-    let taps;
-    let read = if four {
-        taps = Scan::of(map.notes.iter().filter(|n| !n.hold), rate);
-        &taps
-    } else {
-        &s
-    };
-    let (bursts, notes) = jumptrill_bursts(read, hands, middle, if four { JUMPTRILL_GAP_MS } else { 75.0 });
-    if (notes as f64) < map.notes.len() as f64 * JUMPTRILL_CHART_SHARE {
-        return None;
-    }
-    let active = active_ms(&s);
-    let sections = merge(bursts, true);
-    let excluded: f64 = sections.iter().map(|x| (x.end - x.start) / rate).sum();
-    let time_share = if active > 0.0 { (excluded / active).min(1.0) } else { 1.0 };
-    let note_share = notes as f64 / map.notes.len() as f64;
-    Some(Analysis {
-        status: Status::Excluded,
-        sections,
-        excluded_ms: excluded,
-        active_ms: active,
-        time_share,
-        note_share,
-        judgement_share: note_share,
-        remaining: map.notes.len() as i64 - notes as i64,
-        repeat_share: 0.0,
-        shares: BTreeMap::from([(Reason::Jumptrill, time_share)]),
-    })
-}
-
-/// Per column, gaps at most `cutoff` ms: the share of them.
-fn column_fast_share(map: &Map, cutoff: f64) -> f64 {
-    let mut by: BTreeMap<usize, Vec<f64>> = BTreeMap::new();
-    for n in &map.notes {
-        by.entry(n.col).or_default().push(n.time);
-    }
-    let (mut fast, mut total) = (0, 0);
-    for times in by.values_mut() {
-        times.sort_by(f64::total_cmp);
-        for w in times.windows(2) {
-            let gap = w[1] - w[0];
-            if gap <= 0.0 {
-                continue;
-            }
-            total += 1;
-            if gap <= cutoff {
-                fast += 1;
-            }
-        }
-    }
-    if total > 0 { fast as f64 / total as f64 } else { 0.0 }
-}
-
-/// 4K: fast rolls, rows at most `cutoff` ms apart that share no finger, and fingers back quickly.
-fn roll_vibro(map: &Map, rate: f64) -> bool {
-    if map.keys != 4 || map.notes.len() < 300 || column_fast_share(map, 70.0 * rate) < 0.25 {
-        return false;
-    }
-    let s = Scan::of(map.notes.iter(), rate);
-    if s.len() < 2 {
-        return false;
-    }
-    let fast = (1..s.len()).filter(|&i| s.times[i] - s.times[i - 1] <= 25.0 * rate && s.rows[i] & s.rows[i - 1] == 0).count();
-    fast as f64 / (s.len() - 1) as f64 >= 0.3
-}
-
-/// The share of row gaps at most `cutoff` ms between chords of all keys but one or more.
-fn chord_wall_ratio(map: &Map, cutoff: f64) -> f64 {
-    let mut sizes: BTreeMap<i64, usize> = BTreeMap::new();
-    for n in &map.notes {
-        *sizes.entry(n.time as i64).or_insert(0) += 1;
-    }
-    let rows: Vec<(f64, usize)> = sizes.into_iter().map(|(t, n)| (t as f64, n)).collect();
-    if rows.len() < 2 {
-        return 0.0;
-    }
-    let min_chord = 2.max(map.keys - 1);
-    let walls = rows.windows(2).filter(|w| w[1].0 - w[0].0 > 0.0 && w[1].0 - w[0].0 <= cutoff && w[0].1 >= min_chord && w[1].1 >= min_chord).count();
-    walls as f64 / (rows.len() - 1) as f64
-}
-
-/* ---------- what osu!mate asks ---------- */
-
-/// What a pass on `chart` at `rate` is worth for the skills (osu!mania 4K and up).
-pub fn check(chart: &Chart, rate: f64) -> Verdict {
-    let Some(map) = Map::of(chart) else { return Verdict::Clean };
-    if !rate.is_finite() || rate <= 0.0 {
-        return Verdict::Clean;
-    }
-    let analysis = if uses_sections(&map) {
-        Some(analyze_sections(&map, rate))
-    } else {
-        stacked_heads(&map, rate).or_else(|| wide_jumptrill(&map, rate)).or_else(|| collapsed_notes(&map, rate))
-    };
-    match analysis {
-        Some(a) => match a.status {
-            Status::Clean => Verdict::Clean,
-            Status::Adjusted => Verdict::Adjusted { sections: a.sections.iter().map(|x| (x.start, x.end)).collect(), judgement_share: a.judgement_share },
-            Status::Excluded if a.unrateable() => Verdict::Unrateable,
-            Status::Excluded => Verdict::Excluded,
-        },
-        None if hold_vibro(&map, rate) || roll_vibro(&map, rate) || (map.notes.len() >= 200 && chord_wall_ratio(&map, 70.0 * rate) >= 0.5) => Verdict::Excluded,
-        None => Verdict::Clean,
-    }
-}
-
-/// The chart without the notes (heads to tails) in `sections`.
-pub fn trimmed(chart: &Chart, sections: &[(f64, f64)]) -> Chart {
-    let secs: Vec<Section> = sections.iter().map(|&(a, b)| Section::new(a, b, Reason::RepeatedWall)).collect();
-    let mut out = chart.clone();
-    out.objects.retain(|o| !overlaps(o.time as f64, o.end.max(o.time) as f64, &secs));
-    out
-}
-
-/// The accuracy on what's left once `removed` of the judgements are cut, with all the accuracy
-/// lost put on the rest (mania-tracker's `conservativeVibroAccuracy`).
-pub fn kept_accuracy(accuracy: f64, removed: f64) -> f64 {
-    if !accuracy.is_finite() || !removed.is_finite() || removed >= 1.0 {
-        return 0.0;
-    }
-    (1.0 - (1.0 - accuracy) / (1.0 - removed.max(0.0))).clamp(0.0, 1.0)
-}
-
-/// A pass's SSR as the skills count it, given its chart's `check` at the rate: on what's left for
-/// an adjusted chart, as is otherwise (it's still shown; vibro and unrateable passes just don't
-/// count).
-pub fn ssr(chart: &Chart, rate: f64, wife: f64, verdict: &Verdict) -> Option<[f32; 8]> {
-    match verdict {
-        Verdict::Adjusted { sections, judgement_share } => crate::msd::ssr(&trimmed(chart, sections), rate, kept_accuracy(wife, *judgement_share)),
-        _ => crate::msd::ssr(chart, rate, wife),
-    }
-    .map(|m| m.to_array())
+/// Is a part of a chart mostly these two fingers? `run` is all of their hits around it.
+fn about_a_pair(rows: &Rows, pair: u32, run: &[usize], part: Range<usize>, hits: usize) -> bool {
+    let share = |hits: usize, part: Range<usize>| (hits * 2) as f64 / rows.count(part) as f64;
+    let (first, last) = (part.start, part.end - 1);
+    let sustained = run.len() >= 25 && share(run.len(), run[0]..run[run.len() - 1] + 1) >= 0.7;
+    // when it's fast, others may go along
+    let fast = (rows.times[last] - rows.times[first]) / (last - first) as f64 <= 85.0 * rows.rate;
+    let theirs = part.clone().filter(|row| if fast { rows.columns[*row] & pair == pair } else { rows.columns[*row] == pair }).count();
+    share(hits, part.clone()) >= 0.7 && (sustained || theirs as f64 / part.len() as f64 >= 2.0 / 3.0)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chart::parse;
+    use crate::chart::HitObject;
 
-    /// A 4K chart from (time, column) taps.
     fn chart(keys: u8, notes: &[(i32, u8)]) -> Chart {
-        let width = 512 / keys as i32;
-        let objects: String = notes.iter().map(|&(t, lane)| format!("{},192,{t},1,0,0:0:0:0:\n", lane as i32 * width + width / 2)).collect();
-        parse(&format!("osu file format v14\n\n[General]\nMode: 3\n\n[Difficulty]\nCircleSize:{keys}\nOverallDifficulty:8\n\n[TimingPoints]\n0,250,4,2,0,100,1,0\n\n[HitObjects]\n{objects}"))
+        let objects = notes.iter().map(|&(time, lane)| HitObject { time, end: time, x: 0, kind: Kind::Circle, lane }).collect();
+        Chart { mode: 3, keys, od: 8.0, timing: vec![], objects, breaks: vec![] }
     }
-
-    /// Streams a person can play: 16ths at 180 BPM (83 ms), a varied pattern, three minutes.
-    fn stream(from: i32, rows: usize) -> Vec<(i32, u8)> {
-        const PATTERN: [u8; 8] = [0, 2, 1, 3, 2, 0, 3, 1];
-        (0..rows).map(|i| (from + (i as f64 * 83.3) as i32, PATTERN[i % 8])).collect()
+    /// 1/4 at 180 BPM, which many can play.
+    fn stream(from: i32, notes: i32) -> Vec<(i32, u8)> {
+        let columns = [0, 2, 1, 3, 2, 0, 3, 1].into_iter().cycle();
+        (0..notes).map(|n| from + n * 250 / 3).zip(columns).collect()
     }
-
-    #[test]
-    fn plain_streams_are_clean() {
-        let c = chart(4, &stream(1000, 2000));
-        assert_eq!(check(&c, 1.0), Verdict::Clean);
-        assert_eq!(check(&c, 1.2), Verdict::Clean);
-    }
-
-    #[test]
-    fn a_wall_of_quads_past_a_hand_is_vibro() {
-        // a minute of quads 40 ms apart: no hand hits that
-        let notes: Vec<(i32, u8)> = (0..1500).flat_map(|i| (0..4).map(move |c| (1000 + i * 40, c))).collect();
-        assert_eq!(check(&chart(4, &notes), 1.0), Verdict::Excluded);
+    /// A stream with one finger alone in the middle, and when that begins.
+    fn with_jack(around: i32, hits: i32, gap: i32) -> (Chart, f64) {
+        let mut notes = stream(1000, around);
+        let from = notes[notes.len() - 1].0 + 100;
+        notes.extend((0..hits).map(|n| (from + n * gap, 0)));
+        notes.extend(stream(from + hits * gap + 100, around));
+        (chart(4, &notes), from.into())
     }
 
     #[test]
-    fn a_short_burst_in_a_long_chart_is_cut_out() {
-        // three minutes of stream with five seconds of one-finger jack at 30 ms in the middle
-        let mut notes = stream(1000, 1100);
-        let mid = notes.last().unwrap().0 + 100;
-        notes.extend((0..160).map(|i| (mid + i * 30, 0)));
-        notes.extend(stream(mid + 160 * 30 + 100, 1100));
-        match check(&chart(4, &notes), 1.0) {
-            Verdict::Adjusted { sections, judgement_share } => {
-                assert!(sections.iter().any(|&(a, b)| a <= (mid + 100) as f64 && b >= (mid + 4000) as f64), "{sections:?}");
-                assert!(judgement_share > 0.0 && judgement_share < 0.2, "{judgement_share}");
-            }
-            v => panic!("{v:?}"),
-        }
+    fn what_hands_can_do_is_clean() {
+        let chart = chart(4, &stream(1000, 2000));
+        assert_eq!([1.0, 1.2, 0.0, f64::NAN].map(|rate| check(&chart, rate).code()), [0; 4]);
+        assert_eq!(check(&super::tests::chart(4, &[]), 1.0), Verdict::Clean);
+        assert_eq!(check(&super::tests::chart(4, &[(0, 0)]), 1.0), Verdict::Clean);
     }
 
     #[test]
-    fn rate_makes_it_faster() {
-        // twenty hits on one finger 80 ms apart: fine at 1×, past a finger's ceiling at 1.3×
-        let mut notes = stream(1000, 900);
-        let mid = notes.last().unwrap().0 + 100;
-        notes.extend((0..20).map(|i| (mid + i * 80, 0)));
-        notes.extend(stream(mid + 20 * 80 + 100, 900));
-        let c = chart(4, &notes);
-        assert_eq!(check(&c, 1.0), Verdict::Clean);
-        assert_ne!(check(&c, 1.3), Verdict::Clean);
+    fn a_minute_of_fast_quads_is_not() {
+        let quads: Vec<_> = (0..1500).flat_map(|n| (0..4).map(move |column| (n * 40, column))).collect();
+        assert_eq!(check(&chart(4, &quads), 1.0), Verdict::Excluded);
+        // all but one, another one each time
+        let walls: Vec<_> = (0..1500).flat_map(|n| (0..7).filter(move |column| *column != n % 7).map(move |column| (n * 40, column as u8))).collect();
+        assert_eq!(check(&chart(7, &walls), 1.0), Verdict::Excluded);
     }
 
     #[test]
-    fn stacked_notes_and_jumptrills_are_unrateable() {
-        let mut notes = stream(1000, 600);
-        notes.extend((0..9).map(|_| (60_000, 1)));
-        assert_eq!(check(&chart(4, &notes), 1.0), Verdict::Unrateable);
-        // 7K: a jumptrill between the hands all the way
-        let jt: Vec<(i32, u8)> = (0..800).flat_map(|i| if i % 2 == 0 { vec![(1000 + i * 60, 0), (1000 + i * 60, 1), (1000 + i * 60, 2)] } else { vec![(1000 + i * 60, 4), (1000 + i * 60, 5), (1000 + i * 60, 6)] }).collect();
-        assert_eq!(check(&chart(7, &jt), 1.0), Verdict::Unrateable);
+    fn a_short_part_is_cut_out() {
+        let (chart, from) = with_jack(1100, 160, 30);
+        let verdict = check(&chart, 1.0);
+        let Verdict::Adjusted { sections, judgement_share } = &verdict else { panic!("{verdict:?}") };
+        assert!(sections.iter().any(|part| part.0 <= from + 100.0 && part.1 >= from + 4000.0), "{sections:?}");
+        assert!((0.05..0.2).contains(judgement_share), "{judgement_share}");
+        let [cut, whole] = [&verdict, &Verdict::Clean].map(|verdict| ssr(&chart, 1.0, 0.95, verdict).unwrap()[0]);
+        assert!(cut < whole, "{cut} {whole}");
     }
 
     #[test]
-    fn cut_charts_keep_the_rest() {
-        let c = chart(4, &[(0, 0), (100, 1), (200, 2), (300, 3)]);
-        let t = trimmed(&c, &[(90.0, 210.0)]);
-        assert_eq!(t.objects.iter().map(|o| o.time).collect::<Vec<_>>(), vec![0, 300]);
+    fn it_depends_on_the_speed() {
+        let (chart, _) = with_jack(900, 20, 80);
+        assert_eq!([1.0, 1.3].map(|rate| check(&chart, rate).code()), [0, 1]);
+    }
+
+    #[test]
+    fn what_the_calculator_does_not_get() {
+        let mut stacked = stream(0, 600);
+        stacked.extend([(60_000, 1); 8]);
+        assert_eq!(check(&chart(4, &stacked), 1.0), Verdict::Unrateable);
+        let turns: Vec<_> = (0..800).flat_map(|n| (0..3).map(move |finger| (n * 60, finger + if n % 2 == 0 { 0 } else { 4 }))).collect();
+        assert_eq!(check(&chart(7, &turns), 1.0), Verdict::Unrateable);
+        // 1 and 2, and 20 ms later 3 and 4
+        let flams: Vec<_> = (0..600).flat_map(|n| [(n * 200, 0), (n * 200, 1), (n * 200 + 20, 2), (n * 200 + 20, 3)]).collect();
+        assert_eq!(check(&chart(4, &flams), 1.0), Verdict::Unrateable);
+    }
+
+    #[test]
+    fn small_things() {
+        let rest = trimmed(&chart(4, &[(0, 0), (100, 1), (200, 2), (300, 3)]), &[(90.0, 200.0)]);
+        assert_eq!(rest.objects.iter().map(|note| note.time).collect::<Vec<_>>(), [0, 300]);
         assert!((kept_accuracy(0.95, 0.1) - (1.0 - 0.05 / 0.9)).abs() < 1e-9);
-        assert_eq!(kept_accuracy(0.95, 1.0), 0.0);
-    }
-}
-
-#[cfg(test)]
-mod library_tests {
-    /// Every osu!mania chart of a real library through `check` at 1× and 1.5×, timed, with the ones
-    /// found listed: `OSU_MATE_TEST_DB=<copy of library.db> OSU_MATE_TEST_STORAGE=<lazer folder>
-    /// cargo test --release vibro::library_tests -- --ignored --nocapture`
-    #[test]
-    #[ignore = "needs a copy of a real library"]
-    fn real_library() {
-        let (Some(db), Some(storage)) = (std::env::var_os("OSU_MATE_TEST_DB"), std::env::var_os("OSU_MATE_TEST_STORAGE")) else { return };
-        let conn = crate::db::open(std::path::Path::new(&db)).unwrap();
-        let files = crate::paths::Files::lazer(storage);
-        let mut st = conn
-            .prepare("SELECT m.hash, s.artist || ' - ' || s.title || ' [' || m.version || ']' FROM maps m JOIN sets s ON s.id = m.set_id WHERE m.ruleset_id = 3 AND m.hash IS NOT NULL")
-            .unwrap();
-        let maps: Vec<(String, String)> = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().filter_map(|r| r.ok()).collect();
-        let t = std::time::Instant::now();
-        let mut counts = std::collections::BTreeMap::new();
-        for (hash, name) in &maps {
-            let Ok(chart) = crate::charts::load(&files, hash) else { continue };
-            for rate in [1.0, 1.5] {
-                let v = super::check(&chart, rate);
-                *counts.entry((rate.to_string(), v.code())).or_insert(0) += 1;
-                if v.code() > 0 {
-                    eprintln!("{rate}x {:?} {}K {name}", super::Verdict::label(v.code()), chart.keys);
-                }
-            }
-        }
-        eprintln!("{} charts in {:?}: {counts:?}", maps.len(), t.elapsed());
+        assert_eq!([kept_accuracy(0.95, 1.0), kept_accuracy(f64::NAN, 0.1), kept_accuracy(0.5, 0.9)], [0.0; 3]);
+        assert_eq!(runs(5, |first, n| n - first < 2), [0..2, 2..4, 4..5]);
+        assert_eq!([0, 1, 2, 3, 9].map(Verdict::label), [None, Some("adjusted"), Some("vibro"), Some("unrateable"), None]);
     }
 }
