@@ -8,6 +8,7 @@ export { uiConfirm, uiPrompt } from "./dialog";
 export { closeMenus, openMenu, type MenuEntry, type MenuItem } from "./menu";
 export { updateRange } from "./range";
 export { attachSegIndicator } from "./segments";
+export { type Dialog, openDialog } from "./window";
 export { createSelect, type SelectHandle, type SelectOption } from "./select";
 export { toast } from "./toast";
 

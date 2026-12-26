@@ -140,9 +140,9 @@
 .pulse-days div:hover > i { background: color-mix(in srgb, var(--danger) 70%, transparent); }
 .pulse-days div > b { position: absolute; inset-inline: 0; height: 3px; border-radius: 2px; background: var(--danger); }
 .pulse-days p { display: flex; justify-content: space-between; margin: 8px 0 0; color: var(--t3); font-size: var(--fs-10); }
-.pulse-head { display: flex; align-items: flex-end; gap: 14px; padding: 20px 120px 6px 10px; font-size: var(--fs-10); }
+.pulse-head { display: flex; align-items: flex-end; gap: 14px; padding: 20px 120px 6px 10px; font-size: 9.5px; }
 .pulse-head h3 { flex: 1; margin: 0; font: inherit; }
-.pulse-head span { width: 54px; text-align: right; overflow-wrap: anywhere; }
+.pulse-head span { width: 62px; text-align: right; overflow-wrap: anywhere; }
 .hr-tip { cursor: help; text-decoration: underline dotted var(--t4); text-underline-offset: 3px; }
 
 /* a name and what's under it, in the rows of other pages */

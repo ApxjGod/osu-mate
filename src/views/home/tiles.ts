@@ -2,16 +2,17 @@
 import { thumbUrl } from "../../lib/api";
 import type { Attempt } from "../../lib/attempts";
 import { xpNow } from "../../lib/coach";
-import { displayArtist, displayTitle, duration, esc, num, pct, rankInfo, relativeTime } from "../../lib/format";
+import { displayArtist, displayTitle, duration, esc, num, pct, relativeTime } from "../../lib/format";
 import { goalNow, goalTarget, goalTitle, goalValue, progress } from "../../lib/goals";
 import { currentContext, goalsNow } from "../../lib/goals-store";
 import { historyNow, loadHistory } from "../../lib/history";
 import { locale, t, tn } from "../../lib/i18n";
-import { isBest, playMods, rankNumber, sessionStart, summary } from "../../lib/live";
+import { isBest, playMods, sessionStart, summary } from "../../lib/live";
 import { saveCard } from "../../lib/share-card";
 import { store } from "../../lib/store";
 import type { LivePlay } from "../../lib/types";
 import { setRestingArt } from "../../ui/content-art";
+import { heroHtml, passResult } from "../../ui/hero";
 import { icon } from "../../ui/icons";
 import type { Played } from "./shelves";
 
@@ -45,28 +46,14 @@ export function hero(plays: LivePlay[], played: Played): string {
   setRestingArt(set.bg ? thumbUrl(set.bg, 360) : null);
   const [label, when] = last ? [t("Where you left off"), last.date] : played.last(i) ? [t("Last played"), played.last(i)] : [t("New in your library"), played.added(i)];
   const about = [displayArtist(set, unicode), last?.version && `[${last.version}]`, last && playMods(last), when && relativeTime(when)].filter(Boolean) as string[];
-  return `
-    <div class="bt-cover${set.bg ? "" : " img-missing"}">${set.bg ? `<img src="${thumbUrl(set.bg, 960)}" alt="" decoding="async">` : ""}</div>
-    <div class="hero-text" data-set="${i}">
-      <span class="label-caps">${label}</span>
-      <h2 class="bt-title">${esc(displayTitle(set, unicode))}</h2>
-      <p>${about.map(esc).join(" · ")}</p>
-      <div class="hero-do">
-        ${last ? `<button class="btn btn-primary" type="button" data-score="${esc(last.id)}">${icon("radar")}${t("Show the score")}</button>` : ""}
-        <button class="btn" type="button" data-listen="${i}">${icon("play", "ic-play")}${icon("pause", "ic-pause")}<span>${t("Listen")}</span></button>
-        <button class="btn" type="button" data-open="${i}">${t("Open the set")}</button>
-      </div>
-    </div>
-    ${last ? result(last) : ""}`;
-}
-
-function result(play: LivePlay): string {
-  const { rank, accuracy, bestBefore } = play;
-  const { color, label } = rankInfo(rankNumber(rank));
-  const best = isBest(play);
-  const by = accuracy - (bestBefore ?? 0);
-  const compared = bestBefore === null ? t("First pass") : best ? t("New best, +{d}", { d: pct(by) }) : t("{d} to your best", { d: pct(-by) });
-  return `<div class="hero-result" style="--c:${color}"><strong>${label}</strong><div><b class="num">${pct(accuracy)}</b><span class="num${best ? " up" : ""}">${compared}</span></div></div>`;
+  return heroHtml({
+    cover: set.bg, label, title: esc(displayTitle(set, unicode)), about: about.map(esc).join(" · "), set: i,
+    result: last && passResult(last.rank, last.accuracy, last.bestBefore),
+    buttons: `
+      ${last ? `<button class="btn btn-primary" type="button" data-score="${esc(last.id)}">${icon("radar")}${t("Show the score")}</button>` : ""}
+      <button class="btn" type="button" data-listen="${i}">${icon("play", "ic-play")}${icon("pause", "ic-pause")}<span>${t("Listen")}</span></button>
+      <button class="btn" type="button" data-open="${i}">${t("Open the set")}</button>`,
+  });
 }
 
 /** What's of the session that's on; both count for when it began. */

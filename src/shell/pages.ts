@@ -21,12 +21,12 @@ import { OnlineSetView } from "../views/online-set";
 import { PoolsView } from "../views/pools";
 import { PpFarmView } from "../views/pp-farm";
 import { ProfileView } from "../views/profile";
-import { ScoreView } from "../views/score";
+import { ScoreView } from "../views/play/score";
 import { SetView } from "../views/set";
 import { SettingsView } from "../views/settings";
 import { SkillsView } from "../views/skills";
 import { TrainingView } from "../views/training";
-import { TriesView } from "../views/tries";
+import { TriesView } from "../views/play/tries";
 import { WelcomeView } from "../views/welcome";
 import { part } from "./frame";
 

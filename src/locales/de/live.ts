@@ -21,7 +21,6 @@ export const live: Record<string, string> = {
   "Nothing lost anywhere.": "Nirgends etwas verloren.",
   "The losses are spread over the whole song, no part stands out.": "Die Verluste verteilen sich über den ganzen Song, keine Stelle sticht heraus.",
   "Notes per second, with the accuracy lost in each second": "Noten pro Sekunde, mit der in jeder Sekunde verlorenen Accuracy",
-  Practise: "Üben",
   "{n} miss|{n} misses": "{n} Miss|{n} Misses",
   "{n} below the best result|{n} below the best result": "{n} unter dem besten Ergebnis|{n} unter dem besten Ergebnis",
   Timing: "Timing",

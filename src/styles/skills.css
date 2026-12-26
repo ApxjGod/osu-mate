@@ -213,22 +213,6 @@
 
 .skill-goal { align-self: flex-start; margin: 4px 0 0 4px; }
 
-/* ---------- New goal ---------- */
-.goal-dialog { width: 440px; }
-.goal-kinds { margin: 10px 0 14px; }
-.goal-kinds > button { padding: 0 12px; }
-.goal-fields { display: flex; flex-direction: column; gap: 10px; }
-.goal-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 34px; }
-.goal-chart { flex: 1; min-width: 0; }
-.goal-chart .t-title { font-size: var(--fs-13); font-weight: 600; color: var(--t1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.goal-chart .t-sub { font-size: var(--fs-11); color: var(--t3); }
-.goal-target { display: flex; align-items: center; gap: 8px; }
-.goal-target-label { font-size: var(--fs-12); color: var(--t3); min-width: 48px; }
-.goal-target input { width: 110px; height: 34px; text-align: right; font-variant-numeric: tabular-nums; }
-.goal-unit { font-size: var(--fs-13); color: var(--t2); }
-.goal-now { display: flex; flex-direction: column; gap: 4px; min-height: 34px; margin-top: 12px; font-size: var(--fs-12); color: var(--t3); }
-.goal-error { color: var(--danger); }
-
 /* ---------- Practice next ---------- */
 .practice { margin-top: 32px; }
 .practice-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 14px; }

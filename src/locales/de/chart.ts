@@ -135,6 +135,7 @@ export const chart: Record<string, string> = {
   Rank: "Rang",
   "Plays at this rate or faster count": "Plays bei dieser Rate oder schneller zählen",
   Target: "Ziel",
+  Less: "Weniger",
   "Now {value}": "Jetzt {value}",
   "Now {value}, still filling up": "Jetzt {value}, füllt sich noch",
   "No {keys}K passes rated yet": "Noch keine {keys}K-Passes bewertet",

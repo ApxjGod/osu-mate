@@ -24,7 +24,7 @@ import "./browse.css";
 import "./skin-tryout.css";
 import "./pp-farm.css";
 import "./hud-editor.css";
-import "./score.css";
+import "./play.css";
 import "./consent.css";
 import "./profile.css";
 import "./training.css";

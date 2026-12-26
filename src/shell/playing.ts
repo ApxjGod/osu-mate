@@ -14,8 +14,8 @@ import type { LivePlay } from "../lib/types";
 import { toast } from "../ui/controls";
 import { closeFullscreen, finaleLeft, fullscreenOpen, openFullscreen } from "../views/fullscreen";
 import { pickPpMods } from "../views/pp";
-import { ScoreView } from "../views/score";
-import { TriesView } from "../views/tries";
+import { ScoreView } from "../views/play/score";
+import { TriesView } from "../views/play/tries";
 import { activePage } from "./pages";
 
 /** Song select may take these pages somewhere else, and no others. */
