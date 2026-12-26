@@ -10,7 +10,7 @@ use std::time::Duration;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use crate::downloads::{self, Ask, USER_AGENT};
+use crate::mirrors::{self, Ask};
 use crate::error::{Error, Result};
 
 /// Sets asked for at a time.
@@ -293,22 +293,13 @@ fn catboy_parameters(query: &Query) -> Parameters {
 
 /// The sets a mirror answers with, or why it doesn't. Its limits are the same ones downloads keep to.
 fn ask(agent: &ureq::Agent, mirror: &'static str, url: &str, parameters: Parameters) -> std::result::Result<Vec<Value>, String> {
-    if downloads::off(mirror) {
-        return Err("turned off".into());
-    }
-    if !downloads::book(mirror, Ask::Request, Duration::from_secs(5)) {
+    if !mirrors::book(mirror, Ask::Question, Duration::from_secs(5)) {
         return Err("resting after too many requests".into());
     }
     let mut answer = agent.get(url).query_pairs(parameters).call().map_err(|e| e.to_string())?;
-    downloads::note_limits(mirror, &answer);
-    match answer.status().as_u16() {
-        200 => {}
-        code => {
-            if code == 429 {
-                downloads::rest(mirror, downloads::retry_after(&answer));
-            }
-            return Err(format!("HTTP {code}"));
-        }
+    mirrors::heed(mirror, &answer);
+    if answer.status() != 200 {
+        return Err(format!("HTTP {}", answer.status().as_u16()));
     }
     let text = answer.body_mut().with_config().limit(LONGEST_ANSWER).read_to_string().map_err(|e| e.to_string())?;
     serde_json::from_str(&text).map_err(|_| "answered something else".into())
@@ -316,14 +307,7 @@ fn ask(agent: &ureq::Agent, mirror: &'static str, url: &str, parameters: Paramet
 
 pub fn search(at: &Endpoints, query: &Query) -> Result<Page> {
     crate::online::ensure()?;
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .user_agent(USER_AGENT)
-        .https_only(!cfg!(test))
-        .http_status_as_error(false)
-        .max_redirects(5)
-        .timeout_global(Some(Duration::from_secs(20)))
-        .build()
-        .into();
+    let agent = mirrors::agent(Duration::from_secs(20));
     let mut why = Vec::new();
     for (mirror, url, mut parameters, plain) in [("osu.direct", &at.direct, direct_parameters(query), false), ("catboy.best", &at.catboy, catboy_parameters(query), true)] {
         parameters.push(("offset", query.page.saturating_mul(PAGE).to_string()));

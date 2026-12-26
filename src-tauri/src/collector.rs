@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
-use crate::downloads::USER_AGENT;
+use crate::mirrors::USER_AGENT;
 use crate::error::{Error, Result};
 
 #[derive(Debug, Deserialize)]

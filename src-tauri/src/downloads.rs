@@ -1,813 +1,432 @@
-//! Beatmap sets from the internet: links to set IDs, and `.osz` downloads from mirrors.
+//! Gets beatmaps from the mirrors: whole sets, and single difficulties' files.
 //!
-//! osu!'s own API doesn't let third-party apps download sets (that route is lazer's alone), and
-//! nothing here ever fetches a file from osu!'s servers: sets come from community mirrors.
-//! Downloads share a [`Mirrors`] pool that spreads them over the mirrors, so no single one sees
-//! a whole import, and that pauses a mirror when it says "too many requests" (for as long as its
-//! `Retry-After` asks) instead of failing sets. Every request to a mirror, from here, the search
-//! and the chart files, goes through one budget per mirror (see [`UNITS_PER_MINUTE`]), plus the
-//! limits a mirror publishes for itself ([`caps`]: osu.direct's downloads an hour and requests a
-//! minute), so osu!mate stays under the mirrors' rate limits instead of running into them. What a
-//! mirror's answers say is left of its limits counts too ([`note_limits`]). Each installation uses
-//! the same built-in mirror limits; it does not fetch mirror rules from an osu!mate server.
-//! Beatmap links (`/b/<id>`, `/beatmaps/<id>`) are
-//! turned into their set by the mirrors' beatmap lookups too.
+//! An import downloads several sets at once, and its `Pool` hands each one to the mirror with the
+//! least to do. A mirror that breaks down is left alone for a while and the set goes to the next one;
+//! only when none is left that may have it does it fail.
 
-use std::collections::VecDeque;
+use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
+use crate::archive::{check_set, MAX_DOWNLOAD};
 use crate::error::{Error, Result};
+use crate::mirrors::{agent, book, book_now, close, config, heed, opens, Ask};
 
-/// Mirrors want a user agent that names the app (catboy.best turns away ones with a URL in it).
-pub const USER_AGENT: &str = concat!("osu!mate/", env!("CARGO_PKG_VERSION"), " (osu! library manager)");
+// ── links ──────────────────────────────────────────────────────────────────
 
-pub struct Mirror {
-    pub name: &'static str,
-    /// Only for sets the others don't have, or while they all rest: slow, but it has sets
-    /// nobody else keeps.
-    pub last_resort: bool,
-    /// the download URL for a set, without video where the mirror has that
-    url: fn(u32) -> String,
-}
-
-/// The mirrors, best first: when all of them are equally busy, the first ones get the next set.
-pub const MIRRORS: [Mirror; 6] = [
-    Mirror { name: "osu.direct", last_resort: false, url: |id| format!("https://osu.direct/api/d/{id}") },
-    Mirror { name: "nekoha.moe", last_resort: false, url: |id| format!("https://mirror.nekoha.moe/api/beatmapsets/{id}/download?noVideo=1") },
-    Mirror { name: "catboy.best", last_resort: false, url: |id| format!("https://catboy.best/d/{id}n") },
-    Mirror { name: "beatconnect.io", last_resort: false, url: |id| format!("https://beatconnect.io/b/{id}/") },
-    Mirror { name: "nerinyan.moe", last_resort: false, url: |id| format!("https://api.nerinyan.moe/d/{id}?nv=1") },
-    // under 1 MB/s where the others manage 4 to 20
-    Mirror { name: "sayobot.cn", last_resort: true, url: |id| format!("https://dl.sayobot.cn/beatmaps/download/novideo/{id}") },
-];
-
-/// Beatmap lookups (beatmap ID → set) that answer osu!-API-style JSON with `beatmapset_id`.
-const LOOKUPS: [(&str, fn(u32) -> String); 3] = [
-    ("osu.direct", |id| format!("https://osu.direct/api/v2/b/{id}")),
-    ("nekoha.moe", |id| format!("https://mirror.nekoha.moe/api/beatmaps/{id}")),
-    ("catboy.best", |id| format!("https://catboy.best/api/v2/b/{id}")),
-];
-
-/// What osu!mate asks of one mirror a minute at most, in the units of catboy.best's limit (1200 a
-/// minute, a download costs 20 and any other request 1; an IP that keeps going past it gets
-/// banned). Two thirds of that, for every mirror: 40 downloads a minute.
-const UNITS_PER_MINUTE: u32 = 800;
-const WINDOW: Duration = Duration::from_secs(60);
-/// What a set or chart file download costs of the budget.
-pub const DOWNLOAD: u32 = 20;
-/// What a lookup or search costs.
-pub const REQUEST: u32 = 1;
-
-/** What a request to a mirror is, for its limits. */
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Ask {
-    /// a whole set (`.osz`)
-    Set,
-    /// a difficulty's `.osu` file
-    File,
-    /// a lookup or a search
-    Request,
-}
-
-impl Ask {
-    fn units(self) -> u32 {
-        match self {
-            Ask::Request => REQUEST,
-            Ask::Set | Ask::File => DOWNLOAD,
-        }
-    }
-}
-
-/// A limit a mirror publishes for each computer: at most `max` within `span`, of set downloads
-/// only or of every request.
-struct Cap {
-    span: Duration,
-    max: u32,
-    sets_only: bool,
-}
-
-/// osu.direct's published limits (osu.direct/api/docs), with some room: 200 set downloads an hour
-/// (/api/d), 120 requests a minute and 25 in 5 seconds (everything under /api, downloads too).
-const OSU_DIRECT: [Cap; 3] = [
-    Cap { span: Duration::from_secs(3600), max: 180, sets_only: true },
-    Cap { span: Duration::from_secs(60), max: 100, sets_only: false },
-    Cap { span: Duration::from_secs(5), max: 20, sets_only: false },
-];
-/// the longest span of any cap: what a budget remembers
-const LONGEST_CAP: Duration = Duration::from_secs(3600);
-
-/// The limits `mirror` publishes, on top of the budget every mirror has.
-fn caps(mirror: &str) -> &'static [Cap] {
-    match mirror {
-        "osu.direct" => &OSU_DIRECT,
-        _ => &[],
-    }
-}
-
-#[derive(Default)]
-struct Budget {
-    spent: VecDeque<(Instant, u32)>,
-    /// every request of the last hour, for the caps
-    log: VecDeque<(Instant, Ask)>,
-    /// after "too many requests": nothing goes to the mirror until then
-    rest_until: Option<Instant>,
-}
-
-impl Budget {
-    /// When a request costing `units` fits under `limit` units a minute.
-    fn free_at(&self, units: u32, limit: u32, now: Instant) -> Instant {
-        let rest = self.rest_until.filter(|&t| t > now).unwrap_or(now);
-        let mut used: u32 = self.spent.iter().map(|(_, u)| u).sum();
-        if used + units <= limit {
-            return rest;
-        }
-        for (t, u) in &self.spent {
-            used -= u;
-            if used + units <= limit {
-                return rest.max(*t + WINDOW);
-            }
-        }
-        rest
-    }
-
-    /// When `ask` fits under every cap (`now` when it does already).
-    fn caps_free_at(&self, ask: Ask, caps: &[Cap], now: Instant) -> Instant {
-        let mut at = now;
-        for c in caps {
-            if c.sets_only && ask != Ask::Set {
-                continue;
-            }
-            let inside: Vec<Instant> =
-                self.log.iter().filter(|(t, a)| now.duration_since(*t) < c.span && (!c.sets_only || *a == Ask::Set)).map(|(t, _)| *t).collect();
-            if inside.len() as u32 >= c.max {
-                // the oldest ones have to drop out of the span first
-                let k = inside.len() + 1 - c.max as usize;
-                at = at.max(inside[k - 1] + c.span);
-            }
-        }
-        at
-    }
-
-    /// When `ask` fits `limit` units a minute, the caps and any rest.
-    fn ask_free_at(&self, ask: Ask, limit: u32, caps: &[Cap], now: Instant) -> Instant {
-        self.free_at(ask.units(), limit, now).max(self.caps_free_at(ask, caps, now))
-    }
-}
-
-/// Mirror availability is determined by the selected public mirror itself.
-pub fn off(_mirror: &str) -> bool { false }
-
-/// The built-in per-mirror download cap.
-fn limit(_mirror: &str) -> u32 { UNITS_PER_MINUTE }
-
-fn last_resort(i: usize) -> bool {
-    MIRRORS[i].last_resort
-}
-
-type Budgets = Mutex<Vec<(&'static str, Budget)>>;
-
-#[cfg(not(test))]
-static BUDGETS: Budgets = Mutex::new(Vec::new());
-// each test its own, so they don't use up each other's
-#[cfg(test)]
-thread_local! {
-    static BUDGETS: Budgets = const { Mutex::new(Vec::new()) };
-}
-
-fn with_budget<T>(mirror: &'static str, f: impl FnOnce(&mut Budget, Instant) -> T) -> T {
-    #[cfg(not(test))]
-    return in_budget(&BUDGETS, mirror, f);
-    #[cfg(test)]
-    BUDGETS.with(|all| in_budget(all, mirror, f))
-}
-
-fn in_budget<T>(all: &Budgets, mirror: &'static str, f: impl FnOnce(&mut Budget, Instant) -> T) -> T {
-    let mut all = all.lock().unwrap_or_else(|e| e.into_inner());
-    let now = Instant::now();
-    let i = match all.iter().position(|(n, _)| *n == mirror) {
-        Some(i) => i,
-        None => {
-            all.push((mirror, Budget::default()));
-            all.len() - 1
-        }
-    };
-    let b = &mut all[i].1;
-    while b.spent.front().is_some_and(|(t, _)| now.duration_since(*t) >= WINDOW) {
-        b.spent.pop_front();
-    }
-    while b.log.front().is_some_and(|(t, _)| now.duration_since(*t) >= LONGEST_CAP) {
-        b.log.pop_front();
-    }
-    f(b, now)
-}
-
-/// When `mirror` can take `ask` (now or earlier: right away).
-pub fn free_at(mirror: &'static str, ask: Ask) -> Instant {
-    let limit = limit(mirror);
-    with_budget(mirror, |b, now| b.ask_free_at(ask, limit, caps(mirror), now))
-}
-
-/// Whether `mirror` can take `ask` right now.
-fn can_take(mirror: &'static str, ask: Ask) -> bool {
-    free_at(mirror, ask) <= Instant::now()
-}
-
-/// Books `ask` with `mirror` if it fits right now.
-pub fn try_book(mirror: &'static str, ask: Ask) -> bool {
-    let limit = limit(mirror);
-    with_budget(mirror, |b, now| {
-        let fits = b.ask_free_at(ask, limit, caps(mirror), now) <= now;
-        if fits {
-            b.spent.push_back((now, ask.units()));
-            b.log.push_back((now, ask));
-        }
-        fits
-    })
-}
-
-/// Waits until `mirror` can take `ask` and books it; false (nothing booked) when that's
-/// further off than `max` or the mirror is turned off.
-pub fn book(mirror: &'static str, ask: Ask, max: Duration) -> bool {
-    if off(mirror) {
-        return false;
-    }
-    loop {
-        let at = free_at(mirror, ask);
-        let now = Instant::now();
-        if at <= now {
-            if try_book(mirror, ask) {
-                return true;
-            }
-            continue;
-        }
-        if at - now > max {
-            return false;
-        }
-        std::thread::sleep((at - now).min(Duration::from_millis(500)));
-    }
-}
-
-/// `mirror` said "too many requests": nothing in osu!mate asks it again for `d`.
-pub fn rest(mirror: &'static str, d: Duration) {
-    with_budget(mirror, |b, now| {
-        let until = now + d.min(MAX_REST);
-        b.rest_until = Some(b.rest_until.map_or(until, |t| t.max(until)));
-    });
-}
-
-/// How long a mirror's limit headers ask it to be left alone, given `header` (a number header by
-/// name) and the time in unix seconds: until a budget it counts for this computer refills, once
-/// it's used up (osu.direct sends these on every /api answer). None: there's room left.
-fn limits_wait(header: impl Fn(&str) -> Option<u64>, now_unix: u64) -> Option<Duration> {
-    // resets come as seconds from now, or as a unix time
-    let until = |reset: Option<u64>| reset.map(|r| Duration::from_secs(if r > 1_000_000_000 { r.saturating_sub(now_unix) } else { r }.max(1)));
-    let mut wait: Option<Duration> = None;
-    let mut more = |d: Option<Duration>| wait = wait.max(d);
-    if header("x-download-budget-remaining") == Some(0) {
-        more(until(header("x-download-budget-reset")));
-    }
-    // not enough for another big set today
-    if header("x-download-budget-bytes-remaining").is_some_and(|b| b < 256 * 1024 * 1024) {
-        more(until(header("x-download-budget-bytes-reset")));
-    }
-    if header("x-ratelimit-remaining") == Some(0) {
-        more(until(header("x-ratelimit-reset")));
-    }
-    if header("x-ratelimit-burst-remaining") == Some(0) {
-        more(until(header("x-ratelimit-burst-reset")));
-    }
-    wait
-}
-
-/// Rests `mirror` when its answer says a limit of its is used up for now.
-pub fn note_limits(mirror: &'static str, res: &ureq::http::Response<ureq::Body>) {
-    let header = |name: &str| res.headers().get(name).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok());
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    if let Some(d) = limits_wait(header, now) {
-        rest(mirror, d);
-    }
-}
-
-fn resting(mirror: &'static str) -> bool {
-    with_budget(mirror, |b, now| b.rest_until.is_some_and(|t| t > now))
-}
-
-/// Downloads from one mirror at once, at most.
-const PER_MIRROR: u32 = 2;
-/// Tries per set on a mirror that failed for other reasons than not having it.
-const TRIES: u32 = 2;
-/// A mirror that refuses or breaks rests this long, doubled per failure in a row.
-const REST_AFTER_ERROR: Duration = Duration::from_secs(20);
-const MAX_REST: Duration = Duration::from_secs(60 * 60);
-/// "Too many requests" without a `Retry-After`: this long.
-const REST_AFTER_429: Duration = Duration::from_secs(60);
-/// A set waits this long at most for a resting mirror; longer and it fails (and can be tried
-/// again later). An hourly limit is over by then.
-const MAX_WAIT: Duration = Duration::from_secs(65 * 60);
-/// A mirror free again within this long is worth waiting for: before a slow one is asked, and
-/// before another set goes first.
-pub const SOON: Duration = Duration::from_secs(15);
-/// Refusals (403) in a row that make a mirror rest: a single one is "not here" (sayobot answers
-/// a set it doesn't have like that).
-const REFUSALS_TO_REST: u32 = 3;
-
-#[derive(Default, Clone)]
-struct MirrorState {
-    rest_until: Option<Instant>,
-    active: u32,
-    /// downloads started (for spreading the sets)
-    started: u32,
-    errors_in_a_row: u32,
-    refusals_in_a_row: u32,
-}
-
-/// The mirrors' state, shared by the downloads of an import.
-pub struct Mirrors {
-    state: Mutex<Vec<MirrorState>>,
-}
-
-impl Default for Mirrors {
-    fn default() -> Self {
-        Mirrors { state: Mutex::new(vec![MirrorState::default(); MIRRORS.len()]) }
-    }
-}
-
-/// How a download goes along.
-pub enum Progress {
-    Bytes { done: u64, total: Option<u64> },
-    /// every mirror that may have the set is busy with other sets, or resting after a rate limit
-    /// until about then
-    Waiting { until: Instant },
-}
-
-#[derive(Debug, PartialEq)]
-enum Outcome {
-    /// not on this mirror (404, refused once, or not an archive)
-    Missing(String),
-    /// "too many requests": the mirror rests this long
-    Limited(Duration),
-    /// broken connection, server error, …
-    Failed(String),
-    Cancelled,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Tried {
-    No,
-    Missing,
-    Failed(u32),
-}
-
-impl Mirrors {
-    /// The mirror for the next try: of those not resting and not too busy that may still have the
-    /// set, the least busy one, then the one that's had fewest sets, then the best. Last resort
-    /// mirrors only when every other one that may have the set rests or has its limit used up for
-    /// longer than [`SOON`] (busy ones are free soon).
-    fn pick(&self, tried: &[Tried]) -> Option<usize> {
-        let now = Instant::now();
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let rests = |i: usize| state[i].rest_until.is_some_and(|t| t > now) || resting(MIRRORS[i].name);
-        let others_left = (0..MIRRORS.len()).any(|i| !last_resort(i) && may_have(tried[i]) && !rests(i) && free_at(MIRRORS[i].name, Ask::Set) <= now + SOON);
-        let best = (0..MIRRORS.len())
-            .filter(|&i| may_have(tried[i]) && !(last_resort(i) && others_left))
-            .filter(|&i| !rests(i) && state[i].active < PER_MIRROR && can_take(MIRRORS[i].name, Ask::Set))
-            .min_by_key(|&i| (matches!(tried[i], Tried::Failed(_)), state[i].active, state[i].started, i))?;
-        if !try_book(MIRRORS[best].name, Ask::Set) {
-            return None;
-        }
-        state[best].active += 1;
-        state[best].started += 1;
-        Some(best)
-    }
-
-    fn finished(&self, i: usize, outcome: Option<&Outcome>) {
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let m = &mut state[i];
-        m.active -= 1;
-        let rest = |m: &mut MirrorState, d: Duration| {
-            let until = Instant::now() + d.min(MAX_REST);
-            m.rest_until = Some(m.rest_until.map_or(until, |t| t.max(until)));
-        };
-        match outcome {
-            // delivered
-            None => {
-                m.errors_in_a_row = 0;
-                m.refusals_in_a_row = 0;
-            }
-            Some(Outcome::Limited(d)) => {
-                rest(m, *d);
-                self::rest(MIRRORS[i].name, *d);
-            }
-            Some(Outcome::Failed(_)) => {
-                m.errors_in_a_row += 1;
-                let d = REST_AFTER_ERROR * 2u32.pow(m.errors_in_a_row.min(8) - 1);
-                rest(m, d);
-            }
-            Some(Outcome::Missing(why)) if why.starts_with("HTTP 403") => {
-                m.refusals_in_a_row += 1;
-                if m.refusals_in_a_row >= REFUSALS_TO_REST {
-                    m.refusals_in_a_row = 0;
-                    rest(m, REST_AFTER_ERROR * 15);
-                }
-            }
-            Some(Outcome::Missing(_)) => m.refusals_in_a_row = 0,
-            Some(Outcome::Cancelled) => {}
-        }
-    }
-
-    /// Whether a set nobody has been asked for yet would get a mirror soon.
-    pub fn free_soon(&self) -> bool {
-        self.next_free(&[Tried::No; MIRRORS.len()]).is_some_and(|t| t <= Instant::now() + SOON)
-    }
-
-    /// When the first mirror that may still have the set is free again (None: none may).
-    fn next_free(&self, tried: &[Tried]) -> Option<Instant> {
-        let now = Instant::now();
-        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        (0..MIRRORS.len())
-            .filter(|&i| may_have(tried[i]))
-            .map(|i| {
-                // busy with other sets: soon
-                let own = state[i].rest_until.filter(|&t| t > now).unwrap_or(now);
-                own.max(free_at(MIRRORS[i].name, Ask::Set))
-            })
-            .min()
-    }
-}
-
-/// Whether a mirror may still deliver a set after these tries.
-fn may_have(tried: Tried) -> bool {
-    matches!(tried, Tried::No) || matches!(tried, Tried::Failed(n) if n < TRIES)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
     Set(u32),
+    /// one difficulty
     Beatmap(u32),
 }
 
-/// What a pasted line points at: osu! set and beatmap links in their forms, `osu://s/…` /
-/// `osu://b/…`, or a bare number (taken as a set ID, like the mirrors use).
+/// What a line someone pasted means: osu!'s addresses, new and old, `osu://` links, and plain
+/// numbers, which are sets.
 pub fn parse_link(line: &str) -> Option<Target> {
-    let s = line.trim().trim_matches(|c| c == '<' || c == '>' || c == '"');
-    if s.is_empty() {
-        return None;
+    let id = |text: &str| text.parse().ok().filter(|id| *id > 0);
+    let line = line.trim().trim_matches(['<', '>', '"']).to_ascii_lowercase();
+    if let Some(set) = id(&line) {
+        return Some(Target::Set(set));
     }
-    if let Ok(id) = s.parse::<u32>() {
-        return (id > 0).then_some(Target::Set(id));
-    }
-    let lower = s.to_ascii_lowercase();
-    let rest = lower
-        .strip_prefix("https://")
-        .or_else(|| lower.strip_prefix("http://"))
-        .map(|r| r.trim_start_matches("www.").strip_prefix("osu.ppy.sh"))
-        .unwrap_or_else(|| lower.strip_prefix("osu:/"))?;
-    let path = rest.split('#').next().unwrap_or(rest);
-    let (path, query) = path.split_once('?').unwrap_or((path, ""));
-    let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
-    let num = |p: Option<&&str>| p.and_then(|v| v.parse::<u32>().ok()).filter(|&v| v > 0);
-    match parts.as_slice() {
-        // a set link with a difficulty in the fragment still means the set
-        ["beatmapsets", id, ..] | ["s", id, ..] => num(Some(id)).map(Target::Set),
-        ["beatmaps", id, ..] | ["b", id, ..] => num(Some(id)).map(Target::Beatmap),
-        ["p", "beatmap"] => query
-            .split('&')
-            .find_map(|kv| kv.strip_prefix("b="))
-            .and_then(|v| v.parse::<u32>().ok())
-            .filter(|&v| v > 0)
-            .map(Target::Beatmap),
-        ["dl", id] => num(Some(id)).map(Target::Set),
+    let address = match line.split_once("://")? {
+        ("osu", rest) => rest,
+        ("http" | "https", rest) => rest.strip_prefix("www.").unwrap_or(rest).strip_prefix("osu.ppy.sh/")?,
+        _ => return None,
+    };
+    // what's after # is a difficulty of the set
+    let address = address.split('#').next()?;
+    let (path, query) = address.split_once('?').unwrap_or((address, ""));
+    let mut parts = path.split('/').filter(|part| !part.is_empty());
+    match (parts.next()?, parts.next()?) {
+        ("beatmapsets" | "s" | "dl", set) => id(set).map(Target::Set),
+        ("p", "beatmap") => query.split('&').find_map(|pair| id(pair.strip_prefix("b=")?)).map(Target::Beatmap),
+        ("beatmaps" | "b", map) => id(map).map(Target::Beatmap),
         _ => None,
     }
 }
 
-fn agent(timeout: Duration) -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .user_agent(USER_AGENT)
-        .timeout_global(Some(timeout))
-        // never down to plain http, where anyone on the way could swap the file
-        .https_only(true)
-        .max_redirects(5)
-        .http_status_as_error(false)
-        .build()
-        .into()
-}
-
-/// The agent for set downloads: like `agent`, but redirects are followed in `fetch`.
-fn download_agent(timeout: Duration) -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .user_agent(USER_AGENT)
-        .timeout_global(Some(timeout))
-        .https_only(true)
-        .max_redirects(0)
-        .http_status_as_error(false)
-        .build()
-        .into()
-}
-
-/// The set a beatmap belongs to, asked of the mirrors' beatmap lookups in turn.
+/// The set that has a difficulty.
 pub fn set_of_beatmap(beatmap: u32) -> Result<u32> {
+    const LOOKUPS: [(&str, &str); 3] =
+        [("osu.direct", "https://osu.direct/api/v2/b/"), ("nekoha.moe", "https://mirror.nekoha.moe/api/beatmaps/"), ("catboy.best", "https://catboy.best/api/v2/b/")];
+    #[derive(serde::Deserialize)]
+    struct Found {
+        beatmapset_id: u32,
+    }
+
     crate::online::ensure()?;
     let agent = agent(Duration::from_secs(15));
-    let mut failures = Vec::new();
-    for (name, url) in LOOKUPS {
-        if !book(name, Ask::Request, Duration::from_secs(10)) {
-            failures.push(format!("{name} resting"));
-            continue;
+    let ask = |mirror: &'static str, url: &str| -> std::result::Result<u32, String> {
+        if !book(mirror, Ask::Question, Duration::from_secs(10)) {
+            return Err("resting".into());
         }
-        let answer = agent.get(&url(beatmap)).call();
-        if let Ok(res) = &answer {
-            note_limits(name, res);
+        let mut answer = agent.get(&format!("{url}{beatmap}")).call().map_err(|e| e.to_string())?;
+        heed(mirror, &answer);
+        if answer.status() != 200 {
+            return Err(answer.status().as_str().into());
         }
-        match answer {
-            Ok(res) if res.status() == 429 => {
-                rest(name, retry_after(&res));
-                failures.push(format!("{name} 429"));
-            }
-            Ok(mut res) if res.status() == 200 => {
-                let set = res
-                    .body_mut()
-                    .read_to_string()
-                    .ok()
-                    .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-                    .and_then(|v| v["beatmapset_id"].as_u64())
-                    .and_then(|v| u32::try_from(v).ok())
-                    .filter(|&v| v > 0);
-                match set {
-                    Some(set) => return Ok(set),
-                    None => failures.push(format!("{name} answered something else")),
-                }
-            }
-            Ok(res) if res.status() == 404 => failures.push(format!("{name} 404")),
-            Ok(res) => failures.push(format!("{name} {}", res.status().as_u16())),
-            Err(e) => failures.push(format!("{name}: {e}")),
+        let text = answer.body_mut().read_to_string().map_err(|e| e.to_string())?;
+        let found: Option<Found> = serde_json::from_str(&text).ok();
+        found.map(|found| found.beatmapset_id).filter(|set| *set > 0).ok_or("answered something else".into())
+    };
+    let mut why = Vec::new();
+    for (mirror, url) in LOOKUPS {
+        match ask(mirror, url) {
+            Ok(set) => return Ok(set),
+            Err(reason) => why.push((mirror, reason)),
         }
     }
-    if failures.iter().all(|f| f.ends_with(" 404")) {
-        return Err(Error::known("not-found", format!("Beatmap {beatmap} wasn't found on the mirrors")));
-    }
-    Err(Error::known("download-failed", format!("Couldn't find beatmap {beatmap}'s set ({})", failures.join(", "))))
+    Err(if why.iter().all(|(_, reason)| reason == "404") {
+        Error::known("not-found", format!("Beatmap {beatmap} wasn't found on the mirrors"))
+    } else {
+        Error::known("download-failed", format!("Couldn't find beatmap {beatmap}'s set ({why})", why = in_words(why)))
+    })
 }
 
-/// Downloads a set into `dir` as `<id>.osz` from whichever mirror has it, sharing `mirrors` with
-/// the other downloads running. `progress` hears how it goes and says whether to go on (false:
-/// the download stops with a "cancelled" error). Returns the file and the mirror that delivered
-/// it.
-pub fn download_set(set: u32, dir: &Path, mirrors: &Mirrors, mut progress: impl FnMut(Progress) -> bool) -> Result<(PathBuf, &'static str)> {
-    crate::online::ensure()?;
-    std::fs::create_dir_all(dir)?;
-    let target = dir.join(format!("{set}.osz"));
-    let part = dir.join(format!("{set}.osz.part"));
-    let agent = download_agent(Duration::from_secs(300));
-    let mut tried = [Tried::No; MIRRORS.len()];
-    let mut why: Vec<String> = vec![String::new(); MIRRORS.len()];
-    // not available in the built-in mirror list
-    for (i, m) in MIRRORS.iter().enumerate() {
-        if off(m.name) {
-            tried[i] = Tried::Missing;
-        }
+fn in_words(why: impl IntoIterator<Item = (&'static str, impl AsRef<str>)>) -> String {
+    let each = why.into_iter().map(|(mirror, reason)| format!("{mirror} {}", reason.as_ref()));
+    each.collect::<Vec<_>>().join(", ")
+}
+
+// ── who gets the next set ──────────────────────────────────────────────────
+
+struct Mirror {
+    name: &'static str,
+    /// where set `{}` is, without its video if there's a choice
+    url: &'static str,
+    /// It has sets nobody else has, but under 1 MB a second, where the others give 4 to 20. So it's
+    /// only asked when no other one can help.
+    slow: bool,
+}
+
+/// The better ones first.
+const MIRRORS: [Mirror; 6] = [
+    Mirror { name: "osu.direct", url: "https://osu.direct/api/d/{}", slow: false },
+    Mirror { name: "nekoha.moe", url: "https://mirror.nekoha.moe/api/beatmapsets/{}/download?noVideo=1", slow: false },
+    Mirror { name: "catboy.best", url: "https://catboy.best/d/{}n", slow: false },
+    Mirror { name: "beatconnect.io", url: "https://beatconnect.io/b/{}/", slow: false },
+    Mirror { name: "nerinyan.moe", url: "https://api.nerinyan.moe/d/{}?nv=1", slow: false },
+    Mirror { name: "sayobot.cn", url: "https://dl.sayobot.cn/beatmaps/download/novideo/{}", slow: true },
+];
+
+/// Sets one mirror sends at a time.
+const AT_ONCE: u32 = 2;
+/// A mirror is asked for a set again if something broke, but not more often than this in all.
+const TRIES: u32 = 2;
+/// How long a mirror is left alone when something broke; twice as long each time it happens again.
+const BROKEN: Duration = Duration::from_secs(20);
+/// Some answer "forbidden" for a set they don't have. When they do so again and again, it's meant.
+const FORBIDDEN: u32 = 3;
+const AFTER_FORBIDDEN: Duration = Duration::from_secs(5 * 60);
+/// This is worth waiting for, rather than asking the slow mirror or taking another set first.
+pub const SOON: Duration = Duration::from_secs(15);
+/// No set waits longer than this. An hour's limit is over by then.
+const PATIENCE: Duration = Duration::from_secs(65 * 60);
+
+/// How one try went wrong.
+#[derive(Debug, PartialEq)]
+enum Trouble {
+    /// the mirror doesn't have it, or something that isn't it
+    NotThere(String),
+    Forbidden,
+    TooMany(Duration),
+    Broken(String),
+    Cancelled,
+}
+
+/// What came of asking a mirror for one set so far.
+#[derive(Clone, Default)]
+struct Asked {
+    hasnt: bool,
+    broke: u32,
+    why: String,
+}
+
+impl Asked {
+    fn may_have(&self) -> bool {
+        !self.hasnt && self.broke < TRIES
     }
-    let mut waited_since: Option<Instant> = None;
-    loop {
-        let Some(i) = mirrors.pick(&tried) else {
-            // every mirror said no, or the ones left are resting or busy
-            let Some(free) = mirrors.next_free(&tried) else { break };
-            let since = *waited_since.get_or_insert_with(Instant::now);
-            if free.saturating_duration_since(since) > MAX_WAIT {
-                return Err(Error::known(
-                    "rate-limited",
-                    format!("The mirrors are busy for a while (rate limits); try this set again later ({})", reasons(&why)),
-                ));
+}
+
+type AllAsked = [Asked; MIRRORS.len()];
+
+#[derive(Clone, Default)]
+struct Worker {
+    busy: u32,
+    given: u32,
+    broke: u32,
+    forbidden: u32,
+    back: Option<Instant>,
+}
+
+/// The mirrors, as one import uses them.
+#[derive(Default)]
+pub struct Pool(Mutex<[Worker; MIRRORS.len()]>);
+
+impl Pool {
+    fn workers(&self) -> std::sync::MutexGuard<'_, [Worker; MIRRORS.len()]> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Books a mirror for a set.
+    fn take(&self, asked: &AllAsked) -> Option<usize> {
+        let mut workers = self.workers();
+        let now = Instant::now();
+        let open = |at: usize| opens(MIRRORS[at].name, Ask::Set).max(workers[at].back.unwrap_or(now));
+        let may_have = |at: &usize| asked[*at].may_have();
+        let without_slow = (0..MIRRORS.len()).filter(may_have).any(|at| !MIRRORS[at].slow && open(at) <= now + SOON);
+        let best = (0..MIRRORS.len())
+            .filter(may_have)
+            .filter(|at| !(MIRRORS[*at].slow && without_slow) && workers[*at].busy < AT_ONCE && open(*at) <= Instant::now())
+            .min_by_key(|at| (asked[*at].broke, workers[*at].busy, workers[*at].given))?;
+        book_now(MIRRORS[best].name, Ask::Set).then(|| {
+            workers[best].busy += 1;
+            workers[best].given += 1;
+            best
+        })
+    }
+
+    /// The mirror taken is done with it.
+    fn give_back(&self, at: usize, trouble: Option<&Trouble>) {
+        let worker = &mut self.workers()[at];
+        worker.busy -= 1;
+        let pause = match trouble {
+            None => {
+                (worker.broke, worker.forbidden) = (0, 0);
+                return;
             }
-            if !progress(Progress::Waiting { until: free }) {
-                return Err(Error::known("cancelled", "Cancelled"));
+            Some(Trouble::Cancelled) => return,
+            Some(Trouble::NotThere(_)) => {
+                worker.forbidden = 0;
+                return;
+            }
+            Some(Trouble::Forbidden) => {
+                worker.forbidden = (worker.forbidden + 1) % FORBIDDEN;
+                if worker.forbidden > 0 {
+                    return;
+                }
+                AFTER_FORBIDDEN
+            }
+            Some(Trouble::Broken(_)) => {
+                worker.broke += 1;
+                (BROKEN * (1 << (worker.broke - 1).min(8))).min(Duration::from_secs(60 * 60))
+            }
+            Some(Trouble::TooMany(pause)) => {
+                close(MIRRORS[at].name, *pause);
+                return;
+            }
+        };
+        worker.back = worker.back.max(Some(Instant::now() + pause));
+    }
+
+    /// When a mirror that may have the set can be asked. Those busy with other sets count as free.
+    fn opens(&self, asked: &AllAsked) -> Option<Instant> {
+        let workers = self.workers();
+        let each = (0..MIRRORS.len()).filter(|at| asked[*at].may_have()).map(|at| workers[at].back.into_iter().fold(opens(MIRRORS[at].name, Ask::Set), Instant::max));
+        each.min()
+    }
+
+    /// Whether a set that's new to all of them gets one soon.
+    pub fn opens_soon(&self) -> bool {
+        self.opens(&AllAsked::default()).is_some_and(|opens| opens <= Instant::now() + SOON)
+    }
+}
+
+// ── a set ──────────────────────────────────────────────────────────────────
+
+pub enum Progress {
+    /// so many bytes, of how many if that's known
+    Loading(u64, Option<u64>),
+    /// every mirror that may have it is busy, or its limit used up until then
+    Waiting(Instant),
+}
+
+/// Downloads a set to `<folder>/<set>.osz`; returns where that is and which mirror it's from.
+/// `go_on` is told how it goes, and with a no it's cancelled.
+pub fn download_set(set: u32, folder: &Path, pool: &Pool, mut go_on: impl FnMut(Progress) -> bool) -> Result<(PathBuf, &'static str)> {
+    crate::online::ensure()?;
+    fs::create_dir_all(folder)?;
+    let cancelled = || Error::known("cancelled", "Cancelled");
+    let file = folder.join(format!("{set}.osz"));
+    let part = file.with_extension("osz.part");
+    let agent: ureq::Agent = config(Duration::from_secs(300)).max_redirects(0).build().into();
+    let mut asked = AllAsked::default();
+    let in_words = |asked: &AllAsked| in_words(MIRRORS.iter().zip(asked).filter(|(_, asked)| !asked.why.is_empty()).map(|(mirror, asked)| (mirror.name, asked.why.clone())));
+    let mut waiting: Option<Instant> = None;
+
+    while let Some(opens) = pool.opens(&asked) {
+        let Some(at) = pool.take(&asked) else {
+            if opens > *waiting.get_or_insert_with(Instant::now) + PATIENCE {
+                return Err(Error::known("rate-limited", format!("The mirrors are busy for a while (rate limits); try this set again later ({why})", why = in_words(&asked))));
+            }
+            if !go_on(Progress::Waiting(opens)) {
+                return Err(cancelled());
             }
             std::thread::sleep(Duration::from_millis(250));
             continue;
         };
-        waited_since = None;
-        let mirror = &MIRRORS[i];
-        let outcome = fetch(&agent, mirror.name, &(mirror.url)(set), &part, &mut progress);
-        match outcome {
+        waiting = None;
+        let Mirror { name, url, .. } = MIRRORS[at];
+        let loaded = fetch(&agent, name, url.replace("{}", &set.to_string()), &part, &mut go_on);
+        pool.give_back(at, loaded.as_ref().err());
+        // it may still be another set, or do harm
+        let loaded = loaded.and_then(|()| check_set(&part, set).map_err(|what| Trouble::NotThere(format!("sent {what}"))));
+        let asked = &mut asked[at];
+        let trouble = match loaded {
             Ok(()) => {
-                mirrors.finished(i, None);
-                // what the mirror sent has to be the set asked for, and a sane archive
-                match crate::archive::check_set(&part, set) {
-                    Ok(()) => {
-                        std::fs::rename(&part, &target)?;
-                        return Ok((target, mirror.name));
-                    }
-                    Err(w) => {
-                        let _ = std::fs::remove_file(&part);
-                        tried[i] = Tried::Missing;
-                        why[i] = format!("{} sent {w}", mirror.name);
-                    }
-                }
+                fs::rename(&part, &file)?;
+                return Ok((file, name));
             }
-            Err(outcome) => {
-                let _ = std::fs::remove_file(&part);
-                mirrors.finished(i, Some(&outcome));
-                match outcome {
-                    Outcome::Cancelled => return Err(Error::known("cancelled", "Cancelled")),
-                    Outcome::Missing(w) => {
-                        tried[i] = Tried::Missing;
-                        why[i] = w;
-                    }
-                    Outcome::Limited(_) => why[i] = "429".into(),
-                    Outcome::Failed(w) => {
-                        tried[i] = Tried::Failed(match tried[i] {
-                            Tried::Failed(n) => n + 1,
-                            _ => 1,
-                        });
-                        why[i] = w;
-                    }
-                }
-            }
-        }
-    }
-    if tried.iter().all(|t| *t == Tried::Missing) && why.iter().filter(|w| !w.is_empty()).all(|w| w.starts_with("HTTP 404") || w.starts_with("HTTP 403") || w == NOT_ARCHIVE) {
-        return Err(Error::known("not-found", format!("No download mirror has this set ({})", reasons(&why))));
-    }
-    Err(Error::known("download-failed", format!("No download mirror could deliver this set ({})", reasons(&why))))
-}
-
-/// How long a chart file waits at most for a mirror's budget.
-const CHART_WAIT: Duration = Duration::from_secs(90);
-
-/// Mirrors that serve a single difficulty's `.osu` file by osu!'s difficulty ID.
-const CHART_MIRRORS: [(&str, fn(i64) -> String); 3] = [
-    ("osu.direct", |id| format!("https://osu.direct/api/osu/{id}")),
-    ("nekoha.moe", |id| format!("https://mirror.nekoha.moe/api4/osu/{id}")),
-    ("catboy.best", |id| format!("https://catboy.best/osu/{id}")),
-];
-
-/// A difficulty's `.osu` file from the mirrors (never osu!'s servers), starting with mirror
-/// `first` so parallel callers spread over them. Each mirror's budget holds: the next one in turn
-/// that can take it now gets it, else this waits for the soonest (resting ones are skipped).
-/// Ok(None): no mirror has it.
-pub fn download_chart(agent: &ureq::Agent, beatmap: i64, first: usize) -> Result<Option<String>> {
-    crate::online::ensure()?;
-    let mut failures = Vec::new();
-    let mut missing = 0;
-    let mut left: Vec<usize> = (0..CHART_MIRRORS.len()).map(|k| (first + k) % CHART_MIRRORS.len()).filter(|&i| !off(CHART_MIRRORS[i].0)).collect();
-    while !left.is_empty() {
-        let k = match left.iter().position(|&i| can_take(CHART_MIRRORS[i].0, Ask::File)) {
-            Some(k) => k,
-            None => {
-                let now = Instant::now();
-                let soonest = left.iter().map(|&i| free_at(CHART_MIRRORS[i].0, Ask::File)).min().unwrap_or(now);
-                if soonest.saturating_duration_since(now) > CHART_WAIT {
-                    failures.extend(left.iter().map(|&i| format!("{} resting", CHART_MIRRORS[i].0)));
-                    break;
-                }
-                std::thread::sleep(soonest.saturating_duration_since(now).clamp(Duration::from_millis(10), Duration::from_millis(500)));
-                continue;
-            }
+            Err(trouble) => trouble,
         };
-        let (name, url) = CHART_MIRRORS[left[k]];
-        if !try_book(name, Ask::File) {
-            continue;
-        }
-        left.remove(k);
-        let answer = agent.get(&url(beatmap)).call();
-        if let Ok(res) = &answer {
-            note_limits(name, res);
-        }
-        match answer {
-            Ok(res) if res.status() == 429 => {
-                rest(name, retry_after(&res));
-                failures.push(format!("{name} 429"));
-            }
-            Ok(mut res) if res.status() == 200 => {
-                let text = res.body_mut().with_config().limit(32 * 1024 * 1024).read_to_string().unwrap_or_default();
-                if text.trim_start_matches('\u{feff}').trim_start().starts_with("osu file format") {
-                    return Ok(Some(text));
-                }
-                missing += 1;
-            }
-            Ok(res) if matches!(res.status().as_u16(), 404 | 410) => missing += 1,
-            Ok(res) => failures.push(format!("{name} {}", res.status().as_u16())),
-            Err(e) => failures.push(format!("{name}: {e}")),
+        fs::remove_file(&part).ok();
+        match trouble {
+            Trouble::Cancelled => return Err(cancelled()),
+            Trouble::NotThere(why) => (asked.hasnt, asked.why) = (true, why),
+            Trouble::Forbidden => (asked.hasnt, asked.why) = (true, "403".into()),
+            Trouble::TooMany(_) => asked.why = "429".into(),
+            Trouble::Broken(why) => (asked.broke, asked.why) = (asked.broke + 1, why),
         }
     }
-    if missing == CHART_MIRRORS.len() || failures.is_empty() {
-        return Ok(None);
-    }
-    Err(Error::known("download-failed", format!("Couldn't get difficulty {beatmap} ({})", failures.join(", "))))
+    let why = in_words(&asked);
+    Err(if asked.iter().all(|asked| asked.hasnt && !asked.why.starts_with("sent ")) {
+        Error::known("not-found", format!("No download mirror has this set ({why})"))
+    } else {
+        Error::known("download-failed", format!("No download mirror could deliver this set ({why})"))
+    })
 }
 
-/// An agent for many small requests to the mirrors.
+fn broken(why: impl ToString) -> Trouble {
+    Trouble::Broken(why.to_string())
+}
+
+fn fetch(agent: &ureq::Agent, mirror: &'static str, mut url: String, to: &Path, go_on: &mut impl FnMut(Progress) -> bool) -> std::result::Result<(), Trouble> {
+    // Most send one on to where the file is. What they say about their limits is in their own answer,
+    // which is why that isn't left to the agent.
+    let mut answer = agent.get(&url).call().map_err(broken)?;
+    let too_many = heed(mirror, &answer);
+    for _ in 0..5 {
+        if !answer.status().is_redirection() {
+            break;
+        }
+        let next = answer.headers().get("location").and_then(|next| resolve(&url, next.to_str().ok()?));
+        url = next.ok_or_else(|| broken("sent on to nowhere"))?;
+        answer = agent.get(&url).call().map_err(broken)?;
+    }
+    match answer.status().as_u16() {
+        200 => {}
+        403 => return Err(Trouble::Forbidden),
+        code @ (404 | 410 | 451) => return Err(Trouble::NotThere(code.to_string())),
+        429 => return Err(Trouble::TooMany(too_many.unwrap_or(Duration::from_secs(60)))),
+        code => return Err(broken(code)),
+    }
+
+    let too_big = || Trouble::NotThere("too big for a set".into());
+    let size = answer.body().content_length();
+    if size > Some(MAX_DOWNLOAD) {
+        return Err(too_big());
+    }
+    let mut from = answer.body_mut().as_reader();
+    let mut to = File::create(to).map_err(broken)?;
+    let mut buffer = vec![0; 1 << 16];
+    let (mut loaded, mut archive) = (0, true);
+    loop {
+        let some = match from.read(&mut buffer).map_err(broken)? {
+            0 => break,
+            count => &buffer[..count],
+        };
+        // some say in JSON or on a page that they don't have it
+        archive &= loaded > 0 || some.starts_with(b"PK");
+        to.write_all(some).map_err(broken)?;
+        loaded += some.len() as u64;
+        if loaded > MAX_DOWNLOAD {
+            return Err(too_big());
+        }
+        if !go_on(Progress::Loading(loaded, size)) {
+            return Err(Trouble::Cancelled);
+        }
+    }
+    match size {
+        Some(size) if size != loaded => Err(Trouble::Broken(format!("stopped after {loaded} of {size} bytes"))),
+        _ if !archive || loaded < 1024 => Err(Trouble::NotThere("not a beatmap archive".into())),
+        _ => Ok(()),
+    }
+}
+
+/// Where `next`, seen at `url`, leads. Only to https.
+fn resolve(url: &str, next: &str) -> Option<String> {
+    let whole = match next {
+        _ if next.contains("://") => next.to_owned(),
+        _ if next.starts_with("//") => format!("https:{next}"),
+        _ => {
+            let path = url.find("://")? + 3;
+            let root = url[path..].find('/').map_or(url.len(), |slash| path + slash);
+            if next.starts_with('/') {
+                format!("{}{next}", &url[..root])
+            } else {
+                // in the same folder
+                let page = url.find('?').unwrap_or(url.len());
+                let folder = url[..page].rfind('/').filter(|slash| *slash >= root).unwrap_or(root);
+                format!("{}/{next}", &url[..folder])
+            }
+        }
+    };
+    whole.starts_with(if cfg!(test) { "http" } else { "https://" }).then_some(whole)
+}
+
+// ── one difficulty ─────────────────────────────────────────────────────────
+
+/// For `download_chart`; many can use the same one.
 pub fn chart_agent() -> ureq::Agent {
     agent(Duration::from_secs(30))
 }
 
-fn reasons(why: &[String]) -> String {
-    MIRRORS
-        .iter()
-        .zip(why)
-        .filter(|(_, w)| !w.is_empty())
-        .map(|(m, w)| format!("{} {}", m.name, w.trim_start_matches("HTTP ")))
-        .collect::<Vec<_>>()
-        .join(", ")
-}
+/// The `.osu` file of a difficulty, or none if no mirror has it. Whoever wants many at once gives each
+/// its own `first`, so that they start with different mirrors.
+pub fn download_chart(agent: &ureq::Agent, beatmap: i64, first: usize) -> Result<Option<String>> {
+    const CHARTS: [(&str, &str); 3] = [("osu.direct", "https://osu.direct/api/osu/"), ("nekoha.moe", "https://mirror.nekoha.moe/api4/osu/"), ("catboy.best", "https://catboy.best/osu/")];
+    const PATIENCE: Duration = Duration::from_secs(90);
+    const LARGEST: u64 = 32 << 20;
 
-const NOT_ARCHIVE: &str = "not a beatmap archive";
-
-/// How long a "too many requests" answer asks to wait.
-pub fn retry_after(res: &ureq::http::Response<ureq::Body>) -> Duration {
-    let header = |name: &str| res.headers().get(name).and_then(|v| v.to_str().ok()).map(str::trim);
-    // seconds (an HTTP date is rare here; then the default)
-    header("retry-after")
-        .and_then(|v| v.parse::<u64>().ok())
-        .or_else(|| header("x-ratelimit-reset").and_then(|v| v.parse::<u64>().ok()).filter(|&s| s <= 3600))
-        .map(|s| Duration::from_secs(s.max(1)))
-        .unwrap_or(REST_AFTER_429)
-}
-
-/// Where a redirect from `base` to `location` goes (https only).
-fn redirect_target(base: &str, location: &str) -> Option<String> {
-    let origin_end = base.find("://").map(|i| i + 3).and_then(|s| base[s..].find('/').map(|j| s + j)).unwrap_or(base.len());
-    let target = if location.starts_with("https://") {
-        location.to_string()
-    } else if let Some(rest) = location.strip_prefix("//") {
-        format!("https://{rest}")
-    } else if location.starts_with('/') {
-        format!("{}{location}", &base[..origin_end])
-    } else if location.contains("://") {
-        return None;
-    } else {
-        let path = &base[..base[..base.find('?').unwrap_or(base.len())].rfind('/').map_or(base.len(), |i| i + 1).max(origin_end)];
-        format!("{}{}{location}", path, if path.ends_with('/') { "" } else { "/" })
-    };
-    target.starts_with("https://").then_some(target)
-}
-
-fn fetch(agent: &ureq::Agent, mirror: &'static str, url: &str, out: &Path, progress: &mut impl FnMut(Progress) -> bool) -> std::result::Result<(), Outcome> {
-    // redirects by hand, so the mirror's own answer (with its limit headers) is seen, not only the
-    // storage it sends the file from
-    let mut at = url.to_string();
-    let mut hops = 0;
-    let mut res = loop {
-        let res = agent.get(&at).call().map_err(|e| Outcome::Failed(e.to_string()))?;
-        if hops == 0 {
-            note_limits(mirror, &res);
+    crate::online::ensure()?;
+    let mut left = CHARTS.to_vec();
+    left.rotate_left(first % CHARTS.len());
+    let mut why: Vec<(&str, String)> = Vec::new();
+    while !left.is_empty() {
+        // the next one, or else the one that can be asked first
+        let now = Instant::now();
+        let next = (0..left.len()).min_by_key(|at| opens(left[*at].0, Ask::Chart).max(now)).unwrap_or(0);
+        let (mirror, url) = left.remove(next);
+        if !book(mirror, Ask::Chart, PATIENCE) {
+            why.push((mirror, "resting".into()));
+            continue;
         }
-        if !res.status().is_redirection() {
-            break res;
-        }
-        hops += 1;
-        let next = res.headers().get("location").and_then(|v| v.to_str().ok()).and_then(|l| redirect_target(&at, l));
-        match next {
-            Some(n) if hops <= 5 => at = n,
-            _ => return Err(Outcome::Failed(format!("HTTP {} without a usable redirect", res.status().as_u16()))),
-        }
-    };
-    let status = res.status().as_u16();
-    match status {
-        200 => {}
-        429 => return Err(Outcome::Limited(retry_after(&res))),
-        404 | 403 | 410 | 451 => return Err(Outcome::Missing(format!("HTTP {status}"))),
-        _ => return Err(Outcome::Failed(format!("HTTP {status}"))),
-    }
-    let total = res.body().content_length();
-    if total.is_some_and(|t| t > crate::archive::MAX_DOWNLOAD) {
-        return Err(Outcome::Missing(format!("{} MB, too big for a set", total.unwrap_or(0) / 1024 / 1024)));
-    }
-    let mut reader = res.body_mut().as_reader();
-    let mut file = std::fs::File::create(out).map_err(|e| Outcome::Failed(e.to_string()))?;
-    let mut buf = vec![0u8; 64 * 1024];
-    let mut done = 0u64;
-    let mut head = [0u8; 4];
-    loop {
-        let n = reader.read(&mut buf).map_err(|e| Outcome::Failed(e.to_string()))?;
-        if n == 0 {
-            break;
-        }
-        if done < 4 {
-            let take = (4 - done as usize).min(n);
-            head[done as usize..done as usize + take].copy_from_slice(&buf[..take]);
-        }
-        file.write_all(&buf[..n]).map_err(|e| Outcome::Failed(e.to_string()))?;
-        done += n as u64;
-        if done > crate::archive::MAX_DOWNLOAD {
-            return Err(Outcome::Missing("too big for a set".into()));
-        }
-        if !progress(Progress::Bytes { done, total }) {
-            return Err(Outcome::Cancelled);
+        let mut answer = match agent.get(&format!("{url}{beatmap}")).call() {
+            Ok(answer) => answer,
+            Err(e) => {
+                why.push((mirror, e.to_string()));
+                continue;
+            }
+        };
+        heed(mirror, &answer);
+        match answer.status().as_u16() {
+            200 => {
+                let text = answer.body_mut().with_config().limit(LARGEST).read_to_string().unwrap_or_default();
+                if text.trim_start_matches(|c: char| c == '\u{feff}' || c.is_whitespace()).starts_with("osu file format") {
+                    return Ok(Some(text));
+                }
+            }
+            404 | 410 => {}
+            code => why.push((mirror, code.to_string())),
         }
     }
-    file.flush().map_err(|e| Outcome::Failed(e.to_string()))?;
-    if total.is_some_and(|t| t != done) {
-        return Err(Outcome::Failed(format!("cut off after {done} of {} bytes", total.unwrap_or(0))));
+    if why.is_empty() {
+        return Ok(None);
     }
-    // mirrors answer "not found" with JSON or HTML now and then, even with 200
-    if &head != b"PK\x03\x04" || done < 1024 {
-        return Err(Outcome::Missing(NOT_ARCHIVE.into()));
-    }
-    Ok(())
+    Err(Error::known("download-failed", format!("Couldn't get difficulty {beatmap} ({why})", why = in_words(why))))
 }
 
 #[cfg(test)]
@@ -815,226 +434,97 @@ mod tests {
     use super::*;
 
     #[test]
-    fn links() {
-        use Target::*;
-        let cases = [
-            ("https://osu.ppy.sh/beatmapsets/1225016#mania/2549232", Some(Set(1225016))),
-            ("https://osu.ppy.sh/beatmapsets/1225016", Some(Set(1225016))),
-            ("http://osu.ppy.sh/s/39804", Some(Set(39804))),
-            ("https://osu.ppy.sh/b/75", Some(Beatmap(75))),
-            ("https://osu.ppy.sh/beatmaps/2549232?mode=mania", Some(Beatmap(2549232))),
-            ("https://osu.ppy.sh/p/beatmap?b=75&m=0", Some(Beatmap(75))),
-            ("osu://s/39804", Some(Set(39804))),
-            ("osu://b/75", Some(Beatmap(75))),
-            ("osu://dl/39804", Some(Set(39804))),
-            ("  1225016  ", Some(Set(1225016))),
-            ("<https://www.osu.ppy.sh/beatmapsets/7>", Some(Set(7))),
-            ("https://example.com/beatmapsets/1", None),
-            ("https://osu.ppy.sh.example.com/beatmapsets/1", None),
-            ("https://osu.ppy.sh/users/2", None),
-            ("https://osu.ppy.sh/p/beatmap?b=0", None),
-            ("0", None),
-            ("hello", None),
-            ("", None),
-        ];
-        for (line, want) in cases {
-            assert_eq!(parse_link(line), want, "{line}");
+    fn links_of_every_kind() {
+        for line in ["https://osu.ppy.sh/beatmapsets/7#mania/12", "http://www.osu.ppy.sh/s/7", "osu://s/7/", "osu://dl/7", " 7 ", "<HTTPS://osu.ppy.sh/beatmapsets/7?x=1>", "https://osu.ppy.sh/beatmapsets/7/discussion"] {
+            assert_eq!(parse_link(line), Some(Target::Set(7)), "{line}");
+        }
+        for line in ["https://osu.ppy.sh/b/12", "https://osu.ppy.sh/beatmaps/12?mode=mania", "https://osu.ppy.sh/p/beatmap?m=0&b=12", "osu://b/12"] {
+            assert_eq!(parse_link(line), Some(Target::Beatmap(12)), "{line}");
+        }
+        for line in ["", "0", "-7", "map", "https://osu.ppy.sh", "https://osu.ppy.sh/users/7", "https://osu.ppy.sh.example.com/s/7", "https://example.com/s/7", "https://osu.ppy.sh/p/beatmap?b=0", "ftp://osu.ppy.sh/s/7"] {
+            assert_eq!(parse_link(line), None, "{line}");
         }
     }
 
+    /// Only `at` is left to ask.
+    fn only(at: &[usize]) -> AllAsked {
+        std::array::from_fn(|i| Asked { hasnt: !at.contains(&i), ..Asked::default() })
+    }
+
     #[test]
-    fn spreads_over_mirrors_and_rests_them() {
-        let m = Mirrors::default();
-        let fresh = [Tried::No; MIRRORS.len()];
-        // three downloads at once go to three mirrors, best first
-        let a = m.pick(&fresh).unwrap();
-        let b = m.pick(&fresh).unwrap();
-        let c = m.pick(&fresh).unwrap();
-        assert_eq!((a, b, c), (0, 1, 2));
-        m.finished(a, None);
-        // the next set goes where fewest sets went
-        assert_eq!(m.pick(&fresh), Some(3));
-        // a rate limit rests the mirror; sets go elsewhere meanwhile
-        m.finished(b, Some(&Outcome::Limited(Duration::from_secs(30))));
-        let mut seen = Vec::new();
-        while let Some(i) = m.pick(&fresh) {
-            seen.push(i);
+    fn sets_are_spread_over_the_mirrors() {
+        let pool = Pool::default();
+        let new = AllAsked::default();
+        let fast = MIRRORS.iter().filter(|mirror| !mirror.slow).count();
+        let taken: Vec<_> = (0..fast * 2).map_while(|_| pool.take(&new)).collect();
+        assert_eq!(taken, [(0..fast).collect::<Vec<_>>(), (0..fast).collect()].concat());
+        // busy ones are free soon, so the slow one isn't asked, unless it's the only one to have it
+        assert_eq!(pool.take(&new), None);
+        assert!(pool.opens_soon());
+        assert_eq!(pool.take(&only(&[fast])), Some(fast));
+        pool.give_back(2, None);
+        assert_eq!(pool.take(&new), Some(2));
+    }
+
+    #[test]
+    fn the_slow_one_steps_in_when_the_others_cant() {
+        let pool = Pool::default();
+        for mirror in MIRRORS.iter().filter(|mirror| !mirror.slow) {
+            close(mirror.name, Duration::from_secs(5));
         }
-        assert!(!seen.contains(&1), "{seen:?}");
-        // all busy: the next one is free about now; with the others ruled out, when mirror 1 rests
-        // until
-        assert!(m.next_free(&fresh).unwrap() <= Instant::now());
-        let mut only_1 = [Tried::Missing; MIRRORS.len()];
-        only_1[1] = Tried::No;
-        let free = m.next_free(&only_1).unwrap();
-        assert!(free > Instant::now() + Duration::from_secs(25));
-        assert_eq!(m.next_free(&[Tried::Missing; MIRRORS.len()]), None);
-        // a mirror that failed for a set twice isn't tried for it again
-        let mut failed = [Tried::Missing; MIRRORS.len()];
-        failed[0] = Tried::Failed(TRIES);
-        assert_eq!(m.next_free(&failed), None);
-    }
-
-    #[test]
-    fn budget_holds_a_mirror_under_its_limit() {
-        let start = Instant::now();
-        let mut b = Budget::default();
-        // 40 downloads in a minute, the 41st waits for the first to drop out of the window
-        for k in 0..40 {
-            assert!(b.free_at(DOWNLOAD, UNITS_PER_MINUTE, start) <= start, "download {k}");
-            b.spent.push_back((start + Duration::from_millis(k * 100), DOWNLOAD));
+        assert_eq!(pool.take(&AllAsked::default()), None, "that's soon");
+        for mirror in MIRRORS.iter().filter(|mirror| !mirror.slow) {
+            close(mirror.name, Duration::from_secs(100));
         }
-        assert_eq!(b.free_at(DOWNLOAD, UNITS_PER_MINUTE, start), start + WINDOW);
-        // a lookup still fits only when a download's units are free
-        assert!(b.free_at(REQUEST, UNITS_PER_MINUTE, start) > start);
-        // a lower limit stops earlier
-        let mut b = Budget::default();
-        b.spent.push_back((start, DOWNLOAD));
-        assert_eq!(b.free_at(DOWNLOAD, DOWNLOAD, start), start + WINDOW);
-        // a rest wins over a free budget
-        let mut b = Budget::default();
-        b.rest_until = Some(start + Duration::from_secs(90));
-        assert_eq!(b.free_at(REQUEST, UNITS_PER_MINUTE, start), start + Duration::from_secs(90));
+        assert_eq!(pool.take(&AllAsked::default()), Some(5));
     }
 
     #[test]
-    fn mirror_policy_is_local() {
-        assert_eq!(limit("osu.direct"), UNITS_PER_MINUTE);
-        assert!(!off("osu.direct"));
-        assert!(MIRRORS.iter().enumerate().all(|(i, m)| last_resort(i) == m.last_resort));
-    }
-
-    #[test]
-    fn slow_mirrors_only_as_last_resort() {
-        let slow = MIRRORS.iter().position(|m| m.last_resort).unwrap();
-        let m = Mirrors::default();
-        let fresh = [Tried::No; MIRRORS.len()];
-        // the others all busy: the set waits for them
-        let mut seen = Vec::new();
-        while let Some(i) = m.pick(&fresh) {
-            seen.push(i);
-        }
-        assert!(!seen.is_empty() && !seen.contains(&slow), "{seen:?}");
-        // the others don't have the set: the slow one gets it
-        let mut only_slow = [Tried::Missing; MIRRORS.len()];
-        only_slow[slow] = Tried::No;
-        assert_eq!(m.pick(&only_slow), Some(slow));
-        // the others all rest: the slow one too
-        let m = Mirrors::default();
-        for (i, s) in m.state.lock().unwrap().iter_mut().enumerate() {
-            if i != slow {
-                s.rest_until = Some(Instant::now() + Duration::from_secs(60));
-            }
-        }
-        assert_eq!(m.pick(&fresh), Some(slow));
-    }
-
-    #[test]
-    fn a_used_up_hour_doesnt_keep_the_slow_mirror_out() {
-        let slow = MIRRORS.iter().position(|m| m.last_resort).unwrap();
-        let m = Mirrors::default();
-        // only osu.direct and the slow one may have it, and osu.direct's hour is used up
-        let mut tried = [Tried::Missing; MIRRORS.len()];
-        tried[0] = Tried::No;
-        tried[slow] = Tried::No;
-        let long_ago = Instant::now() - Duration::from_secs(120);
-        with_budget("osu.direct", |b, _| b.log.extend((0..180).map(|_| (long_ago, Ask::Set))));
-        assert_eq!(m.pick(&tried), Some(slow));
-        // without the slow one it's a long wait, while other sets needn't wait
-        tried[slow] = Tried::Missing;
-        assert_eq!(m.pick(&tried), None);
-        assert!(m.next_free(&tried).unwrap() > Instant::now() + SOON);
-        assert!(m.free_soon());
-    }
-
-    #[test]
-    fn refusals_rest_a_mirror_after_a_few() {
-        let m = Mirrors::default();
-        let only_0 = {
-            let mut t = [Tried::Missing; MIRRORS.len()];
-            t[0] = Tried::No;
-            t
+    fn a_mirror_in_trouble_is_left_alone() {
+        let pool = Pool::default();
+        let first = only(&[0]);
+        let wait = |pool: &Pool| pool.opens(&first).unwrap().saturating_duration_since(Instant::now()).as_secs_f64().round();
+        let ask = |trouble| {
+            assert_eq!(pool.take(&first), Some(0));
+            pool.give_back(0, Some(&trouble));
+            let wait = wait(&pool);
+            pool.workers()[0].back = None;
+            wait
         };
-        for _ in 0..REFUSALS_TO_REST - 1 {
-            let i = m.pick(&only_0).unwrap();
-            m.finished(i, Some(&Outcome::Missing("HTTP 403".into())));
+        assert_eq!([ask(broken("x")), ask(broken("x"))], [20.0, 40.0]);
+        assert_eq!([ask(Trouble::Forbidden), ask(Trouble::Forbidden), ask(Trouble::Forbidden)], [0.0, 0.0, 300.0]);
+        assert_eq!(ask(Trouble::NotThere(String::new())), 0.0);
+        assert_eq!(ask(Trouble::TooMany(Duration::from_secs(30))), 30.0);
+        assert_eq!(wait(&Pool::default()), 30.0, "that's for all of osu!mate");
+        // broken twice for the same set: no third time
+        assert!(!Asked { broke: TRIES, ..Asked::default() }.may_have());
+        assert_eq!(pool.opens(&only(&[])), None);
+    }
+
+    #[test]
+    fn redirects() {
+        let at = "https://a.example/d/1?x=/y";
+        for (next, whole) in [("https://b.example/f", "https://b.example/f"), ("//b.example/f", "https://b.example/f"), ("/f?z", "https://a.example/f?z"), ("f", "https://a.example/d/f")] {
+            assert_eq!(resolve(at, next).as_deref(), Some(whole));
         }
-        assert_eq!(m.pick(&only_0), Some(0));
-        m.finished(0, Some(&Outcome::Missing("HTTP 403".into())));
-        assert_eq!(m.pick(&only_0), None, "three refusals in a row rest the mirror");
+        assert_eq!(resolve("https://a.example", "f").as_deref(), Some("https://a.example/f"));
+        assert_eq!(resolve(at, "file://f"), None);
     }
 
     #[test]
-    fn user_agent_names_the_app_without_a_url() {
-        assert!(USER_AGENT.starts_with("osu!mate/"));
-        assert!(!USER_AGENT.contains("http") && !USER_AGENT.contains(".com"));
-    }
-
-    #[test]
-    fn osu_direct_gets_its_own_limits() {
-        let start = Instant::now();
-        let mut b = Budget::default();
-        // 20 requests in 5 s, then the next waits for the first to drop out
-        for k in 0..20 {
-            assert!(b.caps_free_at(Ask::Request, &OSU_DIRECT, start) <= start, "request {k}");
-            b.log.push_back((start, Ask::Request));
-        }
-        assert_eq!(b.caps_free_at(Ask::Request, &OSU_DIRECT, start), start + Duration::from_secs(5));
-        // 180 sets an hour: spread out, so only the hourly cap holds them back
-        let mut b = Budget::default();
-        for k in 0..180u64 {
-            b.log.push_back((start + Duration::from_secs(k * 10), Ask::Set));
-        }
-        let now = start + Duration::from_secs(1800);
-        assert_eq!(b.caps_free_at(Ask::Set, &OSU_DIRECT, now), start + Duration::from_secs(3600));
-        // a request or a chart file isn't a set download
-        assert!(b.caps_free_at(Ask::File, &OSU_DIRECT, now) <= now);
-        // other mirrors only have the budget
-        assert!(caps("nekoha.moe").is_empty());
-        assert_eq!(caps("osu.direct").len(), 3);
-    }
-
-    #[test]
-    fn rests_when_the_headers_say_a_limit_is_used_up() {
-        let now = 1_795_640_000;
-        let with = |pairs: &[(&str, u64)]| {
-            let pairs: Vec<(String, u64)> = pairs.iter().map(|(k, v)| (k.to_string(), *v)).collect();
-            limits_wait(move |name| pairs.iter().find(|(k, _)| k == name).map(|(_, v)| *v), now)
-        };
-        // room left: no rest
-        assert_eq!(with(&[("x-download-budget-remaining", 197), ("x-download-budget-reset", now + 600), ("x-ratelimit-remaining", 119), ("x-ratelimit-reset", 60)]), None);
-        // the hour's downloads used up: until the reset (a unix time)
-        assert_eq!(with(&[("x-download-budget-remaining", 0), ("x-download-budget-reset", now + 600)]), Some(Duration::from_secs(600)));
-        // the minute's requests used up (seconds from now), and the burst (the longer one counts)
-        assert_eq!(with(&[("x-ratelimit-remaining", 0), ("x-ratelimit-reset", 42), ("x-ratelimit-burst-remaining", 0), ("x-ratelimit-burst-reset", 5)]), Some(Duration::from_secs(42)));
-        // under 256 MB left today: until the day is over
-        assert_eq!(with(&[("x-download-budget-bytes-remaining", 1000), ("x-download-budget-bytes-reset", now + 7200)]), Some(Duration::from_secs(7200)));
-    }
-
-    #[test]
-    fn redirects_stay_on_https() {
-        let base = "https://osu.direct/api/d/39804";
-        assert_eq!(redirect_target(base, "https://storage.osu.direct/a.osz?x=1").as_deref(), Some("https://storage.osu.direct/a.osz?x=1"));
-        assert_eq!(redirect_target(base, "/d/39804").as_deref(), Some("https://osu.direct/d/39804"));
-        assert_eq!(redirect_target(base, "//cdn.example/x").as_deref(), Some("https://cdn.example/x"));
-        assert_eq!(redirect_target(base, "file.osz").as_deref(), Some("https://osu.direct/api/d/file.osz"));
-        assert_eq!(redirect_target(base, "http://plain.example/x"), None);
-    }
-
-    /// The mirrors and lookups answer with this user agent (needs the internet).
-    #[test]
-    #[ignore]
-    fn mirrors_answer() {
+    #[ignore = "asks the real mirrors"]
+    fn real_mirrors() {
         assert_eq!(set_of_beatmap(75).unwrap(), 1);
-        let dir = std::env::temp_dir().join(format!("osu-mate-mirrors-{}", std::process::id()));
-        // OSU_MATE_MIRRORS=osu.direct,nekoha.moe: only those
-        let only = std::env::var("OSU_MATE_MIRRORS").ok();
-        for mirror in MIRRORS.iter().filter(|m| only.as_ref().is_none_or(|o| o.split(',').any(|n| n == m.name))) {
-            let out = dir.join(format!("{}.part", mirror.name));
-            std::fs::create_dir_all(&dir).unwrap();
-            let r = fetch(&download_agent(Duration::from_secs(120)), mirror.name, &(mirror.url)(1), &out, &mut |_| true);
-            println!("{}: {r:?}", mirror.name);
+        assert!(download_chart(&chart_agent(), 75, 1).unwrap().unwrap().contains("[HitObjects]"));
+        let folder = std::env::temp_dir().join(format!("osu-mate-mirrors-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let agent: ureq::Agent = config(Duration::from_secs(120)).max_redirects(0).build().into();
+        for mirror in &MIRRORS {
+            let file = folder.join(mirror.name);
+            let loaded = fetch(&agent, mirror.name, mirror.url.replace("{}", "1"), &file, &mut |_| true);
+            println!("{}: {:?}, {:?}", mirror.name, loaded, check_set(&file, 1));
         }
-        let _ = std::fs::remove_dir_all(&dir);
+        println!("{:?}", download_set(1, &folder, &Pool::default(), |_| true).unwrap());
+        fs::remove_dir_all(folder).ok();
     }
 }

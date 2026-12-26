@@ -268,7 +268,7 @@ fn dec(s: &str) -> String {
 
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
-        .user_agent(crate::downloads::USER_AGENT)
+        .user_agent(crate::mirrors::USER_AGENT)
         .timeout_global(Some(Duration::from_secs(20)))
         .https_only(cfg!(not(test)))
         .http_status_as_error(false)

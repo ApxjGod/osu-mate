@@ -57,7 +57,7 @@ impl Trial {
     /// An archive from a mirror, of one of `SETS` that's not in `owned`.
     fn archive(&self, owned: &[u64]) -> Archive {
         let set = SETS.into_iter().find(|set| !owned.contains(&u64::from(*set))).expect("the library has all the test sets");
-        let (path, mirror) = crate::downloads::download_set(set, &self.dir.join("download"), &crate::downloads::Mirrors::default(), |_| true).unwrap();
+        let (path, mirror) = crate::downloads::download_set(set, &self.dir.join("download"), &crate::downloads::Pool::default(), |_| true).unwrap();
         println!("set {set} from {mirror}");
         let mut zip = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
         let mut files = HashMap::new();

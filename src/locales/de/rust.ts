@@ -113,6 +113,7 @@ export const rust: Record<string, string> = {
   "That isn't tosu.": "Das ist nicht tosu.",
   "That file isn't tosu.": "Diese Datei ist nicht tosu.",
   "tosu wasn't found. Pick tosu.exe in Settings.": "tosu wurde nicht gefunden. Wähle tosu.exe in den Einstellungen.",
+  "osu!stable can only be started from osu!mate on Windows.": "osu!stable lässt sich nur unter Windows aus osu!mate starten.",
   // tries at maps (attempts.rs)
   "That try doesn't look right.": "Dieser Versuch sieht nicht richtig aus.",
   "That isn't a clip OBS saved.": "Das ist kein Clip, den OBS gespeichert hat.",
