@@ -11,7 +11,7 @@
  *  - the random looks lazer gives every object (StatelessRNG, seeded by its time).
  */
 import type { CatchChartData, ChartData } from "../../lib/types";
-import { bound, upper } from "../taiko/chart";
+import { firstAfter as upper, firstFrom as bound } from "../../lib/sorted";
 
 export { bound, upper };
 

@@ -1,298 +1,181 @@
-/* chart.ts — an osu!taiko chart for the playfield (built in src-tauri/src/taiko.rs the way lazer
- * builds it), with what's played over it as a timeline — lazer's autoplay, or a replay judged by
- * lib/taiko-replay: when each drum key is hit, when and how each object is judged, how far each
- * swell has got. The skins animate from it. */
+/* chart.ts: an osu!taiko chart for the playfield, and what became of everything on it: autoplay plays it,
+ * or a replay does. */
+import { GREAT, type Result } from "../../lib/replay";
+import { firstAfter } from "../../lib/sorted";
 import type { TaikoReplay } from "../../lib/taiko-replay";
 import type { ChartData } from "../../lib/types";
+import { Combo } from "../flashlight";
+import { Rhythm } from "../rhythm";
 
-export const CENTRE = 0;
-export const RIM = 1;
-export const ROLL = 2;
-export const SWELL = 3;
+/** what the Rust side calls the kinds of objects, and how many numbers it sends for each */
+const [, RIM, ROLL, SWELL] = [0, 1, 2, 3];
+const FIELDS = 5;
+const STRONG_BIT = 1;
+const KIAI_BIT = 2;
 
-/** lazer's TaikoAction, as bits */
-export const LEFT_CENTRE = 1;
-export const RIGHT_CENTRE = 2;
-export const LEFT_RIM = 4;
-export const RIGHT_RIM = 8;
-export const KEYS = [LEFT_CENTRE, RIGHT_CENTRE, LEFT_RIM, RIGHT_RIM] as const;
+/** The drum's four keys, as they come from a replay and from autoplay (there as bits). */
+export type Key = "leftCentre" | "rightCentre" | "leftRim" | "rightRim";
+const KEYS: readonly Key[] = ["leftCentre", "rightCentre", "leftRim", "rightRim"];
 
-/** a note's result */
-export const GREAT = 0;
-export const OK = 1;
-export const MISSED = 2;
-export type HitResult = typeof GREAT | typeof OK | typeof MISSED;
+/** The strip is this high, and everything else is measured by it. */
+export const STRIP = 200;
+export const MIDDLE = STRIP / 2;
+/** the drum's part of it at its left */
+export const DRUM = 180;
+/** where notes have to be hit */
+export const TARGET = DRUM - 24 + MIDDLE;
+/** how large a note is; a strong one is `STRONG` times that */
+export const NOTE = 0.475;
+export const STRONG = 1 / 0.65;
 
-/** TaikoHitObject.DEFAULT_SIZE: a hit's size, of the playfield's height */
-export const DEFAULT_SIZE = 0.475;
-/** TaikoStrongableHitObject.STRONG_SCALE */
-export const STRONG_SCALE = 1 / 0.65;
-/** TaikoPlayfield.BASE_HEIGHT, INPUT_DRUM_WIDTH; the hit target sits 24 units left of the
- * right area's start, centred on a 200-unit-wide box */
-export const BASE_HEIGHT = 200;
-export const INPUT_DRUM_WIDTH = 180;
-export const HIT_X = INPUT_DRUM_WIDTH - 24 + BASE_HEIGHT / 2;
-
-/** First index whose value is ≥ t in a sorted array. */
-export function bound(a: ArrayLike<number>, t: number, stride = 1): number {
-  let lo = 0;
-  let hi = Math.floor(a.length / stride);
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (a[mid * stride] < t) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
-}
-
-/** First index whose value is > t in a sorted array. */
-export function upper(a: ArrayLike<number>, t: number, stride = 1): number {
-  let lo = 0;
-  let hi = Math.floor(a.length / stride);
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (a[mid * stride] <= t) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
-}
-
-export interface Beat {
-  /** when the beat lands */
+interface Timed {
+  id: number;
   time: number;
-  index: number;
-  length: number;
-  meter: number;
+  end: number;
+  /** how fast it comes along, times the usual */
+  pace: number;
+  kiai: boolean;
 }
+/** All times of what happened are Infinity if it didn't. */
+export interface Note extends Timed {
+  kind: "note";
+  rim: boolean;
+  strong: boolean;
+  hitAt: number;
+  missedAt: number;
+  /** when a strong one's second key came */
+  bothAt: number;
+  result: Result;
+}
+export interface Tick {
+  time: number;
+  pace: number;
+  hitAt: number;
+  missedAt: number;
+  /** hit with a rim key */
+  rim: boolean;
+}
+export interface Roll extends Timed {
+  kind: "roll";
+  strong: boolean;
+  ticks: Tick[];
+}
+export interface Swell extends Timed {
+  kind: "swell";
+  needed: number;
+  presses: readonly number[];
+  overAt: number;
+  cleared: boolean;
+}
+export type TaikoObject = Note | Roll | Swell;
+
+const orNever = (t: number): number => (Number.isNaN(t) ? Infinity : t);
+const isNote = (object: TaikoObject): object is Note => object.kind === "note";
+const isRoll = (object: TaikoObject): object is Roll => object.kind === "roll";
+
+/** every so many notes in a row there's something to cheer about */
+const CHEER = 50;
 
 export class TaikoChart {
-  readonly n: number;
-  readonly time: Float64Array;
-  readonly end: Float64Array;
-  readonly kind: Uint8Array;
-  readonly strong: Uint8Array;
-  readonly kiai: Uint8Array;
-  /** swells: hits needed */
-  readonly hits: Uint32Array;
-  /** drum rolls: their ticks are ticks[tickFrom[i] .. tickFrom[i + 1]) */
-  readonly tickFrom: Uint32Array;
-  readonly tickTo: Uint32Array;
-  readonly ticks: Float64Array;
-  /** [time, multiplier] */
-  private readonly scrollT: Float64Array;
-  private readonly scrollM: Float64Array;
-  readonly barTime: Float64Array;
-  readonly barMajor: Uint8Array;
-  /** per key (KEYS order): press times */
-  keyPresses: Float64Array[] = [];
-  /** notes: when they were hit, NaN if they weren't */
-  hitAt: Float64Array = new Float64Array(0);
-  /** notes: when they were missed, NaN if they weren't */
-  missAt: Float64Array = new Float64Array(0);
-  /** notes: their result once judged (GREAT, OK, MISSED), -1 for the rest */
-  result: Int8Array = new Int8Array(0);
-  /** strong notes: when the second key landed, NaN if it didn't */
-  strongAt: Float64Array = new Float64Array(0);
-  /** drum roll ticks: when they were hit or missed (NaN if they weren't), and whether a rim key hit them */
-  tickAt: Float64Array = new Float64Array(0);
-  tickMissAt: Float64Array = new Float64Array(0);
-  tickRim: Uint8Array = new Uint8Array(0);
-  /** swells: when they're cleared (or missed, at their end); NaN for others */
-  judged: Float64Array = new Float64Array(0);
-  /** hits (centre / rim) that kept the combo going, and misses that broke it, by time */
-  hitTimes: Float64Array = new Float64Array(0);
-  missTimes: Float64Array = new Float64Array(0);
-  /** goes up whenever what's played changes (renderers keep things worked out from it) */
-  version = 0;
-  private swellPresses = new Map<number, number[]>();
-  /** the furthest any object scrolls into view ahead of its time, as a share of the time range */
-  readonly maxAhead: number;
-  private readonly beats: number[];
-  private readonly kiaiSections: number[];
+  readonly rhythm: Rhythm;
+  readonly objects: readonly TaikoObject[];
+  readonly times: Float64Array;
+  /** how long the longest object lasts, ms */
+  readonly longest: number;
+  /** the slowest object's pace, at most 1 */
+  readonly slowest: number;
+  readonly bars: readonly { pace: number; major: boolean }[];
+  readonly barTimes: Float64Array;
 
-  constructor(d: ChartData) {
-    const t = d.taiko!;
-    const o = t.objects;
-    const n = o.length / 5;
-    this.n = n;
-    this.time = new Float64Array(n);
-    this.end = new Float64Array(n);
-    this.kind = new Uint8Array(n);
-    this.strong = new Uint8Array(n);
-    this.kiai = new Uint8Array(n);
-    this.hits = new Uint32Array(n);
-    this.tickFrom = new Uint32Array(n);
-    this.tickTo = new Uint32Array(n);
-    this.ticks = Float64Array.from(t.ticks);
-    const rolls: number[] = [];
-    for (let i = 0; i < n; i++) {
-      this.time[i] = o[i * 5];
-      this.kind[i] = o[i * 5 + 1];
-      this.end[i] = o[i * 5 + 2];
-      this.strong[i] = o[i * 5 + 3] & 1;
-      this.kiai[i] = (o[i * 5 + 3] >> 1) & 1;
-      if (this.kind[i] === SWELL) this.hits[i] = o[i * 5 + 4];
-      if (this.kind[i] === ROLL) {
-        this.tickFrom[i] = o[i * 5 + 4];
-        rolls.push(i);
+  presses!: Readonly<Record<Key, Float64Array>>;
+  combo!: Combo;
+  /** when notes were hit */
+  hits!: Float64Array;
+  /** when a skin's mascot is happy: at every 50th note in a row and after swells */
+  cheers!: Float64Array;
+  private readonly autoplay: readonly number[];
+
+  constructor(data: ChartData) {
+    const { objects, ticks, scroll, bars, presses } = data.taiko!;
+    const pace = (t: number): number => scroll[Math.max(0, firstAfter(scroll, t, 2) - 1) * 2 + 1] ?? 1;
+    const starts = Array.from({ length: objects.length / FIELDS }, (_, i) => i * FIELDS);
+    const rolls = starts.filter((at) => objects[at + 1] === ROLL);
+    this.rhythm = new Rhythm(data);
+    this.objects = starts.map((at, id): TaikoObject => {
+      const [time, kind, end, flags, extra] = objects.slice(at, at + FIELDS);
+      const timed: Timed = { id, time, end, pace: pace(time), kiai: (flags & KIAI_BIT) > 0 };
+      const strong = (flags & STRONG_BIT) > 0;
+      if (kind === SWELL) return { ...timed, kind: "swell", needed: extra, presses: [], overAt: end, cleared: false };
+      if (kind !== ROLL) return { ...timed, kind: "note", rim: kind === RIM, strong, hitAt: time, missedAt: Infinity, bothAt: Infinity, result: GREAT };
+      const next = rolls[rolls.indexOf(at) + 1];
+      const own = ticks.slice(extra, next === undefined ? undefined : objects[next + 4]);
+      return { ...timed, kind: "roll", strong, ticks: own.map((tick) => ({ time: tick, pace: pace(tick), hitAt: tick, missedAt: Infinity, rim: false })) };
+    });
+    this.times = Float64Array.from(this.objects, ({ time }) => time);
+    this.longest = this.objects.reduce((most, { time, end }) => Math.max(most, end - time), 0);
+    this.slowest = Math.max(1e-3, this.objects.reduce((least, object) => Math.min(least, object.pace), 1));
+    this.barTimes = Float64Array.from({ length: bars.length / 2 }, (_, i) => bars[i * 2]);
+    this.bars = Array.from(this.barTimes, (time, i) => ({ pace: pace(time), major: bars[i * 2 + 1] > 0 }));
+    this.autoplay = presses;
+    this.playedBy(null);
+  }
+
+  get notes(): Note[] {
+    return this.objects.filter(isNote);
+  }
+
+  /** What happens to everything from now on: a replay's play, or autoplay's. */
+  playedBy(replay: TaikoReplay | null): void {
+    if (replay) this.follow(replay);
+    else this.playAll();
+    const judged = this.notes.map(({ hitAt, missedAt }): [number, number] => (hitAt < Infinity ? [hitAt, 1] : [missedAt, -1])).filter(([time]) => time < Infinity);
+    this.combo = new Combo(judged);
+    this.hits = Float64Array.from(judged.filter(([, change]) => change > 0), ([time]) => time).sort();
+
+    const cheers: number[] = [];
+    let row = 0;
+    const swells = this.objects.flatMap((object): [number, number][] => (object.kind === "swell" && object.cleared ? [[object.overAt, CHEER]] : []));
+    for (const [time, change] of [...judged, ...swells].sort(([a], [b]) => a - b)) {
+      row = change < 0 ? 0 : row + 1;
+      if (change === CHEER || (row && row % CHEER === 0)) cheers.push(time);
+    }
+    this.cheers = Float64Array.from(cheers);
+  }
+
+  private follow(replay: TaikoReplay): void {
+    this.presses = Object.fromEntries(KEYS.map((key, i) => [key, replay.keyPresses[i]])) as Record<Key, Float64Array>;
+    const results = new Map(replay.judgements.map(({ obj, result }) => [obj, result]));
+    for (const object of this.objects) {
+      const { id } = object;
+      if (isNote(object)) {
+        Object.assign(object, { hitAt: orNever(replay.hitAt[id]), missedAt: orNever(replay.missAt[id]), bothAt: orNever(replay.strongAt[id]), result: results.get(id) ?? GREAT });
+      } else if (object.kind === "swell") {
+        Object.assign(object, { presses: replay.swellPressTimes(id).slice(0, object.needed), overAt: replay.swellAt[id], cleared: replay.cleared[id] > 0 });
       }
     }
-    rolls.forEach((r, k) => (this.tickTo[r] = k + 1 < rolls.length ? this.tickFrom[rolls[k + 1]] : this.ticks.length));
-
-    const s = t.scroll;
-    this.scrollT = new Float64Array(s.length / 2);
-    this.scrollM = new Float64Array(s.length / 2);
-    for (let i = 0; i < s.length; i += 2) {
-      this.scrollT[i / 2] = s[i];
-      this.scrollM[i / 2] = s[i + 1];
-    }
-    const b = t.bars;
-    this.barTime = new Float64Array(b.length / 2);
-    this.barMajor = new Uint8Array(b.length / 2);
-    for (let i = 0; i < b.length; i += 2) {
-      this.barTime[i / 2] = b[i];
-      this.barMajor[i / 2] = b[i + 1];
-    }
-
-    this.autoplay = t.presses;
-    this.setPlay(null);
-
-    let ahead = 1;
-    for (let i = 0; i < n; i++) ahead = Math.max(ahead, 1 / Math.max(1e-3, this.multiplier(this.time[i])));
-    this.maxAhead = ahead;
-    this.beats = d.beats;
-    this.kiaiSections = d.kiai;
+    this.objects.filter(isRoll).flatMap(({ ticks }) => ticks).forEach((tick, i) => {
+      Object.assign(tick, { hitAt: orNever(replay.tickAt[i]), missedAt: orNever(replay.tickMissAt[i]), rim: replay.tickRim[i] > 0 });
+    });
   }
 
-  /** autoplay: [time, keys, object] */
-  private readonly autoplay: number[];
-
-  /** Plays a judged replay over the chart, or autoplay again (null). */
-  setPlay(r: TaikoReplay | null): void {
-    const n = this.n;
-    this.version++;
-    if (r) {
-      this.keyPresses = [...r.keyPresses];
-      this.hitAt = r.hitAt;
-      this.missAt = r.missAt;
-      // the replay's results are lazer's (Great 1, Ok 3, Miss 5)
-      this.result = Int8Array.from(r.hitAt, (at, i) => (Number.isNaN(at) ? (Number.isNaN(r.missAt[i]) ? -1 : MISSED) : r.judgements.find((j) => j.obj === i)!.result === 1 ? GREAT : OK));
-      this.strongAt = r.strongAt;
-      this.tickAt = r.tickAt;
-      this.tickMissAt = r.tickMissAt;
-      this.tickRim = r.tickRim;
-      this.swellPresses = new Map();
-      this.judged = new Float64Array(n).fill(NaN);
-      for (let i = 0; i < n; i++) {
-        if (this.kind[i] !== SWELL) continue;
-        this.swellPresses.set(i, r.swellPressTimes(i));
-        this.judged[i] = r.swellAt[i];
+  /** Autoplay hits everything on time, and strong notes with both keys. */
+  private playAll(): void {
+    const keys = KEYS.map((): number[] => []);
+    const onSwell = new Map<number, number[]>();
+    for (let i = 0; i < this.autoplay.length; i += 3) {
+      const [time, bits, id] = this.autoplay.slice(i, i + 3);
+      keys.forEach((times, key) => bits & (1 << key) && times.push(time));
+      if (this.objects[id]?.kind === "swell") onSwell.set(id, [...(onSwell.get(id) ?? []), time]);
+    }
+    this.presses = Object.fromEntries(KEYS.map((key, i) => [key, Float64Array.from(keys[i])])) as Record<Key, Float64Array>;
+    for (const object of this.objects) {
+      if (isNote(object)) Object.assign(object, { hitAt: object.time, missedAt: Infinity, bothAt: object.strong ? object.time : Infinity, result: GREAT });
+      else if (isRoll(object)) for (const tick of object.ticks) Object.assign(tick, { hitAt: tick.time, missedAt: Infinity, rim: false });
+      else {
+        const presses = (onSwell.get(object.id) ?? []).slice(0, object.needed);
+        const cleared = presses.length >= object.needed;
+        Object.assign(object, { presses, cleared, overAt: (cleared && presses[presses.length - 1]) || object.end });
       }
-    } else {
-      // autoplay hits everything on time, both keys on strong notes
-      const p = this.autoplay;
-      const keys: number[][] = [[], [], [], []];
-      this.swellPresses = new Map();
-      for (let i = 0; i < p.length; i += 3) {
-        const time = p[i];
-        const obj = p[i + 2];
-        KEYS.forEach((key, j) => p[i + 1] & key && keys[j].push(time));
-        if (this.kind[obj] === SWELL) {
-          let list = this.swellPresses.get(obj);
-          if (!list) this.swellPresses.set(obj, (list = []));
-          list.push(time);
-        }
-      }
-      this.keyPresses = keys.map((k) => Float64Array.from(k));
-      this.hitAt = new Float64Array(n).fill(NaN);
-      this.missAt = new Float64Array(n).fill(NaN);
-      this.result = new Int8Array(n).fill(-1);
-      this.strongAt = new Float64Array(n).fill(NaN);
-      this.judged = new Float64Array(n).fill(NaN);
-      for (let i = 0; i < n; i++) {
-        if (this.kind[i] <= RIM) {
-          this.hitAt[i] = this.time[i];
-          this.result[i] = GREAT;
-          if (this.strong[i]) this.strongAt[i] = this.time[i];
-        } else if (this.kind[i] === SWELL) {
-          const list = this.swellPresses.get(i) ?? [];
-          this.judged[i] = list.length >= this.hits[i] && list.length ? list[list.length - 1] : this.end[i];
-        }
-      }
-      this.tickAt = Float64Array.from(this.ticks);
-      this.tickMissAt = new Float64Array(this.ticks.length).fill(NaN);
-      this.tickRim = new Uint8Array(this.ticks.length);
     }
-    const hits: number[] = [];
-    const misses: number[] = [];
-    for (let i = 0; i < n; i++) {
-      if (!Number.isNaN(this.hitAt[i])) hits.push(this.hitAt[i]);
-      else if (!Number.isNaN(this.missAt[i])) misses.push(this.missAt[i]);
-    }
-    this.hitTimes = Float64Array.from(hits).sort();
-    this.missTimes = Float64Array.from(misses).sort();
-  }
-
-  /** The scroll multiplier in effect at a time (the first one before any). */
-  multiplier(time: number): number {
-    const i = upper(this.scrollT, time);
-    return this.scrollM[Math.max(0, i - 1)] ?? 1;
-  }
-
-  /** How many hits a swell had by `t`. */
-  swellHits(i: number, t: number): number {
-    const list = this.swellPresses.get(i);
-    if (!list) return 0;
-    return Math.min(this.hits[i], upper(list, t));
-  }
-
-  /** The swell's press times. */
-  swellPressTimes(i: number): number[] {
-    return this.swellPresses.get(i) ?? [];
-  }
-
-  /** Index of the latest press of a key at or before `t`, or -1. */
-  lastPress(key: number, t: number): number {
-    return upper(this.keyPresses[key], t) - 1;
-  }
-
-  /** Whether `t` is in a kiai section. */
-  inKiai(t: number): boolean {
-    const k = this.kiaiSections;
-    for (let i = 0; i < k.length; i += 2) if (t >= k[i] && t < k[i + 1]) return true;
-    return false;
-  }
-
-  /** Kiai sections as [start, end] pairs. */
-  get kiaiRanges(): number[] {
-    return this.kiaiSections;
-  }
-
-  /** The beat at or before `t` (lazer's BeatSyncedContainer), or null before the first timing point. */
-  beatAt(t: number): Beat | null {
-    const b = this.beats;
-    if (!b.length) return null;
-    let i = 0;
-    while (i + 3 < b.length && b[i + 3] <= t) i += 3;
-    const start = b[i];
-    const length = b[i + 1];
-    const meter = b[i + 2] || 4;
-    if (!(length > 0)) return null;
-    const index = Math.floor((t - start) / length);
-    return { time: start + index * length, index, length, meter };
-  }
-
-  /** The combo at `t`: hits since the last miss (lazer's combo counts notes only). */
-  combo(t: number): number {
-    const miss = upper(this.missTimes, t) - 1;
-    return upper(this.hitTimes, t) - (miss < 0 ? 0 : upper(this.hitTimes, this.missTimes[miss]));
-  }
-
-  /** Whether the latest note judged by `t` was a miss. */
-  missedLast(t: number): boolean {
-    const miss = upper(this.missTimes, t) - 1;
-    if (miss < 0) return false;
-    const hit = upper(this.hitTimes, t) - 1;
-    return hit < 0 || this.hitTimes[hit] <= this.missTimes[miss];
   }
 }

@@ -1,459 +1,260 @@
-/* playfield.ts — the osu!taiko playfield in a lazer skin, laid out and scrolled the way lazer does
- * it (MIT, ppy Pty Ltd):
- *
- *  - TaikoPlayfieldAdjustmentContainer: 200 units tall, scaled to the canvas height (taller on
- *    very wide canvases, shorter on narrow ones), its top 135/480 of the way down; the time range
- *    from the aspect ratio (stable's 640 → 160 px in 6000 ms, divided by 1.4);
- *  - TaikoPlayfield: the input drum's 180 units on the left, the hit target 24 units left of the
- *    right area's edge; hit objects masked to the right area until they're hit (then they fly
- *    over everything), bar lines behind them;
- *  - OverlappingScrollAlgorithm: everything moves at the multiplier of its own time;
- *  - DrawableHit: a hit note jumps up and falls away, shrinking and fading; a missed one scrolls
- *    on and fades out in 100 ms; drum roll ticks send up small notes of their own
- *    (DrawableFlyingHit) in the colour that hit them; swells stop at the hit target;
- *  - TaikoPlayfield.OnNewResult: every judged note gets an explosion and a judgement for its
- *    result (Great, Ok, Miss), a strong note's second key a bigger explosion;
- *  - TaikoModHidden: notes and drum roll ticks fade out over the first 0.375 of their way in (hit,
- *    they stay gone);
- *  - TaikoModFlashlight: black but for a circle a little past the hit target, 200 units across at
- *    first, smaller at 100 and 200 combo, bigger in breaks. (Easy and Hard Rock come built into
- *    the chart.)
- *
- * The skin renderers (triangles.ts, argon.ts, legacy.ts) draw the pieces; this decides where and
- * when, from the timeline of what's played (chart.ts: autoplay or a replay).
- */
-import { pixelRatio } from "../render-scale";
+/* playfield.ts: the osu!taiko playfield. It knows where everything is at any time of the song, going by
+ * osu!lazer's sizes, speeds and timing (MIT, ppy Pty Ltd); the skin draws it. */
 import type { Mod } from "../../lib/mods";
+import { firstAfter, firstFrom } from "../../lib/sorted";
+import type { TaikoReplay } from "../../lib/taiko-replay";
 import type { ChartData } from "../../lib/types";
 import { breakPeriods, Combo, comboScale, drawCircleLight, FlashlightSize, type FlashlightSpec } from "../flashlight";
-import type { TaikoReplay } from "../../lib/taiko-replay";
-import { BASE_HEIGHT, bound, CENTRE, DEFAULT_SIZE, HIT_X, INPUT_DRUM_WIDTH, RIM, ROLL, STRONG_SCALE, SWELL, TaikoChart, upper, type HitResult } from "./chart";
+import { layer } from "../paint";
+import { fitCanvas } from "../playfield";
+import { clamp, ease, share, tween } from "../tween";
+import { DRUM, MIDDLE, NOTE, type Note, type Roll, STRIP, STRONG, type Swell, TaikoChart, type TaikoObject, TARGET } from "./chart";
+import type { HitLook, Scene, TaikoSkin } from "./skin";
 
-/** stable's game field is 480 tall */
-const STABLE_HEIGHT = 480;
-const MAX_ASPECT = 16 / 9;
-const MIN_ASPECT = 5 / 4;
-/** TaikoBeatmapConverter.VELOCITY_MULTIPLIER */
-const VELOCITY_MULTIPLIER = 1.4;
+/** how high osu!lazer's and osu!stable's screens are */
+const LAZER = 768;
+const STABLE = 480;
+/** the strip's top on stable's */
+const TOP = 135;
+/** the strip is this much of the screen; other shapes of canvas get another size, up to a third */
+const SHAPES = { narrow: 5 / 4, wide: 16 / 9 };
+const LARGEST = 1 / 3;
+/** notes come this much faster than their beatmap says */
+const FASTER = 1.4;
 
-export interface TaikoFrame {
-  ctx: CanvasRenderingContext2D;
-  /** song time, ms */
-  t: number;
-  rate: number;
-  chart: TaikoChart;
-  /** playfield width, units */
-  width: number;
-  /** canvas pixels per unit */
-  scale: number;
-  /** device pixels per unit (canvas doesn't scale blur radii) */
-  px: number;
-  /** the playfield's top, in units from the canvas top */
-  top: number;
-  /** the canvas height, in units */
-  canvasHeight: number;
-}
+/** how long after a note was hit there's still something of it, ms */
+const HIT_SHOWS = 1200;
+/** a press can be this much later than its note, ms */
+const LATE = 200;
 
-/** A hit note (or a drum roll's flying note), centred on (x, y). */
-export interface HitPiece {
-  /** the object (-1 for flying notes) */
-  i: number;
-  x: number;
-  y: number;
-  /** diameter */
-  size: number;
-  rim: boolean;
-  strong: boolean;
-  /** when it was hit (NaN while it isn't) */
-  hitAt: number;
-}
+/** a note that's hit goes up, then falls down twice as long, ms */
+const UP = { ms: 300, height: 200 };
+const FALL = { ms: 600, height: 600 };
+const FLIES = 800;
+/** how long things take to go, ms */
+const GOES = 100;
+const BAR_GOES = 150;
+const TICK_GOES = 200;
+const SWELL_GOES = { cleared: 660, missed: 300 };
+/** a swell comes above the drum this long before it begins */
+const SWELL_RISES = 100;
 
-export interface RollPiece {
-  i: number;
-  /** the head's centre */
-  x: number;
-  y: number;
-  /** head to tail */
+/** a roll gets this much hotter with each tick */
+const HEAT = 1 / 5;
+
+/** Hidden: gone after this much of the way */
+const HIDES = 0.375;
+
+/** Flashlight: the light and where its middle is, from the canvas's top left */
+const LIGHT: FlashlightSpec = { size: 200, breakScale: 2.5, comboScale, speed: 1.875 / 1000 };
+const LIGHT_AT = 208 * 1.6;
+const LIGHT_SOFT = 1.4;
+
+/** Real ms since something, if it has happened. */
+const since = ({ t, rate }: Scene, at: number): number | undefined => (at <= t ? (t - at) / rate : undefined);
+const sizeOf = (strong: boolean): number => STRIP * NOTE * (strong ? STRONG : 1);
+
+/** How things scroll at one size of the canvas. */
+interface Way {
+  /** how long the usual pace takes from the right edge to the target, ms */
+  takes: number;
+  /** how long that way is */
   length: number;
-  /** the body's height */
-  height: number;
-  strong: boolean;
-  /** 0 idle → 1 engaged (lazer turns rolls darker as ticks are hit, back as they're missed) */
-  engaged: number;
 }
-
-export interface TickPiece {
-  x: number;
-  y: number;
-  /** the tick drawable's size (its piece is a share of it) */
-  size: number;
-  first: boolean;
-  strong: boolean;
-  hitAt: number;
-}
-
-export interface SwellPiece {
-  i: number;
-  x: number;
-  y: number;
-  size: number;
-  /** hits so far, of `required` */
-  hits: number;
-  required: number;
-  start: number;
-  end: number;
-  /** when it was cleared or missed */
-  judgedAt: number;
-  cleared: boolean;
-}
-
-/** A judged note: explosions, judgements. */
-export interface HitEvent {
-  i: number;
-  /** when it was judged */
-  at: number;
-  result: HitResult;
-  rim: boolean;
-  /** a strong note */
-  strong: boolean;
-  /** when its second key landed, NaN if it didn't (by now) */
-  strongAt: number;
-  kiai: boolean;
-}
-
-export interface TaikoRenderer {
-  /** legacy: the scrolling strip above the playfield (taiko-slider) */
-  scroller?(f: TaikoFrame): void;
-  backgroundRight(f: TaikoFrame): void;
-  backgroundLeft(f: TaikoFrame): void;
-  drum(f: TaikoFrame): void;
-  /** legacy: pippidon */
-  mascot?(f: TaikoFrame): void;
-  kiaiGlow?(f: TaikoFrame): void;
-  explosion(f: TaikoFrame, e: HitEvent): void;
-  hitTarget(f: TaikoFrame): void;
-  barLine(f: TaikoFrame, x: number, major: boolean): void;
-  hit(f: TaikoFrame, h: HitPiece): void;
-  roll(f: TaikoFrame, r: RollPiece): void;
-  tick(f: TaikoFrame, k: TickPiece): void;
-  swell(f: TaikoFrame, s: SwellPiece): void;
-  kiaiExplosion?(f: TaikoFrame, e: HitEvent): void;
-  judgement?(f: TaikoFrame, e: HitEvent): void;
-}
-
-/** How long a judged hit's explosion / judgement can show, ms. */
-const EVENT_LIFE = 1200;
-/** DrawableHit: up 200 units in 300 ms, then down 400 in 600; faded out over 800 ms */
-const GRAVITY_TIME = 300;
-const GRAVITY_HEIGHT = 200;
-const HIT_FADE = 800;
-/** TaikoModHidden: fading from the moment it comes in, over this share of its way */
-const HD_FADE = 0.375;
-/** TaikoModFlashlight: where it sits (osu!stable's 208 × 1.6, both ways, in units) */
-const FLASHLIGHT: FlashlightSpec = { size: 200, breakScale: 2.5, comboScale, speed: 1.875 / 1000 };
-const FL_POSITION = 208 * 1.6;
-const FL_SMOOTHNESS = 1.4;
 
 export class TaikoPlayfield {
   readonly chart: TaikoChart;
-  /** the longest any object lasts, so ones that started long ago are still looked at */
-  private readonly maxSpan: number;
   private hidden = false;
   private light: FlashlightSize | null = null;
+  private perfect?: Combo;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
     readonly data: ChartData,
-    private renderer: TaikoRenderer,
+    private skin: TaikoSkin,
   ) {
     this.chart = new TaikoChart(data);
-    let span = 0;
-    for (let i = 0; i < this.chart.n; i++) span = Math.max(span, this.chart.end[i] - this.chart.time[i]);
-    this.maxSpan = span;
   }
 
-  setRenderer(r: TaikoRenderer): void {
-    this.renderer = r;
+  setSkin(skin: TaikoSkin): void {
+    this.skin = skin;
   }
 
-  /** Plays a judged replay (lib/taiko-replay) instead of autoplay, or autoplay again (null). */
-  setPlay(r: TaikoReplay | null): void {
-    this.chart.setPlay(r);
+  /** Shows a replay, or autoplay. */
+  setPlay(replay: TaikoReplay | null): void {
+    this.chart.playedBy(replay);
   }
 
-  /** The mods it draws (Hidden, Flashlight). */
   setMods(mods: readonly Mod[]): void {
     this.hidden = mods.includes("HD");
     if (!mods.includes("FL")) this.light = null;
-    else if (!this.light) {
-      const combo = this.combo();
-      this.light = new FlashlightSize(FLASHLIGHT, combo, breakPeriods(this.data, combo));
-    }
+    else this.light ??= new FlashlightSize(LIGHT, this.combo(), breakPeriods(this.data, this.combo()));
   }
 
-  private comboCache: Combo | null = null;
-
-  /** Autoplay's combo: hits add to it (a strong one once); drum roll ticks and swells don't. */
+  /** The combo of someone who misses nothing. */
   combo(): Combo {
-    if (this.comboCache) return this.comboCache;
-    const ch = this.chart;
-    const times: number[] = [];
-    for (let i = 0; i < ch.n; i++) if (ch.kind[i] === CENTRE || ch.kind[i] === RIM) times.push(ch.time[i]);
-    return (this.comboCache = Combo.perfect(times));
+    this.perfect ??= Combo.perfect(this.chart.notes.map(({ time }) => time));
+    return this.perfect;
   }
 
   draw(t: number, rate: number): void {
-    const c = this.canvas;
-    const W = c.clientWidth;
-    const H = c.clientHeight;
-    if (!W || !H) return;
-    const dpr = pixelRatio();
-    const bw = Math.round(W * dpr);
-    const bh = Math.round(H * dpr);
-    if (c.width !== bw || c.height !== bh) {
-      c.width = bw;
-      c.height = bh;
-    }
-    const ctx = c.getContext("2d")!;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, bw, bh);
+    const sheet = fitCanvas(this.canvas);
+    if (!sheet) return;
+    const { ctx, w, h, ratio } = sheet;
+    const { skin, chart } = this;
+    const shape = clamp(w / h, SHAPES.narrow, SHAPES.wide);
+    const scale = Math.min((STRIP / LAZER) * (w / h / shape), LARGEST) * (h / STRIP);
+    const above = (h * TOP) / STABLE / scale;
+    const width = w / scale;
+    const way: Way = { takes: ((shape * STABLE - 160) * 10) / FASTER, length: Math.max(1, width - TARGET) };
+    const scene: Scene = { ctx, t, rate, chart, width, above, high: h / scale };
+    ctx.scale(scale, scale);
+    ctx.translate(0, above);
 
-    // TaikoPlayfieldAdjustmentContainer
-    const aspect = W / H;
-    let relative = BASE_HEIGHT / 768;
-    if (aspect > MAX_ASPECT) relative *= aspect / MAX_ASPECT;
-    else if (aspect < MIN_ASPECT) relative *= aspect / MIN_ASPECT;
-    relative = Math.min(relative, 1 / 3);
-    const scale = (H * relative) / BASE_HEIGHT;
-    const top = (H * 135) / STABLE_HEIGHT / scale;
-    const width = W / scale;
-    const clamped = Math.min(MAX_ASPECT, Math.max(MIN_ASPECT, aspect));
-    const timeRange = ((clamped * STABLE_HEIGHT - 160) / 100) * 1000 / VELOCITY_MULTIPLIER;
-    const length = Math.max(1, width - HIT_X);
+    const atTarget = (draw: () => void): void => layer(ctx, { x: TARGET, y: MIDDLE }, draw);
+    const hits = this.hits(scene);
+    layer(ctx, {}, () => skin.stage(scene));
+    if (skin.glow) atTarget(() => skin.glow!(scene));
+    for (const hit of hits) atTarget(() => skin.burst(scene, hit));
+    atTarget(() => skin.target(scene));
+    this.bars(scene, way);
 
-    ctx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, dpr * scale * top);
-    const f: TaikoFrame = { ctx, t, rate, chart: this.chart, width, scale, px: dpr * scale, top, canvasHeight: H / scale };
-    const r = this.renderer;
-    const ch = this.chart;
-    const pos = (time: number, origin = time) => HIT_X + ((time - t) / timeRange) * ch.multiplier(origin) * length;
-    const span = (from: number, to: number) => ((to - from) / timeRange) * ch.multiplier(from) * length;
-    // Hidden: from when it comes in, over a share of the time it takes to cross
-    const hiddenFade = (time: number) => {
-      if (!this.hidden) return 1;
-      const preempt = timeRange / ch.multiplier(time);
-      return 1 - Math.min(1, Math.max(0, (t - (time - preempt)) / (preempt * HD_FADE)));
-    };
-
-    ctx.save();
-    r.scroller?.(f);
-    r.backgroundRight(f);
-    r.backgroundLeft(f);
-    r.drum(f);
-    r.mascot?.(f);
-    ctx.restore();
-
-    // judged notes: explosions, kiai explosions, judgements (a late hit or a miss comes up to
-    // the Ok window after the note's time)
-    const events: HitEvent[] = [];
-    const firstEvent = bound(ch.time, t - EVENT_LIFE - 200);
-    for (let i = firstEvent; i < ch.n && ch.time[i] <= t + 200; i++) {
-      const k = ch.kind[i];
-      if (k !== CENTRE && k !== RIM) continue;
-      const hit = ch.hitAt[i];
-      const at = Number.isNaN(hit) ? ch.missAt[i] : hit;
-      if (!(at <= t && t - at < EVENT_LIFE)) continue;
-      const strongAt = ch.strongAt[i] <= t ? ch.strongAt[i] : NaN;
-      events.push({ i, at, result: ch.result[i] as HitResult, rim: k === RIM, strong: !!ch.strong[i], strongAt, kiai: !!ch.kiai[i] });
-    }
-    events.sort((a, b) => a.at - b.at);
-
-    ctx.save();
-    r.kiaiGlow?.(f);
-    for (const e of events) r.explosion(f, e);
-    r.hitTarget(f);
-    ctx.restore();
-
-    // bar lines: behind the objects, faded out over 150 ms once they pass
-    const bars = ch.barTime;
-    const fromBar = bound(bars, t - 150);
-    const barAhead = t + timeRange * ch.maxAhead * 1.2;
-    for (let i = fromBar; i < bars.length && bars[i] <= barAhead; i++) {
-      const x = pos(bars[i]);
-      if (x > width + 20) continue;
-      const fade = t > bars[i] ? 1 - (t - bars[i]) / 150 : 1;
-      if (fade <= 0) continue;
-      ctx.save();
-      ctx.globalAlpha = fade;
-      r.barLine(f, x, !!ch.barMajor[i]);
-      ctx.restore();
-    }
-
-    // objects: those still to be hit scroll under the drum's edge (masked); hit notes and swells
-    // being played fly above everything
-    const ahead = t + timeRange * ch.maxAhead * (1 + 300 / length);
-    const from = bound(ch.time, t - Math.max(this.maxSpan, HIT_FADE) - 700);
-    const to = upper(ch.time, ahead);
-    const proxied: (() => void)[] = [];
-    const flying: (() => void)[] = [];
-    const masked: (() => void)[] = [];
-    const L = GRAVITY_TIME * rate;
-    for (let i = from; i < to; i++) {
-      const k = ch.kind[i];
-      const time = ch.time[i];
-      if (k === CENTRE || k === RIM) {
-        const strong = !!ch.strong[i];
-        const size = BASE_HEIGHT * DEFAULT_SIZE * (strong ? STRONG_SCALE : 1);
-        const x = pos(time);
-        const hitAt = ch.hitAt[i];
-        const hit = t >= hitAt;
-        let fade = hiddenFade(time);
-        // missed: it scrolls on, out in 100 ms
-        if (t >= ch.missAt[i]) fade *= 1 - (t - ch.missAt[i]) / 100;
-        if (fade <= 0) continue;
-        if (!hit) {
-          if (x - size / 2 > width) continue;
-          masked.push(() => {
-            f.ctx.save();
-            f.ctx.globalAlpha *= fade;
-            r.hit(f, { i, x, y: BASE_HEIGHT / 2, size, rim: k === RIM, strong, hitAt: NaN });
-            f.ctx.restore();
-          });
-        } else {
-          const e = t - hitAt;
-          if (e >= HIT_FADE) continue;
-          proxied.push(() => withGravity(f, x, e, L, () => r.hit(f, { i, x, y: BASE_HEIGHT / 2, size, rim: k === RIM, strong, hitAt })));
-        }
-      } else if (k === ROLL) {
-        const end = ch.end[i];
-        // DrawableDrumRoll fades out over 100 ms once it's over
-        const fade = t > end ? 1 - (t - end) / 100 : 1;
-        const x = pos(time);
-        if (x > width + 200) continue;
-        const strong = !!ch.strong[i];
-        const height = BASE_HEIGHT * DEFAULT_SIZE * (strong ? STRONG_SCALE : 1);
-        const tickSize = height * DEFAULT_SIZE * (strong ? STRONG_SCALE : 1);
-        // the colour: each tick hit takes it a fifth of the way to engaged, each one missed a
-        // fifth back (DrawableDrumRoll's rolling hits, 0 to 5), faded over 100 ms per change
-        const from = ch.tickFrom[i];
-        const to = ch.tickTo[i];
-        let rolling = 0;
-        let before = 0;
-        let changed = -Infinity;
-        for (let j = from; j < to && ch.ticks[j] <= t + 1000; j++) {
-          const hitAt = ch.tickAt[j];
-          const at = Number.isNaN(hitAt) ? ch.tickMissAt[j] : hitAt;
-          if (!(at <= t)) continue;
-          const next = Math.max(0, Math.min(5, rolling + (Number.isNaN(hitAt) ? -1 : 1)));
-          if (next !== rolling) {
-            before = rolling;
-            rolling = next;
-            changed = at;
-          }
-        }
-        const engaged = (before + (rolling - before) * Math.min(1, (t - changed) / 100)) / 5;
-        const len = span(time, end);
-        if (fade > 0) {
-          masked.push(() => {
-            f.ctx.save();
-            f.ctx.globalAlpha *= fade;
-            r.roll(f, { i, x, y: BASE_HEIGHT / 2, length: len, height, strong, engaged });
-            for (let j = to - 1; j >= from; j--) {
-              const tickTime = ch.ticks[j];
-              const tx = x + span(time, tickTime) - span(time, time);
-              const tickAt = ch.tickAt[j];
-              const tickHit = t >= tickAt;
-              // DrawableDrumRollTick: a hit tick grows and fades out in 200 ms
-              if (tickHit && t - tickAt >= 200) continue;
-              const tickFade = hiddenFade(tickTime);
-              if (tickFade <= 0) continue;
-              f.ctx.save();
-              f.ctx.globalAlpha *= tickFade;
-              r.tick(f, { x: tx, y: BASE_HEIGHT / 2, size: tickSize, first: j === from, strong, hitAt: tickHit ? tickAt : NaN });
-              f.ctx.restore();
-            }
-            f.ctx.restore();
-          });
-        }
-        // every tick hit sends up a small note in the colour of the key that hit it
-        for (let j = from; j < to; j++) {
-          const tickTime = ch.ticks[j];
-          if (tickTime > t + 1000) break;
-          const tickAt = ch.tickAt[j];
-          if (!(tickAt <= t)) continue;
-          const e = t - tickAt;
-          if (e >= HIT_FADE) continue;
-          const fx = pos(tickTime);
-          const size = BASE_HEIGHT * DEFAULT_SIZE * (strong ? STRONG_SCALE : 1);
-          const rim = !!ch.tickRim[j];
-          flying.push(() => withGravity(f, fx, e, L, () => r.hit(f, { i: -1, x: fx, y: BASE_HEIGHT / 2, size, rim, strong, hitAt: tickAt })));
-        }
-      } else if (k === SWELL) {
-        const judgedAt = ch.judged[i];
-        const cleared = ch.swellHits(i, judgedAt) >= ch.hits[i];
-        // DrawableSwell: gone 660 ms after a clear, 300 ms after a miss
-        if (t >= judgedAt + (cleared ? 660 : 300)) continue;
-        // it stops at the hit target
-        const x = Math.max(HIT_X, pos(time));
-        const size = BASE_HEIGHT * DEFAULT_SIZE;
-        if (x - size / 2 > width) continue;
-        const piece: SwellPiece = {
-          i,
-          x,
-          y: BASE_HEIGHT / 2,
-          size,
-          hits: ch.swellHits(i, t),
-          required: ch.hits[i],
-          start: time,
-          end: ch.end[i],
-          judgedAt,
-          cleared,
-        };
-        // from 100 ms before it starts it's drawn above the drum
-        (t >= time - 100 ? proxied : masked).push(() => r.swell(f, piece));
-      }
-    }
-
-    // earlier objects over later ones
+    const from = firstFrom(chart.times, t - Math.max(chart.longest, FLIES) - UP.ms - FALL.ms);
+    // a little more, as a note is seen before its middle is
+    const to = firstAfter(chart.times, t + (way.takes / chart.slowest) * (1 + STRIP / way.length));
+    const objects = chart.objects.slice(from, to);
     ctx.save();
     ctx.beginPath();
-    ctx.rect(INPUT_DRUM_WIDTH, -f.top, width - INPUT_DRUM_WIDTH, f.canvasHeight);
+    ctx.rect(DRUM, -above, width - DRUM, scene.high);
     ctx.clip();
-    for (let j = masked.length - 1; j >= 0; j--) masked[j]();
+    // what's hit first is on top
+    for (const object of objects.toReversed()) this.scrolling(scene, way, object);
     ctx.restore();
+    if (skin.verdict) for (const hit of hits) atTarget(() => skin.verdict!(scene, hit));
+    for (const object of objects) this.flying(scene, way, object);
+    for (const object of objects) if (object.kind === "roll") this.hitTicks(scene, way, object);
 
-    ctx.save();
-    for (const e of events) r.kiaiExplosion?.(f, e);
-    for (const e of events) r.judgement?.(f, e);
-    ctx.restore();
+    const pixels = ratio * scale;
+    if (this.light) drawCircleLight(ctx, this.canvas.width, this.canvas.height, LIGHT_AT * pixels, LIGHT_AT * pixels, this.light.at(t) * pixels, LIGHT_SOFT);
+  }
 
-    for (const p of proxied) p();
-    for (const p of flying) p();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    // TaikoFlashlight, over everything (its place is in units from the canvas's top left)
-    if (this.light) drawCircleLight(ctx, bw, bh, dpr * scale * FL_POSITION, dpr * scale * FL_POSITION, this.light.at(t) * dpr * scale, FL_SMOOTHNESS);
+  /** The notes that were hit or missed just now, the latest last. */
+  private hits(scene: Scene): HitLook[] {
+    const { times, objects } = this.chart;
+    const { t } = scene;
+    return objects
+      .slice(firstFrom(times, t - HIT_SHOWS - LATE), firstAfter(times, t + LATE))
+      .filter((object): object is Note => object.kind === "note")
+      .map((note) => ({ note, at: Math.min(note.hitAt, note.missedAt) }))
+      .filter(({ at }) => at <= t && t - at < HIT_SHOWS)
+      .sort((a, b) => a.at - b.at)
+      .map(({ note, at }) => ({ result: note.result, since: since(scene, at)!, rim: note.rim, kiai: note.kiai, both: since(scene, note.bothAt), seed: at + note.id }));
+  }
+
+  // ── where things are ─────────────────────────────────────────────────────
+
+  private distance(way: Way, ms: number, pace: number): number {
+    return (ms / way.takes) * pace * way.length;
+  }
+
+  private place(way: Way, ms: number, pace: number): number {
+    return TARGET + this.distance(way, ms, pace);
+  }
+
+  /** How much of something Hidden leaves. */
+  private seen(way: Way, t: number, time: number, pace: number): number {
+    if (!this.hidden) return 1;
+    const takes = way.takes / pace;
+    return 1 - share(t - time + takes, takes * HIDES);
+  }
+
+  private bars(scene: Scene, way: Way): void {
+    const { barTimes, bars, slowest } = this.chart;
+    const { t, ctx, width } = scene;
+    const to = firstAfter(barTimes, t + (way.takes * 1.2) / slowest);
+    for (let i = firstFrom(barTimes, t - BAR_GOES); i < to; i++) {
+      const x = this.place(way, barTimes[i] - t, bars[i].pace);
+      if (x <= width + 20) layer(ctx, { x, alpha: 1 - share(t - barTimes[i], BAR_GOES) }, () => this.skin.bar(scene, bars[i].major));
+    }
+  }
+
+  /** What's still on its way to the target, or went past it. */
+  private scrolling(scene: Scene, way: Way, object: TaikoObject): void {
+    const { ctx, t, width } = scene;
+    if (object.kind === "swell") {
+      if (t < object.time - SWELL_RISES) this.swell(scene, way, object);
+      return;
+    }
+    const x = this.place(way, object.time - t, object.pace);
+    if (x > width + STRIP) return;
+    if (object.kind === "roll") {
+      layer(ctx, { x, y: MIDDLE, alpha: 1 - share(t - object.end, GOES) }, () => this.roll(scene, way, object));
+    } else if (t < object.hitAt && x <= width + sizeOf(object.strong) / 2) {
+      const alpha = this.seen(way, t, object.time, object.pace) * (1 - share(t - object.missedAt, GOES));
+      layer(ctx, { x, y: MIDDLE, alpha }, () => this.skin.note(scene, { ...object, size: sizeOf(object.strong), hit: undefined }));
+    }
+  }
+
+  private flying(scene: Scene, way: Way, object: TaikoObject): void {
+    const { t } = scene;
+    if (object.kind === "swell" && t >= object.time - SWELL_RISES) this.swell(scene, way, object);
+    // what Hidden took away doesn't come back
+    if (object.kind !== "note" || t < object.hitAt || this.seen(way, t, object.time, object.pace) <= 0) return;
+    const x = this.place(way, object.time - t, object.pace);
+    this.fly(scene, x, object.hitAt, (hit) => this.skin.note(scene, { ...object, size: sizeOf(object.strong), hit }));
+  }
+
+  /** Up and down again it goes, smaller and fainter. */
+  private fly(scene: Scene, x: number, hitAt: number, draw: (hit: number) => void): void {
+    const hit = since(scene, hitAt)!;
+    const y = hit < UP.ms ? tween(hit, 0, -UP.height, UP.ms, ease.out) : tween(hit - UP.ms, -UP.height, FALL.height - UP.height, FALL.ms, ease.in);
+    layer(scene.ctx, { x, y: MIDDLE + y, scale: tween(hit, 1, 0.8, FALL.ms, ease.out), alpha: 1 - share(scene.t - hitAt, FLIES) }, () => draw(hit));
+  }
+
+  private roll(scene: Scene, way: Way, roll: Roll): void {
+    const { ctx, t } = scene;
+    const size = sizeOf(roll.strong);
+    this.skin.roll(scene, { ...roll, size, length: this.distance(way, roll.end - roll.time, roll.pace), heat: heat(roll, t) });
+    for (const [i, tick] of [...roll.ticks.entries()].reverse()) {
+      const hit = since(scene, tick.hitAt);
+      if (hit !== undefined && hit >= TICK_GOES) continue;
+      layer(ctx, { x: this.distance(way, tick.time - roll.time, roll.pace), alpha: this.seen(way, t, tick.time, tick.pace) }, () =>
+        this.skin.tick(scene, { size: size * NOTE * (roll.strong ? STRONG : 1), first: !i, hit }),
+      );
+    }
+  }
+
+  /** Each tick that's hit lets a small note fly, in the colour it was hit with. */
+  private hitTicks(scene: Scene, way: Way, { ticks, strong }: Roll): void {
+    const { t } = scene;
+    for (const { time, pace, hitAt, rim } of ticks) {
+      if (hitAt > t || t - hitAt >= FLIES) continue;
+      this.fly(scene, this.place(way, time - t, pace), hitAt, (hit) => this.skin.note(scene, { size: sizeOf(strong), rim, strong, kiai: false, time: t, hit }));
+    }
+  }
+
+  /** It stops at the target and waits there. */
+  private swell(scene: Scene, way: Way, swell: Swell): void {
+    const { ctx, t, width, rate } = scene;
+    const over = since(scene, swell.overAt);
+    if (t - swell.overAt >= SWELL_GOES[swell.cleared ? "cleared" : "missed"]) return;
+    const x = Math.max(TARGET, this.place(way, swell.time - t, swell.pace));
+    if (x > width + sizeOf(false) / 2) return;
+    const hits = swell.presses.filter((at) => at <= t).map((at) => (t - at) / rate);
+    layer(ctx, { x, y: MIDDLE }, () =>
+      this.skin.swell(scene, { ...swell, size: sizeOf(false), hits, begun: (t - swell.time) / rate, lasts: swell.end - swell.time, over }),
+    );
   }
 }
 
-/** DrawableHit's hit transforms around the note's centre: up, then down, shrinking and fading. */
-function withGravity(f: TaikoFrame, x: number, e: number, length: number, draw: () => void): void {
-  const ctx = f.ctx;
-  let y: number;
-  if (e < length) {
-    const p = e / length;
-    y = -GRAVITY_HEIGHT * p * (2 - p);
-  } else {
-    const p = Math.min(1, (e - length) / (length * 2));
-    y = -GRAVITY_HEIGHT + GRAVITY_HEIGHT * 3 * p * p;
+/** Ticks that are hit heat a roll up, ones that aren't cool it down. */
+function heat({ ticks }: Roll, t: number): number {
+  let [was, now, at] = [0, 0, -Infinity];
+  for (const { hitAt, missedAt } of ticks) {
+    const judgedAt = Math.min(hitAt, missedAt);
+    if (judgedAt > t) continue;
+    const next = clamp(now + (hitAt < Infinity ? 1 : -1), 0, 1 / HEAT);
+    if (next !== now) [was, now, at] = [now, next, judgedAt];
   }
-  const sp = Math.min(1, e / (length * 2));
-  const s = 1 - 0.2 * sp * (2 - sp);
-  const alpha = 1 - e / HIT_FADE;
-  if (alpha <= 0) return;
-  ctx.save();
-  ctx.globalAlpha *= alpha;
-  ctx.translate(x, BASE_HEIGHT / 2 + y);
-  ctx.scale(s, s);
-  ctx.translate(-x, -BASE_HEIGHT / 2);
-  draw();
-  ctx.restore();
+  return tween(t - at, was, now, GOES) * HEAT;
 }

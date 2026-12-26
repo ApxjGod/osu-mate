@@ -204,3 +204,11 @@ export function sizeOf(ref: TexRef | null | undefined): [width: number, height: 
   const picture = tex(ref);
   return picture && [picture.w, picture.h];
 }
+
+/** A picture made to fill a place, whatever its shape. */
+export function stretch(ctx: Canvas, picture: TexRef | null | undefined, x: number, y: number, width: number, height: number, tint?: Colour): void {
+  const size = sizeOf(picture);
+  if (!size) return;
+  const scale = height / size[1];
+  layer(ctx, { x, y, wide: width / (size[0] * scale) }, () => sprite(ctx, picture, 0, 0, { origin: 0, scale, tint }));
+}

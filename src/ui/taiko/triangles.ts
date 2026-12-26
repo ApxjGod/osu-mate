@@ -1,532 +1,284 @@
-/* triangles.ts — lazer's "triangles" skin on the osu!taiko playfield: the default pieces (MIT,
- * ppy Pty Ltd):
- *
- *  - PlayfieldBackgroundLeft / Right, DefaultInputDrum (lazer's drum textures, pink / blue hit
- *    overlays), TaikoHitTarget, DefaultBarLine;
- *  - CirclePiece (CentreHit / RimHit / Elongated / Swell): the accent circle with drifting
- *    triangles, a white ring, the symbol; glow, flashed on kiai beats and when hit;
- *  - DefaultHitExplosion, DefaultKiaiHitExplosion, DefaultSwell, TickPiece, DefaultJudgementPiece.
- */
-import { tex, type TexRef } from "../../lib/skin/skins";
-import { css, ease, mix, rgb, tinted, tween, type Colour } from "../mania/draw";
-import { seeded } from "../mania/argon";
+/* triangles.ts: osu!lazer's triangles skin on the osu!taiko playfield. Its sizes, colours and timing are
+ * lazer's (MIT, ppy Pty Ltd). */
+import { MISS } from "../../lib/replay";
+import { firstAfter } from "../../lib/sorted";
+import type { TexRef } from "../../lib/skin/skins";
+import { drawAsterisk, drawTriangles } from "../decor";
 import { glowBox } from "../glow";
-import { BASE_HEIGHT, DEFAULT_SIZE, HIT_X, INPUT_DRUM_WIDTH, KEYS, LEFT_CENTRE, LEFT_RIM, MISSED, RIGHT_CENTRE, RIGHT_RIM, STRONG_SCALE, type HitResult, type TaikoChart } from "./chart";
-import type { HitEvent, HitPiece, RollPiece, SwellPiece, TaikoFrame, TaikoRenderer, TickPiece } from "./playfield";
+import { blend, box, type Canvas, type Colour, css, disc, hex, layer, ring, stretch, text, WHITE } from "../paint";
+import { RESULT_LOOK } from "../results";
 
-/** OsuColour */
-export const C = {
-  gray0: rgb("#000000"),
-  gray1: rgb("#111111"),
-  pink: rgb("#ff66aa"),
-  pinkDarker: rgb("#bb1177"),
-  blue: rgb("#66ccff"),
-  blueDarker: rgb("#2299bb"),
-  yellowLight: rgb("#ffdd55"),
-  yellowDark: rgb("#eeaa00"),
-  yellowDarker: rgb("#cc6600"),
-};
-/** OsuColour.ForHitResult: Great, Ok, Miss */
-export const RESULT_COLOURS: Record<HitResult, Colour> = [rgb("#66ccff"), rgb("#88b300"), rgb("#ed1121")];
-export const RESULT_TEXT: Record<HitResult, string> = ["GREAT", "OK", "MISS"];
+import { type Beat, wrap } from "../rhythm";
+import { ease, share, tween } from "../tween";
+import { DRUM, type Key, NOTE, STRIP, STRONG } from "./chart";
+import type { HitLook, NoteLook, RollLook, Scene, SwellLook, TaikoSkin, TickLook } from "./skin";
 
-/** How far a strong note's explosion has grown since its second key: 0 → 1 over `ms`. */
-export function secondHit(f: TaikoFrame, e: HitEvent, ms: number, curve = ease.none): number {
-  return Number.isNaN(e.strongAt) ? 0 : tween((f.t - e.strongAt) / f.rate, 0, 1, ms, curve);
-}
+const CENTRE = hex("#bb1177");
+const RIM = hex("#2299bb");
+export const ROLL = hex("#eeaa00");
+export const HOT_ROLL = hex("#cc6600");
+const SWELL_LIGHT = hex("#ffdd55");
+/** the drum's halves while they're pressed */
+const DRUM_CENTRE = hex("#ff66aa");
+const DRUM_RIM = hex("#66ccff");
 
-/**
- * DefaultJudgementPiece's miss: from 1.6× to 1 in 100 ms, falling 100 units and turning 40° over
- * 800 ms (InQuint). Runs `draw` around the piece's centre; false once it's over.
- */
-export function missMotion(ctx: CanvasRenderingContext2D, el: number, draw: () => void): void {
-  const s = tween(el, 1.6, 1, 100, ease.in);
-  ctx.translate(HIT_X, BASE_HEIGHT / 2 + tween(el, 0, 100, 800, ease.inQuint));
-  ctx.rotate((tween(el, 0, 40, 800, ease.inQuint) * Math.PI) / 180);
-  ctx.scale(s, s);
-  draw();
-}
+/** a note's white border, and what's inside of it */
+const BORDER = 8;
+const SYMBOL = NOTE;
+/** the drum is this much smaller than its place, its halves this far apart */
+const DRUM_SCALE = 0.9;
+const GAP = 0.025 * DRUM;
+const DRUM_INSIDE = 0.7;
+/** things light up this long before a beat, ms */
+const EARLY = 80;
 
-/** Hit.COLOUR_CENTRE / COLOUR_RIM */
-export const COLOUR_CENTRE = rgb("#bb1177");
-export const COLOUR_RIM = rgb("#2299bb");
-
-/** CirclePiece */
-const SYMBOL_SIZE = DEFAULT_SIZE;
-const SYMBOL_BORDER = 8;
-const PRE_BEAT = 80;
-const KIAI_FLASH = 0.15;
-const EDGE_ALPHA_KIAI = 0.5;
-/** TaikoStrongableHitObject.DEFAULT_STRONG_SIZE */
-const STRONG_SIZE = DEFAULT_SIZE * STRONG_SCALE;
-
-export interface DrumTextures {
+export interface DrumPictures {
   outer: TexRef | null;
   outerHit: TexRef | null;
   inner: TexRef | null;
   innerHit: TexRef | null;
 }
 
-/** A path of a circle (or a pill, when wider than tall) centred on (x, y). */
-export function pill(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {
-  ctx.beginPath();
-  ctx.roundRect(x - w / 2, y - h / 2, w, h, Math.min(w, h) / 2);
+/** a press lights its part of the drum this fast, ms, and by how much */
+const LIGHTS = 40;
+const LIGHT = 0.5;
+
+/** How lit a part of the drum is: presses soon after each other add up. `goes`: how long it takes to go. */
+export function drumLight({ chart, t, rate }: Scene, key: Key, goes: number): number {
+  const presses = chart.presses[key];
+  const last = firstAfter(presses, t) - 1;
+  let light = 0;
+  for (let i = Math.max(0, last - 3); i <= last; i++) {
+    const ms = ((i < last ? presses[i + 1] : t) - presses[i]) / rate;
+    const full = Math.min(1, light + LIGHT);
+    light = ms < LIGHTS ? tween(ms, light, full, LIGHTS, ease.outQuint) : tween(ms - LIGHTS, full, 0, goes, ease.outQuint);
+  }
+  return light;
 }
 
-/**
- * The input drum's key animations (DefaultInputDrum / LegacyInputDrum style): each press scales
- * the part down by `down` in 40 ms and lights its overlay by +0.5 (capped at 1), then both ease
- * back over `up` ms (OutQuint). Returns [scale, overlay alpha].
- */
-export function drumPress(ch: TaikoChart, key: number, t: number, up = 1000, down = 0.05): [number, number] {
-  const k = KEYS.indexOf(key as (typeof KEYS)[number]);
-  const presses = ch.keyPresses[k];
-  const last = ch.lastPress(k, t);
-  if (last < 0) return [1, 0];
-  // the overlay's alpha when each press came, from the presses before it (a few are enough)
-  const alphaAfter = (i: number, at: number, depth: number): number => {
-    if (i < 0) return 0;
-    const e = at - presses[i];
-    const from = depth > 0 ? alphaAfter(i - 1, presses[i], depth - 1) : 0;
-    const peak = Math.min(1, from + 0.5);
-    if (e < 40) return tween(e, from, peak, 40, ease.outQuint);
-    return peak * (1 - ease.outQuint(Math.min(1, (e - 40) / up)));
-  };
-  const e = t - presses[last];
-  const scale = e < 40 ? tween(e, 1, 1 - down, 40, ease.outQuint) : tween(e - 40, 1 - down, 1, up, ease.outQuint);
-  return [scale, alphaAfter(last, t, 3)];
+/** And how much smaller the last press makes it. */
+function drumScale({ chart, t, rate }: Scene, key: Key, goes: number): number {
+  const presses = chart.presses[key];
+  const ms = (t - presses[firstAfter(presses, t) - 1]) / rate;
+  if (Number.isNaN(ms)) return 1;
+  return ms < LIGHTS ? tween(ms, 1, 0.95, LIGHTS, ease.outQuint) : tween(ms - LIGHTS, 0.95, 1, goes, ease.outQuint);
 }
 
-export class TrianglesRenderer implements TaikoRenderer {
-  constructor(private readonly drumTex: DrumTextures | null = null) {}
+/** What's missed falls down from the target and turns. */
+export function fallDown(ctx: Canvas, since: number, alpha: number, draw: () => void): void {
+  const down = tween(since, 0, 1, 800, ease.inQuint);
+  layer(ctx, { y: down * 100, turn: (down * 40 * Math.PI) / 180, scale: tween(since, 1.6, 1, 100, ease.in), alpha }, draw);
+}
 
-  // ── the playfield ─────────────────────────────────────────────────────
+/** How white a note flashes on kiai beats, 0 to 1. */
+export function beatFlash({ chart, t }: Scene): number {
+  const beat = chart.rhythm.beat(t + EARLY);
+  if (!beat || !chart.rhythm.isKiai(beat.time)) return 0;
+  return 0.15 * (1 - ease.outSine(share(t + EARLY - beat.time, beat.length * 0.75)));
+}
 
-  backgroundRight(f: TaikoFrame): void {
-    const ctx = f.ctx;
-    // a soft shadow under the strip (a blur of 5 fades out over ~7.5 either side of the edge),
-    // the strip at 60%, a thin border
-    const s = 7.5;
-    const shade = ctx.createLinearGradient(0, -s, 0, BASE_HEIGHT + s);
-    const k = (s * 2) / (BASE_HEIGHT + s * 2);
-    shade.addColorStop(0, "rgba(0,0,0,0)");
-    shade.addColorStop(k, "rgba(0,0,0,.2)");
-    shade.addColorStop(1 - k, "rgba(0,0,0,.2)");
-    shade.addColorStop(1, "rgba(0,0,0,0)");
-    ctx.fillStyle = shade;
-    ctx.fillRect(0, -s, f.width, BASE_HEIGHT + s * 2);
-    ctx.fillStyle = css(C.gray0, 0.6);
-    ctx.fillRect(0, 0, f.width, BASE_HEIGHT);
-    ctx.strokeStyle = css(C.gray0);
+export class TrianglesSkin implements TaikoSkin {
+  constructor(private readonly drum: DrumPictures | null = null) {}
+
+  // ── what's always there ──────────────────────────────────────────────────
+
+  stage(scene: Scene): void {
+    const { ctx, width } = scene;
+    // a shadow around the strip
+    const soft = 7.5;
+    const high = STRIP + soft * 2;
+    const shadow = ctx.createLinearGradient(0, -soft, 0, STRIP + soft);
+    for (const [at, alpha] of [[0, 0], [(soft * 2) / high, 0.2], [1 - (soft * 2) / high, 0.2], [1, 0]]) shadow.addColorStop(at, `rgba(0,0,0,${alpha})`);
+    ctx.fillStyle = shadow;
+    ctx.fillRect(0, -soft, width, high);
+    ctx.fillStyle = "rgba(0,0,0,.6)";
+    ctx.fillRect(0, 0, width, STRIP);
+    ctx.strokeStyle = "#000";
     ctx.lineWidth = 2;
-    ctx.strokeRect(1, 1, f.width - 2, BASE_HEIGHT - 2);
+    ctx.strokeRect(1, 1, width - 2, STRIP - 2);
+    // the drum's place, with a shadow on the strip
+    ctx.fillStyle = "#111";
+    ctx.fillRect(0, 0, DRUM, STRIP);
+    const edge = ctx.createLinearGradient(DRUM, 0, DRUM + 10, 0);
+    edge.addColorStop(0, "rgba(0,0,0,.6)");
+    edge.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = edge;
+    ctx.fillRect(DRUM, 0, 10, STRIP);
+    layer(ctx, { x: DRUM / 2, y: DRUM / 2, scale: DRUM_SCALE }, () => this.drawDrum(scene));
   }
 
-  backgroundLeft(f: TaikoFrame): void {
-    const ctx = f.ctx;
-    ctx.fillStyle = css(C.gray1);
-    ctx.fillRect(0, 0, INPUT_DRUM_WIDTH, BASE_HEIGHT);
-    const g = ctx.createLinearGradient(INPUT_DRUM_WIDTH, 0, INPUT_DRUM_WIDTH + 10, 0);
-    g.addColorStop(0, "rgba(0,0,0,.6)");
-    g.addColorStop(1, "rgba(0,0,0,0)");
-    ctx.fillStyle = g;
-    ctx.fillRect(INPUT_DRUM_WIDTH, 0, 10, BASE_HEIGHT);
-  }
-
-  drum(f: TaikoFrame): void {
-    const ctx = f.ctx;
-    const d = this.drumTex;
-    if (!d) return;
-    // DefaultInputDrum: a square the drum area's width at its top, everything at 0.9 around its
-    // centre; two halves 2.5% apart, each showing half of the outer and inner textures
-    const S = INPUT_DRUM_WIDTH;
-    ctx.save();
-    ctx.translate(S / 2, S / 2);
-    ctx.scale(0.9, 0.9);
-    ctx.translate(-S / 2, -S / 2);
-    const split = 0.025 * S;
-    for (const right of [false, true]) {
-      const cx = right ? S / 2 + split / 2 : S / 2 - split / 2;
-      ctx.save();
-      ctx.beginPath();
-      if (right) ctx.rect(cx, 0, S, S);
-      else ctx.rect(cx - S, 0, S, S);
-      ctx.clip();
-      const part = (ref: TexRef | null, size: number, scale: number, alpha: number, colour: Colour | null) => {
-        const t = tex(ref);
-        if (!t || alpha <= 0) return;
-        const w = size * scale;
-        ctx.save();
-        ctx.globalAlpha *= alpha;
-        if (colour) ctx.globalCompositeOperation = "lighter";
-        ctx.drawImage(colour && ref ? tinted(t.img, ref.url, colour) : t.img, cx - w / 2, S / 2 - w / 2, w, w);
-        ctx.restore();
-      };
-      const [rimScale, rimAlpha] = drumPress(f.chart, right ? RIGHT_RIM : LEFT_RIM, f.t, 1000 * f.rate);
-      const [centreScale, centreAlpha] = drumPress(f.chart, right ? RIGHT_CENTRE : LEFT_CENTRE, f.t, 1000 * f.rate);
-      part(d.outer, S, rimScale, 1, null);
-      part(d.outerHit, S, rimScale, rimAlpha, C.blue);
-      part(d.inner, S * 0.7, centreScale, 1, null);
-      part(d.innerHit, S * 0.7, centreScale, centreAlpha, C.pink);
-      ctx.restore();
-    }
-    ctx.restore();
-  }
-
-  hitTarget(f: TaikoFrame): void {
-    const ctx = f.ctx;
-    const x = HIT_X;
-    const y = BASE_HEIGHT / 2;
-    const bar = ((1 - STRONG_SIZE) / 2) * BASE_HEIGHT;
-    ctx.fillStyle = "#fff";
-    ctx.globalAlpha = 0.1;
-    ctx.fillRect(x - 1.25, 0, 2.5, bar);
-    ctx.fillRect(x - 1.25, BASE_HEIGHT - bar, 2.5, bar);
-    ctx.strokeStyle = "#fff";
-    ctx.lineWidth = 2.5;
-    const ring = (size: number, alpha: number) => {
-      ctx.globalAlpha = alpha;
-      ctx.beginPath();
-      ctx.arc(x, y, (size * BASE_HEIGHT) / 2 - 1.25, 0, Math.PI * 2);
-      ctx.stroke();
-    };
-    ring(STRONG_SIZE, 0.1);
-    ring(DEFAULT_SIZE, 0.5);
-    ctx.globalAlpha = 1;
-  }
-
-  barLine(f: TaikoFrame, x: number, major: boolean): void {
-    const ctx = f.ctx;
-    ctx.fillStyle = "#fff";
-    ctx.globalAlpha *= major ? 1 : 0.75;
-    ctx.fillRect(x - 1, 0, 2, BASE_HEIGHT);
-    if (!major) return;
-    // two triangles pointing in, just outside the strip
-    const s = 20;
-    const h = (s * Math.sqrt(3)) / 2;
-    ctx.beginPath();
-    ctx.moveTo(x - s / 2, -10 - s);
-    ctx.lineTo(x + s / 2, -10 - s);
-    ctx.lineTo(x, -10 - s + h);
-    ctx.closePath();
-    ctx.moveTo(x - s / 2, BASE_HEIGHT + 10 + s);
-    ctx.lineTo(x + s / 2, BASE_HEIGHT + 10 + s);
-    ctx.lineTo(x, BASE_HEIGHT + 10 + s - h);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  // ── judged hits ───────────────────────────────────────────────────────
-
-  explosion(f: TaikoFrame, e: HitEvent): void {
-    // DefaultHitExplosion: a circle at 15% (additive) growing to 3× in 1 s, gone in 500 ms (a
-    // miss's is only its white edge); a strong note's second key takes it to the strong size in
-    // 50 ms
-    const el = (f.t - e.at) / f.rate;
-    if (el < 0 || el >= 500) return;
-    const ctx = f.ctx;
-    const size = BASE_HEIGHT * DEFAULT_SIZE * (1 + (STRONG_SCALE - 1) * secondHit(f, e, 50)) * tween(el, 1, 3, 1000, ease.outQuint);
-    ctx.save();
-    ctx.globalCompositeOperation = "lighter";
-    ctx.globalAlpha = 0.15 * (1 - el / 500);
-    pill(ctx, HIT_X, BASE_HEIGHT / 2, size, size);
-    ctx.fillStyle = css(e.rim ? C.blueDarker : C.pinkDarker);
-    if (e.result !== MISSED) ctx.fill();
-    ctx.strokeStyle = "#fff";
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  kiaiExplosion(f: TaikoFrame, e: HitEvent): void {
-    if (!e.kiai) return;
-    // DefaultKiaiHitExplosion: only a glow (radius 60) around a note-wide, full-height pill,
-    // stretched to 3× tall in 500 ms, gone in 250 ms
-    const el = (f.t - e.at) / f.rate;
-    if (el < 0 || el >= 250) return;
-    const ctx = f.ctx;
-    const w = BASE_HEIGHT * DEFAULT_SIZE;
-    const h = BASE_HEIGHT * tween(el, 1, 3, 500, ease.outQuint);
-    ctx.save();
-    ctx.globalCompositeOperation = "lighter";
-    ctx.globalAlpha = 0.25 * (1 - el / 250);
-    glowBox(ctx, HIT_X - w / 2, BASE_HEIGHT / 2 - h / 2, w, h, Math.min(w, h) / 2, 60, e.rim ? C.blueDarker : C.pinkDarker);
-    ctx.restore();
-  }
-
-  judgement(f: TaikoFrame, e: HitEvent): void {
-    // DefaultJudgementPiece (taiko): the result rising from above the strip, fading over 800 ms;
-    // a miss drops from the hit target instead, turning
-    const el = (f.t - e.at) / f.rate;
-    if (el < 0 || el >= 800) return;
-    const ctx = f.ctx;
-    const text = () => {
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = css(RESULT_COLOURS[e.result]);
-      ctx.font = `700 20px "Instrument Sans", system-ui, sans-serif`;
-      ctx.letterSpacing = "2px";
-      ctx.fillText(RESULT_TEXT[e.result], 1, 0);
-    };
-    ctx.save();
-    if (e.result === MISSED) {
-      ctx.globalAlpha = 1 - el / 800;
-      missMotion(ctx, el, () => {
-        ctx.scale(0.85, 1);
-        text();
+  protected drawDrum(scene: Scene): void {
+    const { ctx } = scene;
+    if (!this.drum) return;
+    const { outer, outerHit, inner, innerHit } = this.drum;
+    const half = (side: -1 | 1, rim: Key, centre: Key): void =>
+      layer(ctx, { x: (side * GAP) / 2 }, () => {
+        ctx.beginPath();
+        ctx.rect(side < 0 ? -DRUM : 0, -DRUM / 2, DRUM, DRUM);
+        ctx.clip();
+        const part = (key: Key, plain: TexRef | null, lit: TexRef | null, size: number, tint: Colour): void => {
+          const across = size * drumScale(scene, key, 1000);
+          stretch(ctx, plain, -across / 2, -across / 2, across, across);
+          layer(ctx, { alpha: drumLight(scene, key, 1000), add: true }, () => stretch(ctx, lit, -across / 2, -across / 2, across, across, tint));
+        };
+        part(rim, outer, outerHit, DRUM, DRUM_RIM);
+        part(centre, inner, innerHit, DRUM * DRUM_INSIDE, DRUM_CENTRE);
       });
-    } else {
-      const y = BASE_HEIGHT / 2 + BASE_HEIGHT * tween(el, -0.6, -1.5, 500);
-      const s = tween(el, 0.9, 1, 500, ease.outElastic);
-      ctx.globalAlpha = 1 - ease.outQuint(el / 800);
-      ctx.translate(HIT_X, y);
-      ctx.scale(s * 0.85, s);
-      text();
-    }
-    ctx.restore();
+    half(-1, "leftRim", "leftCentre");
+    half(1, "rightRim", "rightCentre");
   }
 
-  // ── objects ───────────────────────────────────────────────────────────
-
-  hit(f: TaikoFrame, h: HitPiece): void {
-    const kiai = h.i >= 0 && !!f.chart.kiai[h.i];
-    const accent = h.rim ? COLOUR_RIM : COLOUR_CENTRE;
-    this.circle(f, h.x, h.y, h.size, h.size, accent, kiai, h.i, h.hitAt, () => {
-      const ctx = f.ctx;
-      const inner = h.size * SYMBOL_SIZE;
+  target({ ctx }: Scene): void {
+    const line = (STRIP * (1 - NOTE * STRONG)) / 2;
+    layer(ctx, { alpha: 0.1 }, () => {
       ctx.fillStyle = "#fff";
-      ctx.strokeStyle = "#fff";
-      if (h.rim) {
-        // a white ring
-        ctx.lineWidth = SYMBOL_BORDER;
-        ctx.beginPath();
-        ctx.arc(h.x, h.y, Math.max(0, inner / 2 - SYMBOL_BORDER / 2), 0, Math.PI * 2);
-        ctx.stroke();
-      } else {
-        // a white dot
-        ctx.beginPath();
-        ctx.arc(h.x, h.y, Math.max(0, inner / 2 - SYMBOL_BORDER), 0, Math.PI * 2);
-        ctx.fill();
-      }
+      ctx.fillRect(-1.25, -STRIP / 2, 2.5, line);
+      ctx.fillRect(-1.25, STRIP / 2 - line, 2.5, line);
+      ring(ctx, 0, 0, STRIP * NOTE * STRONG, 2.5, "#fff");
     });
+    layer(ctx, { alpha: 0.5 }, () => ring(ctx, 0, 0, STRIP * NOTE, 2.5, "#fff"));
   }
 
-  roll(f: TaikoFrame, r: RollPiece): void {
-    // ElongatedCirclePiece: from half a height before the head to half one after the tail
-    const accent = mix(C.yellowDark, C.yellowDarker, r.engaged);
-    const w = r.length + r.height;
-    this.circle(f, r.x + r.length / 2, r.y, w, r.height, accent, !!f.chart.kiai[r.i], r.i, NaN, null);
-  }
-
-  tick(f: TaikoFrame, k: TickPiece): void {
-    // TickPiece: 35% of the tick, a white ring (border 5), the first one filled; a hit tick
-    // grows to 1.4× and fades in 200 ms
-    const ctx = f.ctx;
-    let size = k.size * 0.35;
-    let alpha = 1;
-    if (!Number.isNaN(k.hitAt)) {
-      const e = (f.t - k.hitAt) / f.rate;
-      size *= tween(e, 1, 1.4, 200, ease.outQuint);
-      alpha = 1 - ease.outQuint(Math.min(1, e / 200));
-    }
-    if (alpha <= 0) return;
-    ctx.save();
-    ctx.globalAlpha *= alpha;
+  bar({ ctx }: Scene, major: boolean): void {
     ctx.fillStyle = "#fff";
-    ctx.strokeStyle = "#fff";
+    if (!major) ctx.globalAlpha *= 0.75;
+    ctx.fillRect(-1, 0, 2, STRIP);
+    if (!major) return;
+    // a triangle above it and one below, both pointing at it
+    const [size, away] = [20, 10];
     ctx.beginPath();
-    if (k.first) {
-      ctx.arc(k.x, k.y, size / 2, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      const b = Math.min(5, size / 2);
-      ctx.lineWidth = b;
-      ctx.arc(k.x, k.y, Math.max(0, size / 2 - b / 2), 0, Math.PI * 2);
+    for (const [base, up] of [[-away - size, 1], [STRIP + away + size, -1]]) {
+      ctx.moveTo(-size / 2, base);
+      ctx.lineTo(size / 2, base);
+      ctx.lineTo(0, base + (up * size * Math.sqrt(3)) / 2);
+      ctx.closePath();
+    }
+    ctx.fill();
+  }
+
+  // ── what was hit ─────────────────────────────────────────────────────────
+
+  burst({ ctx }: Scene, { since, both, rim, result }: HitLook): void {
+    const strong = both === undefined ? 1 : tween(both, 1, STRONG, 50);
+    const size = STRIP * NOTE * strong * tween(since, 1, 3, 1000, ease.outQuint);
+    layer(ctx, { alpha: 0.15 * (1 - share(since, 500)), add: true }, () => {
+      box(ctx, size, size, size);
+      ctx.fillStyle = css(rim ? RIM : CENTRE);
+      if (result !== MISS) ctx.fill();
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 1;
       ctx.stroke();
-    }
-    ctx.restore();
-  }
-
-  swell(f: TaikoFrame, s: SwellPiece): void {
-    const ctx = f.ctx;
-    const t = f.t;
-    const done = t >= s.judgedAt;
-    // the body fades out (300 ms, OutQuad) and grows to 1.4× once it's cleared or missed
-    const out = done ? (t - s.judgedAt) / f.rate : 0;
-    const bodyAlpha = done ? 1 - ease.out(Math.min(1, out / 300)) : 1;
-    const bodyScale = done ? tween(out, 1, 1.4, 300) : 1;
-    if (bodyAlpha <= 0) return;
-    const presses = f.chart.swellPressTimes(s.i);
-    const required = Math.max(1, s.required);
-    const counted = presses.filter((p) => p <= t).slice(0, required);
-    // DampContinuously towards targets that step at every hit
-    const damped = (target: (n: number) => number, half: number) => {
-      let v = target(0);
-      counted.forEach((p, k) => (v += (target(k + 1) - target(k)) * (1 - 2 ** (-(t - p) / f.rate / half))));
-      return v;
-    };
-    const completion = counted.length / required;
-    const ringScale = damped((n) => 1 + Math.min(4, 4 * (n / required) * 1.3), 35);
-    let ringAlpha = completion / 16;
-    counted.forEach((p, k) => (ringAlpha += Math.min(0.6, Math.max(0.1, (k + 1) / required / 16)) * 2 ** (-(t - p) / f.rate / 250)));
-    const duration = s.end - s.start;
-    const rotation = damped((n) => ((n / required) * duration) / 8, 500);
-
-    ctx.save();
-    ctx.translate(s.x, s.y);
-    ctx.scale(bodyScale, bodyScale);
-    ctx.globalAlpha *= bodyAlpha;
-    const r = s.size / 2;
-    // the expanding ring (additive, light yellow)
-    if (t >= s.start && ringAlpha > 0) {
-      ctx.save();
-      ctx.globalCompositeOperation = "lighter";
-      ctx.globalAlpha *= Math.min(1, ringAlpha) * 0.65;
-      ctx.fillStyle = css(C.yellowLight);
-      ctx.beginPath();
-      ctx.arc(0, 0, r * ringScale, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-    // the target ring grows to 5× from 100 ms after the start
-    const targetScale = tween((t - s.start - 100) / f.rate, 1, 5, 400, ease.outQuint);
-    ctx.save();
-    ctx.globalCompositeOperation = "lighter";
-    ctx.strokeStyle = css(C.yellowDark, 0.25);
-    ctx.lineWidth = 1.4 * targetScale;
-    ctx.beginPath();
-    ctx.arc(0, 0, r * targetScale - 0.7 * targetScale, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.strokeStyle = "#fff";
-    ctx.lineWidth = 1 * targetScale;
-    ctx.beginPath();
-    ctx.arc(0, 0, r * targetScale - 0.5 * targetScale, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-    ctx.restore();
-
-    // the centre circle, turning with the hits
-    const circleAlpha = done ? 1 - ease.out(Math.min(1, out / 300)) : 1;
-    if (circleAlpha <= 0) return;
-    ctx.save();
-    ctx.globalAlpha *= circleAlpha;
-    this.swellCircle(f, s, rotation);
-    ctx.restore();
-  }
-
-  /** SwellCirclePiece: an asterisk on yellow */
-  protected swellCircle(f: TaikoFrame, s: SwellPiece, rotation: number): void {
-    const ctx = f.ctx;
-    this.circle(f, s.x, s.y, s.size, s.size, C.yellowDark, !!f.chart.kiai[s.i], s.i, NaN, () => {
-      ctx.save();
-      ctx.translate(s.x, s.y);
-      ctx.rotate((rotation * Math.PI) / 180);
-      asterisk(ctx, s.size * SYMBOL_SIZE - SYMBOL_BORDER * 2);
-      ctx.restore();
     });
   }
 
-  // ── CirclePiece ───────────────────────────────────────────────────────
-
-  /**
-   * The accent shape with its glow (8, or 32 at half strength in kiai, flaring on kiai
-   * downbeats), drifting triangles, the white ring (border 8) and its flash (kiai beats while
-   * waiting, 0.9 → 0 over 300 ms when hit), then the symbol.
-   */
-  private circle(f: TaikoFrame, x: number, y: number, w: number, h: number, accent: Colour, kiai: boolean, seed: number, hitAt: number, symbol: (() => void) | null): void {
-    const ctx = f.ctx;
-    const t = f.t;
-    const beat = f.chart.beatAt(t + PRE_BEAT);
-    const beatInKiai = !!beat && f.chart.inKiai(beat.time);
-    let edge = 1;
-    let radius = 8;
+  verdict(scene: Scene, look: HitLook): void {
+    const { ctx } = scene;
+    const { since, kiai, rim, result } = look;
     if (kiai) {
-      radius = 32;
-      edge = EDGE_ALPHA_KIAI;
-      if (beat && beatInKiai) {
-        // the latest downbeat: up to full in 80 ms, back down over two beats
-        const down = beat.time - (((beat.index % beat.meter) + beat.meter) % beat.meter) * beat.length;
-        const e = t - (down - PRE_BEAT);
-        if (e >= 0 && e < PRE_BEAT + beat.length * 2) {
-          edge = e < PRE_BEAT ? tween(e, EDGE_ALPHA_KIAI, 1, PRE_BEAT, ease.outQuint) : tween(e - PRE_BEAT, 1, EDGE_ALPHA_KIAI, beat.length * 2, ease.outQuint);
-        }
-      }
+      const [width, height] = [STRIP * NOTE, STRIP * tween(since, 1, 3, 500, ease.outQuint)];
+      layer(ctx, { alpha: 0.25 * (1 - share(since, 250)), add: true }, () => glowBox(ctx, -width / 2, -height / 2, width, height, width / 2, 60, rim ? RIM : CENTRE));
     }
-    // lazer's EdgeEffect: the shape's own glow under it
-    glowBox(ctx, x - w / 2, y - h / 2, w, h, Math.min(w, h) / 2, radius, accent, edge);
-    pill(ctx, x, y, w, h);
-    ctx.fillStyle = css(accent);
-    ctx.fill();
-    // the triangles: white to 10% darker, drifting up through the shape
-    ctx.save();
-    pill(ctx, x, y, w, h);
+    const { name, colour } = RESULT_LOOK[result];
+    // the font is wider than osu!lazer's
+    const word = (): void => layer(ctx, { wide: 0.85 }, () => text(ctx, name.toUpperCase(), 1, 0, 20, 700, colour, 2));
+    const gone = share(since, 800);
+    if (result === MISS) fallDown(ctx, since, 1 - gone, word);
+    else layer(ctx, { y: STRIP * tween(since, -0.6, -1.5, 500), scale: tween(since, 0.9, 1, 500, ease.outElastic), alpha: 1 - ease.outQuint(gone) }, word);
+  }
+
+  // ── what's to hit ────────────────────────────────────────────────────────
+
+  note(scene: Scene, { size, rim, kiai, id = -1, hit }: NoteLook): void {
+    const { ctx } = scene;
+    const inside = size * SYMBOL;
+    drawPill(scene, { width: size, height: size, colour: rim ? RIM : CENTRE, kiai, seed: id, hit });
+    if (rim) ring(ctx, 0, 0, inside, BORDER, "#fff");
+    else disc(ctx, 0, 0, inside - BORDER * 2, "#fff");
+  }
+
+  roll(scene: Scene, { size, length, heat, kiai, id }: RollLook): void {
+    layer(scene.ctx, { x: length / 2 }, () => drawPill(scene, { width: length + size, height: size, colour: blend(ROLL, HOT_ROLL, heat), kiai, seed: id }));
+  }
+
+  tick({ ctx }: Scene, look: TickLook): void {
+    const size = look.size * 0.35;
+    popTick(ctx, look, () => (look.first ? disc(ctx, 0, 0, size, "#fff") : ring(ctx, 0, 0, size, 5, "#fff")));
+  }
+
+  swell(scene: Scene, look: SwellLook): void {
+    const { ctx } = scene;
+    const { size, hits, needed, begun, over = 0, lasts } = look;
+    const alpha = 1 - ease.out(share(over, 300));
+    const done = hits.length / Math.max(1, needed);
+    // each hit moves things towards where they should be, and they get there `half` by half
+    const towards = (half: number): number[] => hits.map((since) => 1 - 2 ** (-since / half));
+    layer(ctx, { alpha, scale: tween(over, 1, 1.4, 300) }, () => {
+      const grown = towards(35).reduce((sum, part, i) => sum + part * (ringSize((i + 1) / needed) - ringSize(i / needed)), 1);
+      const light = hits.reduce((sum, since, i) => sum + Math.max(0.1, (i + 1) / needed / 16) * 2 ** (-since / 250), done / 16);
+      if (begun >= 0) layer(ctx, { alpha: Math.min(1, light) * 0.65, add: true }, () => disc(ctx, 0, 0, size * grown, css(SWELL_LIGHT)));
+      layer(ctx, { scale: tween(begun - 100, 1, 5, 400, ease.outQuint), add: true }, () => {
+        ring(ctx, 0, 0, size, 1.4, css(ROLL, 0.25));
+        ring(ctx, 0, 0, size, 1, "#fff");
+      });
+    });
+    const turn = (towards(500).reduce((sum, part) => sum + part, 0) / needed) * (lasts / 8);
+    layer(ctx, { alpha }, () => this.swellNote(scene, look, (turn * Math.PI) / 180));
+  }
+
+  /** The note in a swell's middle, which turns as it's hit. */
+  protected swellNote(scene: Scene, { size, kiai, id }: SwellLook, turn: number): void {
+    const { ctx } = scene;
+    drawPill(scene, { width: size, height: size, colour: ROLL, kiai, seed: id });
+    layer(ctx, { turn }, () => drawAsterisk(ctx, size * SYMBOL - BORDER * 2));
+  }
+}
+
+const ringSize = (done: number): number => 1 + Math.min(4, done * 5.2);
+
+/** A tick that's hit gets larger as it goes. */
+export function popTick(ctx: Canvas, { hit = 0 }: TickLook, draw: () => void): void {
+  layer(ctx, { scale: tween(hit, 1, 1.4, 200, ease.outQuint), alpha: 1 - ease.outQuint(share(hit, 200)) }, draw);
+}
+
+interface Pill {
+  width: number;
+  height: number;
+  colour: Colour;
+  kiai: boolean;
+  seed: number;
+  hit?: number;
+}
+
+/** What notes, rolls and swells have in common: a glow, faint triangles, a white border and a flash. */
+function drawPill(scene: Scene, { width, height, colour, kiai, seed, hit }: Pill): void {
+  const { ctx, t, chart } = scene;
+  glowBox(ctx, -width / 2, -height / 2, width, height, height / 2, kiai ? 32 : 8, colour, kiai ? kiaiGlow(t, chart.rhythm.beat(t + EARLY), (at) => chart.rhythm.isKiai(at)) : 1);
+  const outline = (): void => box(ctx, width, height, height / 2);
+  ctx.fillStyle = css(colour);
+  outline();
+  ctx.fill();
+  layer(ctx, {}, () => {
+    outline();
     ctx.clip();
-    triangles(ctx, x, y, w, h, t, seed);
-    ctx.restore();
-    // the ring
-    ctx.save();
-    pill(ctx, x, y, w - SYMBOL_BORDER, h - SYMBOL_BORDER);
-    ctx.strokeStyle = "#fff";
-    ctx.lineWidth = SYMBOL_BORDER;
-    ctx.stroke();
-    ctx.restore();
-    // the flash
-    let flash = 0;
-    if (!Number.isNaN(hitAt) && t >= hitAt) flash = 0.9 * (1 - Math.min(1, (t - hitAt) / f.rate / 300));
-    else if (beat && beatInKiai) {
-      const e = t - (beat.time - PRE_BEAT);
-      flash = e < 0 ? 0 : KIAI_FLASH * (1 - ease.outSine(Math.min(1, e / (beat.length * 0.75))));
-    }
-    if (flash > 0) {
-      ctx.save();
-      ctx.globalCompositeOperation = "lighter";
-      ctx.globalAlpha *= flash;
-      pill(ctx, x, y, w, h);
-      ctx.fillStyle = "#fff";
-      ctx.fill();
-      ctx.restore();
-    }
-    symbol?.();
-  }
-}
-
-/** osu!framework's Triangles over a CirclePiece: white, faint, drifting upwards. */
-export function triangles(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, t: number, seed: number): void {
-  const rand = seeded(seed * 7919 + 17);
-  const n = Math.max(4, Math.round((w * h) / 900));
-  const left = x - w / 2;
-  const top = y - h / 2;
-  const base = ctx.globalAlpha;
-  for (let i = 0; i < n; i++) {
-    const size = h * (0.25 + rand() * 0.45);
-    const tx = left + rand() * w;
-    const speed = 0.006 + rand() * 0.01;
-    const span = h + size;
-    const ty = top + h - ((rand() * span + t * speed) % span);
-    const shade = 1 - rand() * 0.1;
-    ctx.fillStyle = css([shade, shade, shade, 1]);
-    ctx.globalAlpha = base * 0.12;
-    ctx.beginPath();
-    ctx.moveTo(tx, ty - (size * Math.sqrt(3)) / 2);
-    ctx.lineTo(tx - size / 2, ty);
-    ctx.lineTo(tx + size / 2, ty);
-    ctx.closePath();
-    ctx.fill();
-  }
-  ctx.globalAlpha = base;
-}
-
-/** FontAwesome's solid asterisk, roughly: three rounded bars crossing, `size` across. */
-export function asterisk(ctx: CanvasRenderingContext2D, size: number): void {
+    drawTriangles(ctx, width, height, t, seed);
+  });
+  box(ctx, width - BORDER, height - BORDER, height / 2);
   ctx.strokeStyle = "#fff";
-  ctx.lineCap = "round";
-  ctx.lineWidth = size * 0.2;
-  const r = size / 2 - ctx.lineWidth / 2;
-  ctx.beginPath();
-  for (let k = 0; k < 3; k++) {
-    const a = Math.PI / 2 + (k * Math.PI) / 3;
-    ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-    ctx.lineTo(-Math.cos(a) * r, -Math.sin(a) * r);
-  }
+  ctx.lineWidth = BORDER;
   ctx.stroke();
+  const flash = hit === undefined ? beatFlash(scene) : 0.9 * (1 - share(hit, 300));
+  layer(ctx, { alpha: flash, add: true }, () => {
+    outline();
+    ctx.fillStyle = css(WHITE);
+    ctx.fill();
+  });
+}
+
+/** In kiai the glow is stronger at the start of every bar. */
+function kiaiGlow(t: number, beat: Beat | null, isKiai: (t: number) => boolean): number {
+  const usual = 0.5;
+  if (!beat || !isKiai(beat.time)) return usual;
+  const { time, index, meter, length } = beat;
+  const ms = t + EARLY - (time - wrap(index, meter) * length);
+  return ms < EARLY ? tween(ms, usual, 1, EARLY, ease.outQuint) : tween(ms - EARLY, 1, usual, length * 2, ease.outQuint);
 }
