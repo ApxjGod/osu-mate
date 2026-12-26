@@ -47,6 +47,11 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {},
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
       return next as T;
     }
+    case "set_online": {
+      const next = { ...settings(), online: args.on ?? args.online ?? args.accept, termsAsked: true };
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+      return next as T;
+    }
     case "inspect_lazer_path":
       return install as T;
     case "library_status":

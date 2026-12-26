@@ -1,278 +1,126 @@
-/* ===========================================================================
-   Add beatmaps — links or played maps in, one card per set on its way into osu!lazer
-   =========================================================================== */
+/* The "Add beatmaps" window (views/import.ts). */
+.add { display: flex; flex-direction: column; gap: 14px; width: 720px; padding: 26px; border-radius: 26px; scrollbar-gutter: auto; }
+.add [hidden] { display: none; }
+.add-head { display: flex; align-items: center; gap: 16px; min-height: 34px; padding-right: 40px; }
+.add h2 { flex: 1; margin: 0; font-size: var(--fs-22); letter-spacing: -.035em; }
 
-.imp {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  width: 560px;
-  padding: 22px 22px 18px;
-}
-.imp-head { padding-right: 36px; }
-.imp-title { font-size: var(--fs-16); font-weight: 700; letter-spacing: -.01em; }
-.imp-sub { margin-top: 4px; font-size: var(--fs-12); line-height: 1.5; color: var(--t3); }
+/* how it stands with the game */
+.add-game { display: flex; align-items: center; gap: 9px; min-height: 22px; color: var(--t3); font-size: var(--fs-12); line-height: 1.45; }
+.add-game > .ic { flex: none; width: 16px; height: 16px; }
+.add-game > span { flex: 1; min-width: 0; }
+.add-game.good { margin-top: -10px; }
+.add-game.good > .ic { color: var(--success); }
+.add-game:is(.wait, .bad) { min-height: 48px; padding: 8px 9px 8px 15px; border-radius: 15px; background: var(--warning-soft); color: var(--t1); animation: lib-empty-in .35s var(--ease-soft); }
+.add-game.wait > .ic { color: var(--warning); }
+.add-game.bad { background: var(--danger-soft); }
+.add-game.bad > .ic { color: var(--danger); }
 
-/* lazer's state: words on a surface, tinted only when it's something to act on */
-.imp-lazer {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 40px;
-  padding: 9px 14px;
-  border-radius: var(--r-xl);
-  background: var(--surface-1);
-  font-size: var(--fs-12);
-  color: var(--t2);
-  transition: background .2s var(--ease-std), color .2s var(--ease-std);
-}
-.imp-lazer-ic { flex: none; width: 16px; height: 16px; }
-.imp-lazer-text { min-width: 0; line-height: 1.45; }
-.imp-lazer .close-lazer { flex: none; margin-left: auto; }
-.imp-lazer.ok .imp-lazer-ic { color: var(--success); }
-.imp-lazer.wait { background: var(--warning-soft); color: var(--t1); }
-.imp-lazer.wait .imp-lazer-ic { color: var(--warning); }
-.imp-lazer.off { background: var(--danger-soft); color: var(--t1); }
-.imp-lazer.off .imp-lazer-ic { color: var(--danger); }
+/* where they come from */
+.add-pick { display: grid; gap: 14px; }
+.add-from { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.add-from > button { position: relative; display: grid; gap: 3px; min-height: 124px; padding: 15px 17px; align-content: end; overflow: hidden; border-radius: 20px; background: var(--fill-subtle); color: var(--t3); font-size: var(--fs-12); line-height: 1.4; text-align: left; transition: background .25s, color .25s, scale .4s var(--ease-spring); }
+.add-from > button:hover { background: var(--fill-mod); }
+.add-from > button:active { scale: .975; }
+.add-from .ic { position: absolute; top: 14px; left: 16px; width: 21px; height: 21px; transition: scale .5s var(--ease-spring); }
+.add-from b { color: var(--t1); font-size: var(--fs-15); letter-spacing: -.02em; }
+.add-from > button.active { background: var(--accent); color: color-mix(in srgb, var(--on-accent) 74%, transparent); }
+.add-from > button.active b { color: var(--on-accent); }
+.add-from > button.active .ic { scale: 1.15; color: var(--on-accent); }
+.add-links textarea { width: 100%; height: 190px; padding: 17px 18px; border: 0; border-radius: 20px; background: var(--fill-subtle); font-size: var(--fs-13); line-height: 1.75; resize: none; transition: background .2s, box-shadow .2s; }
+.add-links textarea:focus { background: var(--fill-mod); box-shadow: inset 0 0 0 1.5px var(--accent-line); outline: none; }
+.add-read { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 30px; margin: 10px 0 0; color: var(--t3); font-size: var(--fs-12); }
+.add-read > span { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 10px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; animation: add-pop .4s var(--ease-spring); }
+.add-read > span.bad { background: var(--warning-soft); color: var(--warning); }
+.add-read .ic { width: 14px; height: 14px; }
 
-/* sets an older osu!mate left without details: a quiet line with its fix */
-.imp-repair {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 8px 7px 14px;
-  border-radius: var(--r-xl);
-  background: var(--warning-soft);
-  font-size: var(--fs-12);
-  color: var(--t1);
-}
-.imp-repair[hidden] { display: none; }
-.imp-repair .imp-lazer-ic { color: var(--warning); }
-.imp-repair-text { flex: 1; min-width: 0; line-height: 1.45; }
-.imp-repair .btn { flex: none; }
+/* maps you've played */
+.add-say { display: grid; place-content: center; justify-items: center; gap: 14px; min-height: 230px; padding: 24px; border-radius: 20px; background: var(--fill-subtle); color: var(--t2); text-align: center; }
+.add-say p { max-width: 400px; margin: 0; font-size: var(--fs-13); line-height: 1.55; }
+.add-say .ic { width: 34px; height: 34px; color: var(--accent-ink); }
+.add-say.busy .ic { animation: spin 1.1s linear infinite; }
+.add-say.bad .ic { color: var(--danger); }
+.add-sum { display: flex; align-items: baseline; gap: 10px; margin: 0; color: var(--t2); }
+.add-sum b { font-size: var(--fs-hero); letter-spacing: -.045em; color: var(--t1); }
+.add-wish, .add-shown { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: var(--fs-12); }
+.add-wish { margin: 8px 0 12px; }
+.add-wish > span { margin: 0 3px 0 10px; color: var(--t3); }
+:is(.add-wish, .add-shown) > button { display: inline-flex; align-items: center; gap: 6px; height: 31px; padding: 0 12px; border-radius: 10px; background: var(--fill-subtle); color: var(--t2); font-weight: 600; transition: background .2s, color .2s, scale .3s var(--ease-spring); }
+:is(.add-wish, .add-shown) > button:hover { background: var(--fill-mod); }
+:is(.add-wish, .add-shown) > button:active { scale: .95; }
+:is(.add-wish, .add-shown) > button.active { background: var(--accent-soft); color: var(--accent-ink); }
+.add-wish .ic { width: 14px; height: 14px; }
+.add-wish > button:last-child { margin-left: auto; background: none; }
+.add-shown b { opacity: .6; }
 
-.imp-input {
-  width: 100%;
-  min-height: 136px;
-  max-height: 320px;
-  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
-  font-size: var(--fs-11);
-}
+/* both lists */
+.add-list { position: relative; overflow: hidden auto; border-radius: 18px; background: var(--fill-subtle); }
+.add-list > div { position: relative; }
+.add-wishes { height: 224px; }
+.add-row { position: absolute; top: 0; left: 0; display: grid; grid-template-columns: 64px minmax(0, 1fr) auto auto; align-items: center; gap: 13px; width: 100%; padding: 0 16px 0 10px; color: var(--t3); font-size: var(--fs-12); text-align: left; }
+button.add-row:hover { background: var(--fill-subtle); }
+.add-row > .t-art { border-radius: 10px; }
+.add-name { display: flex; flex-direction: column; min-width: 0; }
+.add-name > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.add-name b { color: var(--t1); font-size: var(--fs-13); }
+.add-plays { display: flex; align-items: center; gap: 5px; }
+.add-plays .ic { width: 13px; height: 13px; color: var(--warning); }
+.add-tick { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--on-accent); transition: scale .3s var(--ease-spring); }
+.add-tick .ic { width: 13px; height: 13px; }
+.add-row.out .add-tick { background: none; box-shadow: inset 0 0 0 1.5px var(--stroke-med); color: transparent; scale: .85; }
+.add-row.out > :is(.t-art, .add-name, .add-plays) { filter: grayscale(1); opacity: .45; }
+.add-mark { display: grid; place-items: center; width: 20px; height: 20px; }
+.add-mark .ic { width: 16px; height: 16px; }
+.add-row[data-stage="waiting"] > * { opacity: .5; }
+.add-row[data-stage="done"] .add-mark { color: var(--success); animation: add-pop .45s var(--ease-spring); }
+.add-row[data-stage="error"] :is(.add-mark, .add-name > span) { color: var(--danger); }
 
-.imp-modes { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: -2px; }
-.imp-modes[hidden], .imp-target[hidden] { display: none; }
+/* on their way */
+.add-way { display: grid; gap: 14px; }
+.add-gauge { display: flex; align-items: center; gap: 20px; }
+.add-ring { position: relative; display: grid; flex: none; place-items: center; width: 92px; height: 92px; }
+.add-ring svg { position: absolute; inset: 0; rotate: -90deg; }
+.add-ring circle { fill: none; stroke: var(--fill-mod); stroke-width: 11; }
+.add-ring circle[class] { transition: stroke-dasharray .6s var(--ease-out), stroke-dashoffset .6s var(--ease-out); }
+.add-ring .good { stroke: var(--accent); stroke-dasharray: var(--good, 0) 2; }
+.add-ring .bad { stroke: var(--danger); stroke-dasharray: var(--bad, 0) 2; stroke-dashoffset: calc(var(--good, 0) * -1); }
+.add-ring b { font-size: var(--fs-18); letter-spacing: -.04em; }
+.add-far { flex: 1; min-width: 0; }
+.add-far h3 { margin: 0; font-size: var(--fs-hero); letter-spacing: -.045em; line-height: 1.1; }
+.add-far p { min-height: 1.5em; margin: 5px 0 0; color: var(--t3); }
+.add-figures { display: flex; gap: 22px; margin: 0; text-align: right; }
+.add-figures dt { color: var(--t3); font-size: var(--fs-11); }
+.add-figures dd { margin: 2px 0 0; font-size: var(--fs-16); font-weight: 700; letter-spacing: -.02em; white-space: nowrap; }
+.add-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: 82px 82px; gap: 8px; }
+.add-card { position: relative; display: grid; align-content: end; min-width: 0; padding: 10px 12px; overflow: hidden; border-radius: 16px; background: var(--placeholder-gradient); color: rgba(255, 255, 255, .78); font-size: var(--fs-11); isolation: isolate; animation: add-card .5s var(--ease-soft); }
+.add-card > :is(b, .num) { overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 5px rgba(0, 0, 0, .6); white-space: nowrap; }
+.add-card > b { color: #fff; font-size: var(--fs-12); }
+.add-card > .t-art { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; border-radius: 0; }
+.add-card img { width: 100%; height: 100%; object-fit: cover; }
+/* in colour as far as it's here */
+.add-card::before { content: ""; position: absolute; inset: 0; z-index: -1; background: rgba(12, 11, 18, .3); -webkit-backdrop-filter: grayscale(1) brightness(.5); backdrop-filter: grayscale(1) brightness(.5); transform: translateX(calc(var(--in, 0) * 100%)); transition: transform .3s linear; }
+.add-card::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(transparent 10%, rgba(0, 0, 0, .7)); }
+.add-card[data-stage="importing"] { box-shadow: inset 0 0 0 2px var(--accent); }
+.add-card[data-stage="importing"] > .t-art { animation: add-breathe 1.4s ease-in-out infinite; }
+.add-sets { height: 224px; }
+.add-way.over .add-sets { height: 336px; }
 
-/* ---------- Maps you've played: before the import ---------- */
-.imp-played {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-height: 136px;
-  animation: fade-in .2s var(--ease-std);
+.add footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 36px; }
+.add-note { flex: 1; min-width: 0; margin: 0; color: var(--t3); font-size: var(--fs-12); line-height: 1.45; }
+.add-note.bad { color: var(--danger); }
+@keyframes add-pop { from { opacity: 0; scale: .7; } }
+@keyframes add-card { from { opacity: 0; translate: 0 18px; scale: .92; } }
+@keyframes add-breathe { 50% { opacity: .65; } }
+@media (max-width: 620px) {
+  .add { padding: 20px 16px; }
+  .add-cards { grid-template-columns: 1fr 1fr; grid-template-rows: repeat(3, 68px); }
+  .add-figures { display: none; }
+  .add footer { flex-wrap: wrap; }
+  .add-note { flex-basis: 100%; }
 }
-.imp-played[hidden] { display: none; }
-.imp-pl-msg {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 14px;
-  border-radius: var(--r-xl);
-  background: var(--surface-1);
-  font-size: var(--fs-12);
-  line-height: 1.5;
-  color: var(--t2);
+@media (max-height: 760px) {
+  .add { gap: 11px; padding-block: 20px 18px; }
+  .add-links textarea { height: 130px; }
+  .add-from > button { min-height: 116px; }
+  .add-way:not(.over) .add-sets, .add-wishes { height: 168px; }
 }
-.imp-pl-msg.bad { background: var(--danger-soft); color: var(--t1); }
-.imp-pl-msg.bad .imp-pl-ic { color: var(--danger); }
-.imp-pl-ic { flex: none; width: 16px; height: 16px; margin-top: 1px; color: var(--t3); }
-.imp-pl-finding { display: flex; flex-direction: column; gap: 0; border-radius: var(--r-xl); background: var(--surface-1); overflow: hidden; }
-.imp-pl-finding .imp-pl-msg { justify-content: space-between; background: none; }
-.imp-pl-read { font-variant-numeric: tabular-nums; color: var(--t3); }
-.imp-pl-finding .imp-bar { position: static; height: 2px; margin: 0; border-radius: 0; }
-
-.imp-pl-sum { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.imp-pl-big { display: flex; align-items: baseline; gap: 10px; min-width: 0; animation: rise-in .35s var(--ease-out); }
-.imp-pl-big b { font-size: 28px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-.imp-pl-big span { font-size: var(--fs-12); color: var(--t2); }
-.imp-pl-sum .btn { flex: none; }
-.imp-pl-meta .meta-line { font-size: var(--fs-11); color: var(--t3); }
-
-.imp-pl-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  max-height: 300px;
-  overflow-y: auto;
-  padding: 4px;
-  border-radius: var(--r-xl);
-  background: var(--surface-1);
-}
-.imp-pl-set {
-  display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  padding: 5px 10px 5px 5px;
-  border-radius: var(--r-lg);
-  content-visibility: auto;
-  flex: none;
-  contain-intrinsic-height: auto 50px;
-  animation: imp-card-in .4s var(--ease-out) both;
-  animation-delay: calc(var(--i, 0) * 22ms);
-}
-.imp-pl-set:hover { background: var(--fill-subtle); }
-.imp-pl-text { min-width: 0; }
-.imp-pl-title, .imp-pl-by { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.imp-pl-title { font-size: var(--fs-12); font-weight: 600; }
-.imp-pl-by { margin-top: 1px; font-size: var(--fs-11); color: var(--t3); }
-.imp-pl-by span { color: var(--t4); }
-.imp-pl-plays { font-size: var(--fs-11); font-variant-numeric: tabular-nums; color: var(--t3); }
-
-/* a set's cover (osu!'s small list cover), the placeholder until it's there */
-.imp-cover {
-  position: relative;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--r-md);
-  background: var(--placeholder-gradient);
-  overflow: hidden;
-}
-.imp-cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  opacity: 0;
-  transform: scale(1.08);
-  transition: opacity .35s var(--ease-std), transform .5s var(--ease-out);
-}
-.imp-cover.loaded img { opacity: 1; transform: none; }
-
-/* ---------- The import: all sets at once ---------- */
-.imp-overall { display: flex; flex-direction: column; gap: 8px; animation: fade-in .2s var(--ease-std); }
-.imp-overall[hidden] { display: none; }
-.imp-ov-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.imp-ov-count { font-size: var(--fs-12); color: var(--t2); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.imp-ov-count b { margin-right: 2px; font-size: var(--fs-16); font-weight: 700; color: var(--t1); }
-.imp-ov-meta .meta-line { justify-content: flex-end; font-size: var(--fs-11); color: var(--t3); font-variant-numeric: tabular-nums; }
-.imp-ov-meta .bad { color: var(--danger); }
-.imp-ov-bar {
-  display: flex;
-  height: 4px;
-  border-radius: var(--r-full);
-  background: var(--fill-mod);
-  overflow: hidden;
-}
-.imp-ov-bar > i { display: block; height: 100%; transition: flex-basis .45s var(--ease-out); }
-.imp-ov-bar > .ok { flex: 0 0 calc(var(--ok, 0) * 100%); background: var(--accent); }
-.imp-ov-bar > .bad { flex: 0 0 calc(var(--bad, 0) * 100%); background: var(--danger); }
-.imp-ov-bar > .other { flex: 0 0 calc(var(--other, 0) * 100%); background: var(--t4); }
-
-/* ---------- One card per set ---------- */
-.imp-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  max-height: 340px;
-  overflow-y: auto;
-  padding: 4px;
-  border-radius: var(--r-xl);
-  background: var(--surface-1);
-  animation: fade-in .2s var(--ease-std);
-}
-.imp-rows[hidden] { display: none; }
-.imp-row {
-  position: relative;
-  display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) 18px;
-  align-items: center;
-  column-gap: 12px;
-  padding: 6px 12px 8px 6px;
-  border-radius: var(--r-lg);
-  background: transparent;
-  overflow: hidden;
-  content-visibility: auto;
-  flex: none;
-  contain-intrinsic-height: auto 54px;
-  transition: background .3s var(--ease-std), opacity .3s var(--ease-std);
-}
-.imp-rows.fresh .imp-row { animation: imp-card-in .45s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 35ms); }
-@keyframes imp-card-in { from { opacity: 0; transform: translateX(22px); } }
-
-.imp-row-main { min-width: 0; }
-.imp-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-12); font-weight: 600; transition: color .3s var(--ease-std); }
-.imp-row-state {
-  margin-top: 2px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--fs-11);
-  font-variant-numeric: tabular-nums;
-  color: var(--t3);
-  transition: color .3s var(--ease-std);
-}
-.imp-row-end { display: grid; place-items: center; width: 18px; height: 18px; }
-.imp-row-end .ic { width: 16px; height: 16px; }
-
-/* waiting sets sit back; the ones on their way stand out */
-.imp-row[data-stage="waiting"] { opacity: .5; }
-.imp-row[data-stage="resolving"],
-.imp-row[data-stage="downloading"],
-.imp-row[data-stage="held"],
-.imp-row[data-stage="ready"],
-.imp-row[data-stage="importing"] { background: var(--fill-subtle); }
-.imp-row[data-stage="downloading"] .imp-row-state,
-.imp-row[data-stage="importing"] .imp-row-state { color: var(--t2); }
-.imp-row[data-stage="skipped"] { opacity: .65; }
-.imp-row[data-stage="done"] .imp-row-state,
-.imp-row[data-stage="done"] .imp-row-end { color: var(--success); }
-.imp-row[data-stage="error"] .imp-row-state,
-.imp-row[data-stage="error"] .imp-row-end { color: var(--danger); }
-
-/* progress along the card's bottom edge */
-.imp-bar {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 2px;
-  background: transparent;
-  overflow: hidden;
-  transition: opacity .4s var(--ease-std);
-}
-.imp-bar > i {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-  transform-origin: left;
-  transform: scaleX(var(--p, 0));
-  transition: transform .25s var(--ease-out), background .3s var(--ease-std);
-}
-.imp-row[data-stage="waiting"] .imp-bar,
-.imp-row[data-stage="skipped"] .imp-bar,
-.imp-row[data-stage="done"] .imp-bar,
-.imp-row[data-stage="error"] .imp-bar { opacity: 0; }
-.imp-row[data-stage="ready"] .imp-bar > i { background: var(--t4); }
-.imp-row[data-stage="done"] .imp-bar > i { background: var(--success); }
-/* lazer is at it: no amount to show, so a sweep says it's working */
-.imp-row[data-stage="importing"] .imp-bar > i,
-.imp-bar-sweep > i {
-  width: 40%;
-  transform: none;
-  animation: imp-sweep 1.1s var(--ease-std) infinite;
-}
-@keyframes imp-sweep { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
-
-/* a set that just got in or failed says so once */
-.imp-row.live[data-stage="done"] { animation: imp-done .9s var(--ease-out); }
-.imp-row.live[data-stage="done"] .imp-row-end .ic { animation: pop .5s var(--ease-out); }
-.imp-row.live[data-stage="error"] { animation: shake .4s var(--ease-std); }
-.imp-row.live[data-stage="importing"] .imp-cover,
-.imp-row.live[data-stage="downloading"] .imp-cover { animation: imp-cover-in .4s var(--ease-spring); }
-@keyframes imp-done { from { background: var(--success-soft); } }
-@keyframes imp-cover-in { 50% { transform: scale(1.08); } }
-
-.imp-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 2px; }
-.imp-note { min-width: 0; font-size: var(--fs-12); line-height: 1.45; color: var(--t3); }
-.imp-note .warn { color: var(--warning); }
-.imp-note .bad, .imp-note.bad { color: var(--danger); }
-.imp-actions { display: flex; flex: none; gap: 8px; }
+:root.reduce-motion .add :is(.add-card, .add-read > span, .add-mark, .t-art) { animation: none; }

@@ -30,7 +30,7 @@ import { player } from "../player";
 import { attachSegIndicator, openMenu, toast, uiConfirm, uiPrompt, type MenuEntry } from "../ui/controls";
 import { icon } from "../ui/icons";
 import { openSet } from "./actions";
-import { importSets, importTarget } from "./import";
+import { importSets, importTarget } from "../lib/importing";
 import { choices, matchEvents, matches, matchesOf, matchState, slotOfBeatmap, strengths, type Choices, type Match } from "../lib/matches";
 import { openMatchDialog } from "./match-dialog";
 import { matchLine, matchWhen, sideName } from "./match";

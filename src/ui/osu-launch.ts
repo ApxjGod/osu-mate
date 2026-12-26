@@ -1,203 +1,143 @@
-/* osu-launch.ts — starting osu! from osu!mate and closing osu!lazer.
- *
- * The sidebar's Play button starts osu!lazer, or osu!stable when that's picked in its menu (Windows,
- * with stable found). While that osu! runs (checked every couple of seconds while osu!mate is on
- * screen) it's a Close button instead. Where osu!mate needs lazer closed (adding and deleting beatmaps), a "Close
- * osu!lazer" button asks it to close the way its own close button does; the dialogs see it go
- * through their usual status checks.
- */
+/* osu-launch.ts: osu! itself. The menu has a button that starts it, or closes it while it's open;
+ * notices that need osu!lazer closed get one that does that. Closing is asking: osu! may still want
+ * to know something first, so it's given some time. */
 import { api, asApiError, isLinux, isMac } from "../lib/api";
 import { t } from "../lib/i18n";
 import { setPrefs, store } from "../lib/store";
 import { openMenu, toast } from "./controls";
 import { icon } from "./icons";
 
-type Client = "lazer" | "stable";
+type Osu = "lazer" | "stable";
+const NAME: Record<Osu, string> = { lazer: "osu!lazer", stable: "osu!stable" };
+const LOOK_EVERY = 2000;
+/** how long osu! may take to start, and to close */
+const STARTS = 1500;
+const CLOSES = 15_000;
 
-/** stable can be started from here: Windows, and its folder is known */
-function stableKnown(): boolean {
-  const s = store.status?.stable;
-  return !isMac && !isLinux && !!(s?.install || s?.defaultPath);
-}
+const wait = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+const trouble = (e: unknown): void => void toast(asApiError(e).message, { kind: "danger", timeout: 5000 });
 
-function client(): Client {
-  return store.prefs.launchClient === "stable" && stableKnown() ? "stable" : "lazer";
-}
-
-const NAMES: Record<Client, string> = { lazer: "osu!lazer", stable: "osu!stable" };
-
-export function launchHtml(): string {
-  return `
-    <div class="side-play">
-      <button class="side-play-go" type="button">${icon("play", "side-play-ic")}<span class="side-play-label"></span></button>
-      <button class="side-play-pick" type="button" aria-label="${t("Pick which osu! to start")}" data-tip="${t("Pick which osu! to start")}">${icon("chevron-down")}</button>
-    </div>`;
-}
-
-let starting = false;
-/** which osu! runs, as last checked */
-let running = { lazer: false, stable: false };
-/** the one the button is closing, until it's gone or the wait is over */
-let sideClosing: Client | null = null;
-let sideRoot: HTMLElement | null = null;
-let pollTimer = 0;
-
-/** Checks which osu! runs and shows it on the button. */
-async function poll(): Promise<void> {
-  try {
-    const now = await api.osuRunning();
-    const changed = now.lazer !== running.lazer || now.stable !== running.stable;
-    running = now;
-    if (sideClosing && !running[sideClosing]) sideClosing = null;
-    if (changed && sideRoot) renderLaunch(sideRoot);
-  } catch {
-    // the preview, or the check failed: the button stays as it is
+/** Waits until it's gone. False if it's still there after `CLOSES`. */
+async function gone(isOpen: () => Promise<boolean>): Promise<boolean> {
+  for (const until = Date.now() + CLOSES; Date.now() < until; ) {
+    await wait(1000);
+    if (!(await isOpen())) return true;
   }
+  return false;
 }
 
-function startPolling(): void {
-  const tick = () => {
-    if (!document.hidden) void poll();
-  };
-  pollTimer = window.setInterval(tick, 2000);
-  document.addEventListener("visibilitychange", tick);
-  window.addEventListener("focus", tick);
-  tick();
+function stillOpen(osu: Osu): void {
+  toast(osu === "lazer" ? t("osu!lazer is still open. It may be asking something (downloads running?), have a look at it.") : t("osu!stable is still open, have a look at it."), { timeout: 7000 });
 }
 
-async function launch(c: Client): Promise<void> {
-  if (starting) return;
-  starting = true;
-  try {
-    await api.launchOsu(c);
-    toast(t("Starting {name}…", { name: NAMES[c] }), { timeout: 2500 });
-  } catch (e) {
-    toast(asApiError(e).message, { kind: "danger", timeout: 5000 });
-  } finally {
-    // a double click shouldn't start it twice
-    setTimeout(() => {
-      starting = false;
-      void poll();
-    }, 1500);
-  }
-}
+// ── the menu's button ────────────────────────────────────────────────────────
 
-/** Closes the osu! the button shows, then waits up to 15 s for it to go. */
-async function closeSide(c: Client): Promise<void> {
-  if (sideClosing) return;
-  sideClosing = c;
-  if (sideRoot) renderLaunch(sideRoot);
-  let asked = 0;
-  try {
-    asked = await api.closeOsu(c);
-  } catch (e) {
-    toast(asApiError(e).message, { kind: "danger", timeout: 5000 });
-  }
-  if (asked) {
-    for (let i = 0; i < 15 && running[c]; i++) {
-      await new Promise((r) => setTimeout(r, 1000));
-      await poll();
-    }
-    if (running[c])
-      toast(c === "lazer" ? t("osu!lazer is still open. It may be asking something (downloads running?), have a look at it.") : t("osu!stable is still open, have a look at it."), {
-        timeout: 7000,
-      });
-  }
-  sideClosing = null;
-  await poll();
-  if (sideRoot) renderLaunch(sideRoot);
-}
+let button: HTMLElement | null = null;
+let isOpen: Record<Osu, boolean> = { lazer: false, stable: false };
+/** what the button is at */
+let busy: { osu: Osu; at: "starting" | "closing" } | null = null;
 
-/** Wires the sidebar's Play button (call again when the library status changes). */
+const hasStable = (): boolean => !isMac && !isLinux && !!(store.status?.stable?.install || store.status?.stable?.defaultPath);
+const chosen = (): Osu => (store.prefs.launchClient === "stable" && hasStable() ? "stable" : "lazer");
+
+export const launchHtml = (): string => `<div class="side-play">
+  <button class="side-play-go" type="button">${icon("play", "side-play-ic")}<span class="side-play-label"></span></button>
+  <button class="side-play-pick" type="button" aria-label="${t("Pick which osu! to start")}" data-tip="${t("Pick which osu! to start")}">${icon("chevron-down")}</button></div>`;
+
+/** Draws the button in `root`; from the first time on it looks after itself. */
 export function renderLaunch(root: HTMLElement): void {
-  const box = root.querySelector<HTMLElement>(".side-play");
-  if (!box) return;
-  sideRoot = root;
-  const c = client();
-  const open = running[c];
-  const closingNow = sideClosing === c;
-  const label = closingNow ? t("Closing…") : open ? t("Close {name}", { name: NAMES[c] }) : t("Play {name}", { name: NAMES[c] });
-  box.querySelector(".side-play-label")!.textContent = label;
-  const go = box.querySelector<HTMLButtonElement>(".side-play-go")!;
-  go.setAttribute("aria-label", label);
-  go.disabled = closingNow;
-  box.classList.toggle("running", open);
-  go.querySelector(".side-play-ic use")?.setAttribute("href", open ? "#i-stop" : "#i-play");
-  // collapsed sidebar: the label is the tip
-  if (document.body.classList.contains("sidebar-collapsed")) go.dataset.tip = label;
-  else delete go.dataset.tip;
-  box.querySelector<HTMLElement>(".side-play-pick")!.hidden = !stableKnown();
-  if (box.dataset.wired) return;
-  box.dataset.wired = "1";
-  go.addEventListener("click", () => {
-    const k = client();
-    if (running[k]) void closeSide(k);
-    else void launch(k);
-  });
-  if (!pollTimer) startPolling();
-  const pick = box.querySelector<HTMLElement>(".side-play-pick")!;
+  const found = root.querySelector<HTMLElement>(".side-play");
+  if (found && found !== button) wire((button = found));
+  draw();
+}
+
+function wire(el: HTMLElement): void {
+  const pick = el.querySelector<HTMLElement>(".side-play-pick")!;
+  el.querySelector(".side-play-go")!.addEventListener("click", () => void press());
   pick.addEventListener("click", () => {
-    const now = client();
-    openMenu(
-      pick,
-      (["lazer", "stable"] as Client[]).map((k) => ({
-        label: NAMES[k],
-        checked: now === k,
-        action: () => {
-          setPrefs({ launchClient: k });
-          renderLaunch(root);
-        },
-      })),
-      { minWidth: 170 },
-    );
+    const options = (["lazer", "stable"] as const).map((osu) => ({
+      label: NAME[osu],
+      checked: osu === chosen(),
+      action: () => {
+        setPrefs({ launchClient: osu });
+        draw();
+      },
+    }));
+    openMenu(pick, options, { minWidth: 170 });
   });
+  const seen = (): void => void (document.hidden || look());
+  setInterval(seen, LOOK_EVERY);
+  document.addEventListener("visibilitychange", seen);
+  window.addEventListener("focus", seen);
+  seen();
 }
 
-// ── closing osu!lazer ───────────────────────────────────────────────────
-
-let closing = 0;
-
-/** The button that closes osu!lazer, for a "lazer is running" notice. */
-export function closeLazerHtml(): string {
-  const busy = Date.now() < closing;
-  return `<button class="btn btn-sm close-lazer" type="button"${busy ? " disabled" : ""}>${busy ? t("Closing…") : t("Close osu!lazer")}</button>`;
+function draw(): void {
+  if (!button) return;
+  const osu = chosen();
+  const name = NAME[osu];
+  const closing = busy?.osu === osu && busy.at === "closing";
+  const text = closing ? t("Closing…") : isOpen[osu] ? t("Close {name}", { name }) : t("Play {name}", { name });
+  const go = button.querySelector<HTMLButtonElement>(".side-play-go")!;
+  button.classList.toggle("running", isOpen[osu]);
+  button.querySelector<HTMLElement>(".side-play-pick")!.hidden = !hasStable();
+  button.querySelector(".side-play-label")!.textContent = text;
+  go.querySelector("use")?.setAttribute("href", isOpen[osu] ? "#i-stop" : "#i-play");
+  go.disabled = closing;
+  go.setAttribute("aria-label", text);
+  // with the menu folded up, only the icon is left
+  go.toggleAttribute("data-tip", document.body.classList.contains("sidebar-collapsed"));
+  if (go.hasAttribute("data-tip")) go.dataset.tip = text;
 }
 
-/** Wires the close buttons in `root`; `recheck` runs the dialog's status check. */
-export function wireCloseLazer(root: HTMLElement, recheck: () => Promise<boolean>): void {
-  root.addEventListener("click", (e) => {
-    const btn = (e.target as Element).closest<HTMLButtonElement>(".close-lazer");
-    if (!btn || btn.disabled) return;
-    void closeLazer(btn, recheck);
-  });
+async function look(): Promise<void> {
+  // if that can't be found out (or in the browser), the button stays as it is
+  const now = await api.osuRunning().catch(() => isOpen);
+  const changed = now.lazer !== isOpen.lazer || now.stable !== isOpen.stable;
+  isOpen = now;
+  if (changed) draw();
 }
 
-/** Asks lazer to close, then watches (through `recheck`: true while it still runs) for up to 15 s. */
-async function closeLazer(btn: HTMLButtonElement, recheck: () => Promise<boolean>): Promise<void> {
-  closing = Date.now() + 15000;
-  btn.disabled = true;
-  btn.textContent = t("Closing…");
-  let asked = 0;
+async function press(): Promise<void> {
+  // pressed twice, it's still meant once
+  if (busy) return;
+  const osu = chosen();
+  busy = { osu, at: isOpen[osu] ? "closing" : "starting" };
+  draw();
   try {
-    asked = await api.closeLazer();
+    if (busy.at === "starting") {
+      await api.launchOsu(osu);
+      toast(t("Starting {name}…", { name: NAME[osu] }), { timeout: 2500 });
+      await wait(STARTS);
+    } else if ((await api.closeOsu(osu)) && !(await gone(async () => (await look(), isOpen[osu])))) stillOpen(osu);
   } catch (e) {
-    closing = 0;
-    toast(asApiError(e).message, { kind: "danger", timeout: 5000 });
-    return void recheck();
+    trouble(e);
   }
-  if (!asked) {
-    closing = 0;
-    void recheck();
-    return;
-  }
-  for (let i = 0; i < 15; i++) {
-    await new Promise((r) => setTimeout(r, 1000));
-    if (!(await recheck())) {
-      closing = 0;
-      return;
+  busy = null;
+  await look();
+  draw();
+}
+
+// ── closing osu!lazer from a notice ──────────────────────────────────────────
+
+let closingLazer = false;
+
+export const closeLazerHtml = (): string =>
+  `<button class="btn btn-sm close-lazer" type="button"${closingLazer ? " disabled" : ""}>${closingLazer ? t("Closing…") : t("Close osu!lazer")}</button>`;
+
+/** Lets those buttons in `root` work. `stillRunning` looks again, and draws the notice anew. */
+export function wireCloseLazer(root: HTMLElement, stillRunning: () => Promise<boolean>): void {
+  root.addEventListener("click", async ({ target }) => {
+    const pressed = (target as Element).closest<HTMLButtonElement>(".close-lazer");
+    if (!pressed || closingLazer) return;
+    closingLazer = pressed.disabled = true;
+    pressed.textContent = t("Closing…");
+    try {
+      if ((await api.closeLazer()) && !(await gone(stillRunning))) stillOpen("lazer");
+    } catch (e) {
+      trouble(e);
     }
-  }
-  closing = 0;
-  toast(t("osu!lazer is still open. It may be asking something (downloads running?), have a look at it."), { timeout: 7000 });
-  void recheck();
+    closingLazer = false;
+    await stillRunning();
+  });
 }

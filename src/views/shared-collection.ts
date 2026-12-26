@@ -9,7 +9,8 @@ import { readCollection, writeCollection } from "../lib/share-code";
 import { store } from "../lib/store";
 import type { CollectorCollection } from "../lib/types";
 import { toast, uiConfirm } from "../ui/controls";
-import { importTarget, runCollections } from "./import";
+import { importTarget } from "../lib/importing";
+import { runCollections } from "./import";
 import { t, tn } from "../lib/i18n";
 
 export async function copyCollectionCode(name: string, maps: Iterable<number>): Promise<void> {
