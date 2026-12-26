@@ -1,9 +1,10 @@
 //! What's to know about one difficulty of the library: its notes, how hard it is, what it sounds and looks like.
 
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::Read;
 
-use rusqlite::OptionalExtension;
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::value::RawValue;
 use tauri::ipc::Response;
 use tauri::{AppHandle, State};
@@ -57,19 +58,21 @@ pub async fn get_msd(app: AppHandle, id: String, rate: f64) -> Result<Option<Msd
 /// The same for all osu!mania maps with so many keys, at every rate that's worked out beforehand.
 #[tauri::command]
 pub async fn msd_rates(app: AppHandle, keys: u32) -> Result<Response> {
-    in_background(app, move |state| {
-        let db = state.db();
-        let mut known = db.prepare(
-            "SELECT maps.id, msd_rates FROM chart_stats JOIN maps USING (hash)
-             WHERE version = ?1 AND msd_rates NOT NULL AND ruleset_id = 3 AND CAST(ROUND(cs) AS INTEGER) = ?2",
-        )?;
-        let known = known.query_map((analysis::VERSION, keys), |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?;
+    in_background(app, move |state| Ok(Response::new(serde_json::to_vec(&rates_of_all(&state.db(), keys)?)?))).await
+}
+
+fn rates_of_all(db: &Connection, keys: u32) -> Result<BTreeMap<String, Box<RawValue>>> {
+    let mut known = db.prepare(
+        "SELECT maps.id, msd_rates FROM chart_stats JOIN maps USING (hash)
+         WHERE chart_stats.version = ?1 AND msd_rates NOT NULL AND ruleset_id = 3 AND CAST(ROUND(cs) AS INTEGER) = ?2",
+    )?;
+    let known = known.query_map((analysis::VERSION, keys), |row| row.try_into())?;
+    known.map(|row| {
+        let (id, rates): (String, String) = row?;
         // it's JSON already
-        let known = known.map(|row| row.map_err(Error::from).and_then(|(id, rates)| Ok((id, RawValue::from_string(rates)?))));
-        let known = known.collect::<Result<std::collections::BTreeMap<_, _>>>()?;
-        Ok(Response::new(serde_json::to_vec(&known)?))
+        Ok((id, RawValue::from_string(rates)?))
     })
-    .await
+    .collect()
 }
 
 /// What plays would be worth. A pool can have maps that aren't in the library: "o" and osu!'s number.
@@ -119,4 +122,22 @@ pub async fn map_video(app: AppHandle, id: String) -> Result<Option<video::Video
         Ok(remux::mp4_for(&state.cache_dir, &video.file, &path).map(|file| video::Video { file, ..video }))
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rates_by_map() {
+        let db = crate::db::open(":memory:".as_ref()).unwrap();
+        let add = |id: &str, mode: u8, keys: f64, version: u32| {
+            db.execute("INSERT INTO sets (id) VALUES (?1)", [id]).unwrap();
+            db.execute("INSERT INTO maps (id, set_id, hash, ruleset_id, cs) VALUES (?1, ?1, ?1, ?2, ?3)", (id, mode, keys)).unwrap();
+            db.execute("INSERT INTO chart_stats (hash, version, msd_rates) VALUES (?1, ?2, '[[1.5]]')", (id, version)).unwrap();
+        };
+        let now = analysis::VERSION as u32;
+        [("four", 3, 4.0, now), ("seven", 3, 7.0, now), ("other mode", 0, 4.0, now), ("old", 3, 4.0, now - 1)].into_iter().for_each(|(id, mode, keys, version)| add(id, mode, keys, version));
+        assert_eq!(serde_json::to_string(&rates_of_all(&db, 4).unwrap()).unwrap(), r#"{"four":[[1.5]]}"#);
+    }
 }
