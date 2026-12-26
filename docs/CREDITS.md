@@ -1,6 +1,6 @@
 # Credits
 
-osu!mate is made by ApxjGod and published under the [GPL, version 3 or later](../LICENSE).
+osu!mate is made by ApxjGod, all rights reserved (see [LICENSE](../LICENSE)).
 
 Code that follows other open-source projects, and their licences, is listed in [THIRD_PARTY.md](THIRD_PARTY.md).
 

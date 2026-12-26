@@ -46,4 +46,4 @@ Your library, collections and history stay on your PC. Signing in to osu! is opt
 
 ## Licence
 
-[GPL-3.0-or-later](LICENSE). Code that follows other projects is listed in [third-party code](docs/THIRD_PARTY.md); see also [Credits](docs/CREDITS.md). osu!mate is a fan project and not affiliated with ppy or osu!.
+Copyright (c) 2026 ApxjGod, all rights reserved: osu!mate is free to use, but its code may not be reused without permission. The details are in the [licence](LICENSE). Code that follows other projects is listed in [third-party code](docs/THIRD_PARTY.md); see also [Credits](docs/CREDITS.md). osu!mate is a fan project and not affiliated with ppy or osu!.

@@ -1,6 +1,6 @@
 # What osu!mate has from others
 
-osu!mate has to agree with osu! on a lot: where a slider goes, how many stars a map has, when a note counts as hit. For that, parts of it follow the code of other projects, written again in Rust or TypeScript. All of those have the MIT licence, whose texts are in [licenses](licenses) or next to the code. osu!mate itself is under the [GPL, version 3 or later](../LICENSE).
+osu!mate has to agree with osu! on a lot: where a slider goes, how many stars a map has, when a note counts as hit. For that, parts of it follow the code of other projects, written again in Rust or TypeScript. All of those have the MIT licence, whose texts are in [licenses](licenses) or next to the code. They stay under those licences; osu!mate itself has [its own](../LICENSE).
 
 ## [osu!](https://github.com/ppy/osu) by ppy Pty Ltd
 

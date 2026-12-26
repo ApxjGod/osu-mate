@@ -48,6 +48,13 @@
     "externalBin": [
       "binaries/osu-mate-reader"
     ],
+    "resources": {
+      "../LICENSE": "licenses/osu-mate.txt",
+      "../docs/THIRD_PARTY.md": "licenses/THIRD_PARTY.md",
+      "../docs/licenses/*": "licenses/",
+      "minacalc/LICENSE": "licenses/minacalc.txt",
+      "src/mania/LICENSE": "licenses/mania-map-analyser.txt"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
