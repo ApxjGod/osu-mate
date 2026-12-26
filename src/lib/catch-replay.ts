@@ -1,6 +1,6 @@
 /* catch-replay.ts: an osu!catch play, judged by osu!lazer's rules (MIT, ppy Pty Ltd): whatever comes
  * down is caught if the plate is under it right then. */
-import { BANANA, type CatchChart, catchWidth, FRUIT, TINY, WIDTH } from "../ui/catch/chart";
+import { type CatchChart, FIELD, KINDS, plateWidth } from "../ui/catch/chart";
 import { type Extra, GREAT, Judged, type Judgement, MISS, OK, type Result } from "./replay";
 import { between, valueAt } from "./sorted";
 
@@ -23,17 +23,17 @@ export class CatchReplay extends Judged {
     const count = Math.floor(frames.length / 4);
     const column = (at: number): number[] => Array.from({ length: count }, (_, i) => frames[i * 4 + at]);
     const [times, places, buttons] = [column(0), column(1), column(3)];
-    const catcher = (t: number): number => (count ? Math.max(0, Math.min(WIDTH, valueAt(places, between(times, t)))) : WIDTH / 2);
+    const catcher = (t: number): number => (count ? Math.max(0, Math.min(FIELD.width, valueAt(places, between(times, t)))) : FIELD.width / 2);
 
-    const reach = catchWidth(chart.catcherScale) / 2;
-    const caught = Uint8Array.from({ length: chart.n }, (_, i) => +(Math.abs(chart.x[i] - catcher(chart.time[i])) <= reach));
+    const reach = plateWidth(chart.catcherScale) / 2;
+    const caught = Uint8Array.from(chart.objects, ({ x, time }) => +(Math.abs(x - catcher(time)) <= reach));
     const judgements: Judgement[] = [];
     const tiny: Extra[] = [];
     for (const [obj, got] of caught.entries()) {
-      const [time, col] = [chart.time[obj], chart.kind[obj]];
-      if (col === TINY) tiny.push({ time, got: got * WORTH, of: WORTH });
+      const { time, kind } = chart.objects[obj];
+      if (kind === "tiny") tiny.push({ time, got: got * WORTH, of: WORTH });
       // bananas are a bonus: they count for the score only
-      else if (col !== BANANA) judgements.push({ time, result: !got ? MISS : col === FRUIT ? GREAT : OK, offset: NaN, col, obj, tail: false });
+      else if (kind !== "banana") judgements.push({ time, result: !got ? MISS : kind === "fruit" ? GREAT : OK, offset: NaN, col: KINDS.indexOf(kind), obj, tail: false });
     }
     super(judgements, { [GREAT]: WORTH, [OK]: WORTH }, tiny);
     this.frames = times.flatMap((time, i) => [time, places[i], Math.round(buttons[i]) & 1]);

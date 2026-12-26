@@ -1,228 +1,154 @@
-/* argon.ts — lazer's "argon" skin on the osu!catch playfield (MIT, ppy Pty Ltd):
- *
- *  - ArgonFruitPiece: a white dot inside three blob rings in the combo colour (additive), turning
- *    against each other; a red blob ring around it while it's a hyperdash; ArgonDropletPiece two
- *    smaller rings; ArgonBananaPiece a fruit piece with a lens flare that fades as it falls;
- *  - ArgonCatcher: a white bar the width of the catch area, bumpers at its ends and faint lines
- *    out to the sides;
- *  - ArgonHitExplosion: a glow shooting up (higher with the combo) over a wide faint one.
- *
- * osu!'s CircularBlob (a ring whose edge wobbles with noise) is drawn as a path per seed.
- */
-import { css, ease, mix, WHITE, type Colour } from "../mania/draw";
-import { ARGON_COLOURS as ARGON_COMBO } from "../osu/argon";
-import { BANANA, BASE_SIZE, ALLOWED_CATCH_RANGE, DROPLET, OBJECT_RADIUS, TINY } from "./chart";
-import type { CatcherPiece, CatchFrame, CatchPiece, CatchRenderer, ExplosionPiece } from "./playfield";
-import { HYPER_RED } from "./triangles";
+/* argon.ts: osu!lazer's argon skin on the osu!catch playfield. Its sizes, colours and timing are lazer's
+ * (MIT, ppy Pty Ltd). */
+import { firstOut } from "../keep";
+import { ARGON_COLOURS } from "../osu/argon";
+import { blend, box, type Canvas, type Colour, css, disc, layer, RED, ring, WHITE } from "../paint";
+import { chance, clamp, ease, share, tween } from "../tween";
+import { CATCHER, PLATE, RADIUS } from "./chart";
+import type { BurstLook, CatcherLook, CatchSkin, PieceLook, Scene } from "./skin";
 
-const SIZE = OBJECT_RADIUS * 2;
+const SIZE = RADIUS * 2;
 
-/** A small seeded generator (lazer's RNG differs per drawable; a seed keeps a piece the same). */
-function random(seed: number): () => number {
-  let a = (seed * 2654435761) >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+// ── blobs ────────────────────────────────────────────────────────────────────
+
+/** Fruits are rings that aren't quite round. */
+interface Blob {
+  seed: number;
+  size: number;
+  /** how thick the ring is, times its radius */
+  thick: number;
+  /** radians */
+  turn: number;
+  colour: Colour;
+  alpha: number;
 }
 
-const blobs = new Map<string, Path2D>();
+const POINTS = 72;
+/** a blob's edge comes in by at most this much */
+const UNEVEN = 0.3;
+const KEPT = 600;
+const outlines = new Map<string, Path2D>();
 
-/** CircularBlob, 1 across: an outer edge wobbling inwards by up to 0.3 of the radius (frequency
- * 1.5), and an inner edge `inner` of the radius in from it. */
-function blob(seed: number, inner: number): Path2D {
-  const key = `${seed}|${inner}`;
-  let p = blobs.get(key);
-  if (p) return p;
-  const r = random(seed);
-  const waves = [0, 1, 2].map((k) => ({ f: 1 + k + Math.floor(r() * 2), phase: r() * Math.PI * 2, w: 1 / (k + 1.5) }));
-  const total = waves.reduce((s, w) => s + w.w, 0);
-  const N = 72;
-  const outer: [number, number][] = [];
-  for (let k = 0; k < N; k++) {
-    const a = (k / N) * Math.PI * 2;
-    let n = 0;
-    for (const w of waves) n += w.w * (0.5 + 0.5 * Math.sin(a * w.f * 1.5 + w.phase));
-    const radius = 0.5 * (1 - 0.3 * (n / total));
-    outer.push([Math.cos(a) * radius, Math.sin(a) * radius]);
+/** The ring between a wavy edge and the same one further in, 1 wide. */
+function outline(seed: number, thick: number): Path2D {
+  const random = chance(seed);
+  const waves = [1, 2, 3].map((count) => ({ count: count + Math.floor(random() * 2), start: random() * Math.PI * 2, strength: 1 / (count + 0.5) }));
+  const all = waves.reduce((sum, { strength }) => sum + strength, 0);
+  const points = Array.from({ length: POINTS }, (_, i): [number, number] => {
+    const angle = (i / POINTS) * Math.PI * 2;
+    const wave = waves.reduce((sum, { count, start, strength }) => sum + strength * (0.5 + 0.5 * Math.sin(angle * count * 1.5 + start)), 0);
+    const radius = 0.5 * (1 - (UNEVEN * wave) / all);
+    return [Math.cos(angle) * radius, Math.sin(angle) * radius];
+  });
+  const path = new Path2D();
+  for (const scale of [1, 1 - thick]) {
+    path.moveTo(points[0][0] * scale, points[0][1] * scale);
+    for (const [x, y] of points.slice(1)) path.lineTo(x * scale, y * scale);
+    path.closePath();
   }
-  p = new Path2D();
-  outer.forEach(([x, y], k) => (k ? p!.lineTo(x, y) : p!.moveTo(x, y)));
-  p.closePath();
-  // the inner edge, the other way round
-  for (let k = N - 1; k >= 0; k--) {
-    const [x, y] = outer[k];
-    const k2 = 1 - inner;
-    if (k === N - 1) p.moveTo(x * k2, y * k2);
-    else p.lineTo(x * k2, y * k2);
-  }
-  p.closePath();
-  blobs.set(key, p);
-  if (blobs.size > 600) blobs.delete(blobs.keys().next().value!);
-  return p;
+  return path;
 }
 
-function drawBlob(ctx: CanvasRenderingContext2D, seed: number, inner: number, diameter: number, rotation: number, colour: Colour, alpha: number): void {
-  if (alpha <= 0) return;
-  ctx.save();
-  ctx.rotate((rotation * Math.PI) / 180);
-  ctx.scale(diameter, diameter);
-  ctx.fillStyle = css(colour, alpha);
-  ctx.fill(blob(seed, inner), "evenodd");
-  ctx.restore();
+function drawBlob(ctx: Canvas, { seed, size, thick, turn, colour, alpha }: Blob): void {
+  layer(ctx, { turn, scale: size }, () => {
+    ctx.fillStyle = css(colour, alpha);
+    ctx.fill(firstOut(outlines, `${seed}|${thick}`, KEPT, () => outline(seed, thick)), "evenodd");
+  });
 }
 
-function dot(ctx: CanvasRenderingContext2D, d: number): void {
-  ctx.beginPath();
-  ctx.arc(0, 0, d / 2, 0, Math.PI * 2);
-  ctx.fillStyle = "#fff";
-  ctx.fill();
-}
+// ── the skin ─────────────────────────────────────────────────────────────────
 
-export class ArgonCatchRenderer implements CatchRenderer {
-  readonly comboColours = ARGON_COMBO;
-  readonly hyperColour = HYPER_RED;
-  readonly afterImageColour = HYPER_RED;
+export class ArgonSkin implements CatchSkin {
+  readonly colours = ARGON_COLOURS;
+  readonly hyper = RED;
+  readonly hyperStart = RED;
 
-  piece(f: CatchFrame, p: CatchPiece): void {
-    const ctx = f.ctx;
-    const r = random(p.i + 1);
-    const large = Math.floor(r() * 1e9);
-    const seeds = [large, Math.floor(r() * 1e9), Math.floor(r() * 1e9)];
-    const spin = 0.2 + r() * 0.8;
-    const elapsed = Math.max(0, p.since);
-    ctx.save();
-    ctx.globalCompositeOperation = "lighter";
-    if (p.kind === DROPLET || p.kind === TINY) {
-      // ArgonDropletPiece: two rings at 0.7, turning the other way
-      dot(ctx, 20);
-      const s = 0.7;
-      drawBlob(ctx, seeds[0], 0.5, SIZE * s, -elapsed * 0.4 * spin, p.accent, 0.15);
-      drawBlob(ctx, seeds[1], 0.4, SIZE * s * 0.7, -elapsed * 0.4 * spin * 0.5, p.accent, 0.5);
-      if (p.hyper) drawBlob(ctx, large, 0.5, SIZE * s, 0, HYPER_RED, 0.15);
-    } else {
-      // ArgonFruitPiece: three rings, the outer two turning against each other
-      const dir = r() < 0.5 ? -1 : 1;
-      const turn = (k: number) => elapsed * 0.04 * k * spin * dir * (k % 2 === 1 ? 1 : -1);
-      dot(ctx, 20);
-      drawBlob(ctx, seeds[0], 0.5, SIZE * 1.1, turn(0), p.accent, 0.15);
-      drawBlob(ctx, seeds[1], 0.2, SIZE, turn(1), p.accent, 0.5);
-      drawBlob(ctx, seeds[2], 0.05, SIZE, turn(2), p.accent, 1);
-      if (p.hyper) drawBlob(ctx, large, 0.08, SIZE * 1.15, 0, HYPER_RED, 1);
-      if (p.kind === BANANA) this.flare(ctx, p);
-    }
-    ctx.restore();
+  piece({ ctx }: Scene, look: PieceLook): void {
+    const { id, kind, colour, hyper } = look;
+    const random = chance(id + 1);
+    const seeds = [0, 0, 0].map(() => Math.floor(random() * 1e9));
+    const speed = 0.2 + random() * 0.8;
+    const way = random() < 0.5 ? -1 : 1;
+    const turned = (Math.max(0, look.since) * speed * Math.PI) / 180;
+    layer(ctx, { add: true }, () => {
+      disc(ctx, 0, 0, 20, "#fff");
+      const blob = (which: number, size: number, thick: number, alpha: number, turn: number, tint = colour): void =>
+        drawBlob(ctx, { seed: seeds[which], size: SIZE * size, thick, alpha, turn, colour: tint });
+      if (kind === "droplet" || kind === "tiny") {
+        blob(0, 0.7, 0.5, 0.15, -turned * 0.4);
+        blob(1, 0.49, 0.4, 0.5, -turned * 0.2);
+        if (hyper) blob(0, 0.7, 0.5, 0.15, 0, RED);
+        return;
+      }
+      // the outermost one stands still, the others turn against each other
+      blob(0, 1.1, 0.5, 0.15, 0);
+      blob(1, 1, 0.2, 0.5, turned * way * 0.04);
+      blob(2, 1, 0.05, 1, turned * way * -0.08);
+      if (hyper) blob(0, 1.15, 0.08, 1, 0, RED);
+      if (kind === "banana") drawFlare(ctx, look);
+    });
   }
 
-  /** ArgonBananaPiece: a lens flare kept level and its width, gone by 80% of the fall. */
-  private flare(ctx: CanvasRenderingContext2D, p: CatchPiece): void {
-    const d = p.duration;
-    const from = d * 0.3;
-    const to = d * 0.8;
-    const alpha = p.since <= from ? 1 : p.since >= to ? 0 : 1 - ease.outQuint((p.since - from) / (to - from));
-    if (alpha <= 0) return;
-    ctx.save();
-    ctx.globalAlpha *= alpha;
-    ctx.save();
-    ctx.rotate((-p.rotation * Math.PI) / 180);
-    const stretch = 0.4 + 0.6 / Math.max(0.01, p.size);
-    ctx.scale(stretch, 1);
-    // a long soft line through the middle
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 100, 4, 0, 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(255,255,255,0.4)";
-    ctx.fill();
-    const w = SIZE * 1.6;
-    const left = ctx.createLinearGradient(-w, 0, 0, 0);
-    left.addColorStop(0, "rgba(255,255,255,0)");
-    left.addColorStop(1, "rgba(255,255,255,0.8)");
-    ctx.fillStyle = left;
-    ctx.fillRect(-w, -1, w, 2);
-    const right = ctx.createLinearGradient(0, 0, w, 0);
-    right.addColorStop(0, "rgba(255,255,255,0.8)");
-    right.addColorStop(1, "rgba(255,255,255,0)");
-    ctx.fillStyle = right;
-    ctx.beginPath();
-    ctx.roundRect(0, -1, w, 2, 1);
-    ctx.fill();
-    ctx.restore();
-    // a faint ring with a soft glow
-    const g = ctx.createRadialGradient(0, 0, SIZE * 0.6, 0, 0, SIZE * 0.6 + 50);
-    g.addColorStop(0, "rgba(255,255,255,0.1)");
-    g.addColorStop(1, "rgba(255,255,255,0)");
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(0, 0, SIZE * 0.6 + 50, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(0, 0, SIZE * 0.6 - 1.5, 0, Math.PI * 2);
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = "rgba(255,255,255,0.1)";
-    ctx.stroke();
-    ctx.restore();
+  catcher({ ctx }: Scene, { colour }: CatcherLook): void {
+    ctx.fillStyle = css(colour);
+    const bar = (x: number, width: number, height: number): void =>
+      layer(ctx, { x }, () => {
+        box(ctx, width, height, height / 2);
+        ctx.fill();
+      });
+    bar(0, CATCHER * PLATE, 10);
+    // and a short one at each end
+    const end = (CATCHER * (1 - PLATE)) / 2;
+    for (const side of [-1, 1]) bar((side * (CATCHER - end)) / 2, end, 4);
+    // from there a faint line to the edge of the screen
+    layer(ctx, { alpha: 0.25 }, () => {
+      const line = CATCHER * 20;
+      for (const from of [-CATCHER / 2 - line, CATCHER / 2]) ctx.fillRect(from, -0.9, line, 1.8);
+    });
   }
 
-  catcher(f: CatchFrame, c: CatcherPiece): void {
-    const ctx = f.ctx;
-    const colour = css(c.colour);
-    const w = BASE_SIZE;
-    const bumper = ((1 - ALLOWED_CATCH_RANGE) / 2) * w;
-    ctx.fillStyle = colour;
-    // the bar over the catch area
-    const bar = w * ALLOWED_CATCH_RANGE;
-    ctx.beginPath();
-    ctx.roundRect(-bar / 2, -5, bar, 10, 5);
-    ctx.fill();
-    // bumpers at the ends
-    ctx.beginPath();
-    ctx.roundRect(-w / 2, -2, bumper, 4, 2);
-    ctx.roundRect(w / 2 - bumper, -2, bumper, 4, 2);
-    ctx.fill();
-    // faint lines out to the sides
-    ctx.globalAlpha *= 0.25;
-    ctx.fillRect(-w / 2 - w * 20, -0.9, w * 20, 1.8);
-    ctx.fillRect(w / 2, -0.9, w * 20, 1.8);
-  }
-
-  explosion(f: CatchFrame, e: ExplosionPiece): void {
-    const s = e.since;
-    if (s > 800) return;
-    const ctx = f.ctx;
-    const alpha = 1 - s / 400;
-    ctx.save();
-    ctx.translate(e.x, 0);
-    ctx.scale(e.scale, e.scale);
-    // the wide faint glow, over 400 ms
-    if (alpha > 0) {
-      ctx.globalAlpha *= alpha;
-      const g = ctx.createRadialGradient(0, -10, 0, 0, -10, 60);
-      const c = mix(e.accent, WHITE, 0.2);
-      g.addColorStop(0, css(c, 0.9));
-      g.addColorStop(0.3, css(c, 0.35));
-      g.addColorStop(1, css(c, 0));
-      ctx.fillStyle = g;
+  burst({ ctx }: Scene, { x, scale, since, colour, droplet, combo }: BurstLook): void {
+    layer(ctx, { x, scale, alpha: 1 - since / 400 }, () => {
+      const light = ctx.createRadialGradient(0, -10, 0, 0, -10, 60);
+      const pale = blend(colour, WHITE, 0.2);
+      for (const [at, alpha] of [[0, 0.9], [0.3, 0.35], [1, 0]]) light.addColorStop(at, css(pale, alpha));
+      ctx.fillStyle = light;
       ctx.fillRect(-60, -70, 120, 120);
-      ctx.globalAlpha /= alpha;
-    }
-    // the tall one (not for droplets): up quickly, higher with the combo, then back down
-    if (!e.droplet && alpha > 0) {
-      const k = Math.min(1.125, Math.max(0.35, e.combo / 200));
-      const tall = s < 200 ? 1 + (20 * k - 1) * ease.outQuint(s / 200) : 20 * k + (1 - 20 * k) * ease.in(Math.min(1, (s - 200) / 600));
-      const h = 20 * tall;
-      const w = 2 * 1.1;
-      ctx.globalAlpha *= alpha;
-      const g = ctx.createLinearGradient(-w / 2 - 15, 0, w / 2 + 15, 0);
-      g.addColorStop(0, css(e.accent, 0));
-      g.addColorStop(0.5, css(e.accent, 1));
-      g.addColorStop(1, css(e.accent, 0));
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.roundRect(-w / 2 - 15, -h - 15, w + 30, h + 30, 15);
+      if (droplet) return;
+      // a beam that goes up further the higher the combo is
+      const goal = 400 * clamp(combo / 200, 0.35, 1.125);
+      const height = since < 200 ? tween(since, 20, goal, 200, ease.outQuint) : tween(since - 200, goal, 20, 600, ease.in);
+      const soft = 15;
+      const half = 1.1 + soft;
+      const beam = ctx.createLinearGradient(-half, 0, half, 0);
+      for (const [at, alpha] of [[0, 0], [0.5, 1], [1, 0]]) beam.addColorStop(at, css(colour, alpha));
+      ctx.fillStyle = beam;
+      ctx.translate(0, -height / 2);
+      box(ctx, half * 2, height + soft * 2, soft);
       ctx.fill();
-    }
-    ctx.restore();
+    });
   }
+}
+
+/** Light on a banana, like in a camera's lens: always level, and gone before it's caught. */
+function drawFlare(ctx: Canvas, { since, falls, turn, size }: PieceLook): void {
+  layer(ctx, { alpha: 1 - ease.outQuint(share(since - falls * 0.3, falls / 2)) }, () => {
+    layer(ctx, { turn: -turn, wide: 0.4 + 0.6 / Math.max(0.01, size) }, () => {
+      ctx.fillStyle = "rgba(255,255,255,.4)";
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 100, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      const half = SIZE * 1.6;
+      const line = ctx.createLinearGradient(-half, 0, half, 0);
+      for (const [at, alpha] of [[0, 0], [0.5, 0.8], [1, 0]]) line.addColorStop(at, `rgba(255,255,255,${alpha})`);
+      ctx.fillStyle = line;
+      ctx.fillRect(-half, -1, half * 2, 2);
+    });
+    const [inside, outside] = [SIZE * 0.6, SIZE * 0.6 + 50];
+    const glow = ctx.createRadialGradient(0, 0, inside, 0, 0, outside);
+    glow.addColorStop(0, "rgba(255,255,255,.1)");
+    glow.addColorStop(1, "rgba(255,255,255,0)");
+    disc(ctx, 0, 0, outside * 2, glow);
+    ring(ctx, 0, 0, inside * 2, 3, "rgba(255,255,255,.1)");
+  });
 }

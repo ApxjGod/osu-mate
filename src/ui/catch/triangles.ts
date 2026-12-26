@@ -1,246 +1,159 @@
-/* triangles.ts — lazer's "triangles" skin on the osu!catch playfield: the default pieces (MIT, ppy
- * Pty Ltd):
- *
- *  - FruitPiece: pulps (glowing white dots, in a pattern per fruit) inside a white border that
- *    fades 500 ms before the catch; a red border while it's a hyperdash; DropletPiece one pulp;
- *    BananaPiece a round pulp and a long one;
- *  - DefaultCatcher: lazer's own catcher textures (Gameplay/catch/fruit-catcher-*);
- *  - DefaultHitExplosion: soft glows in the object's colour, two leaning at random.
- *
- * Pulps are drawn once per colour into an offscreen canvas (their glows are blurs) and reused.
- */
+/* triangles.ts: osu!lazer's triangles skin on the osu!catch playfield; other skins get from it what they
+ * don't have. Its sizes, colours and timing are lazer's (MIT, ppy Pty Ltd). */
+import { preload, type TexRef } from "../../lib/skin/skins";
+import { firstOut } from "../keep";
+import { DEFAULT_COLOURS } from "../osu/defaults";
+import { blend, box, type Canvas, type Colour, css, darken, disc, layer, RED, ring, sizeOf, sprite, WHITE, withAlpha } from "../paint";
 import { still } from "../still";
-import { preload, tex, type TexRef } from "../../lib/skin/skins";
-import { css, darken, ease, mix, opacity, WHITE, type Colour } from "../mania/draw";
-import { DEFAULT_COLOURS as DEFAULT_COMBO } from "../osu/defaults";
-import { BANANA, BASE_SIZE, DROPLET, FRUIT, nextSingle, OBJECT_RADIUS, TINY } from "./chart";
-import type { CatcherPiece, CatcherState, CatchFrame, CatchPiece, CatchRenderer, ExplosionPiece } from "./playfield";
-import { tinted } from "../mania/draw";
+import { ease, share, tween } from "../tween";
+import { CATCHER, luckOf, type Mood, PLATE, RADIUS } from "./chart";
+import type { BurstLook, CatcherLook, CatchSkin, PieceLook, Scene } from "./skin";
 
-const SIZE = OBJECT_RADIUS * 2;
-/** FruitPiece.RADIUS_ADJUST and PulpFormation's sizes */
-const RADIUS_ADJUST = 1.1;
-const LARGE_PULP_3 = 16 * RADIUS_ADJUST;
-const DISTANCE_3 = 0.15;
-const LARGE_PULP_4 = LARGE_PULP_3 * 0.925;
-const DISTANCE_4 = DISTANCE_3 / 0.925;
-const SMALL_PULP = LARGE_PULP_3 / 2;
-/** Catcher.DEFAULT_HYPER_DASH_COLOUR */
-export const HYPER_RED: Colour = [1, 0, 0, 1];
+const SIZE = RADIUS * 2;
+const BORDER = 6.6;
 
-/** PulpFormation.PositionAt: relative to the piece */
-const at = (angle: number, distance: number): [number, number] => [distance * Math.sin((angle * Math.PI) / 180), distance * Math.cos((angle * Math.PI) / 180)];
+/** The catcher's own pictures. */
+export type CatcherPictures = Record<Mood, TexRef | null>;
 
-/** [x, y, width, height] per pulp, relative positions (× 128) and absolute sizes */
-type Pulp = [number, number, number, number];
-const FORMATIONS: Pulp[][] = [
-  // pear
-  [[0, -0.33, SMALL_PULP, SMALL_PULP], ...[60, 180, 300].map((a): Pulp => [...at(a, DISTANCE_3), LARGE_PULP_3, LARGE_PULP_3])],
-  // grape
-  [[0, -0.25, SMALL_PULP, SMALL_PULP], ...[0, 120, 240].map((a): Pulp => [...at(a, DISTANCE_3), LARGE_PULP_3, LARGE_PULP_3])],
-  // pineapple
-  [[0, -0.3, SMALL_PULP, SMALL_PULP], ...[45, 135, 225, 315].map((a): Pulp => [...at(a, DISTANCE_4), LARGE_PULP_4, LARGE_PULP_4])],
-  // raspberry
-  [[0, -0.34, SMALL_PULP, SMALL_PULP], ...[0, 90, 180, 270].map((a): Pulp => [...at(a, DISTANCE_4), LARGE_PULP_4, LARGE_PULP_4])],
-];
-/** BananaPulpFormation */
-const BANANA_PULPS: Pulp[] = [
-  [0, -0.3, SMALL_PULP, SMALL_PULP],
-  [0, 0.05, LARGE_PULP_4 * 0.8, LARGE_PULP_4 * 2.5],
-];
-/** DropletPiece's one pulp (drawn a quarter of the piece across) */
-const DROPLET_PULP: Pulp[] = [[0, 0, LARGE_PULP_3, LARGE_PULP_3]];
+export async function loadCatcher(find: (name: string) => TexRef | null): Promise<CatcherPictures> {
+  const pictures = { idle: find("fruit-catcher-idle"), fail: find("fruit-catcher-fail"), kiai: find("fruit-catcher-kiai") };
+  await preload(Object.values(pictures));
+  return pictures;
+}
 
-/** offscreen pulp drawings: 96 units square, this many pixels per unit */
-const CACHE_BOX = 96;
-const CACHE_RES = 3;
-const cache = new Map<string, HTMLCanvasElement>();
+// ── fruits ───────────────────────────────────────────────────────────────────
 
-/** Pulps: white circles (0.9, additive) glowing in the colour darkened (0.75), as large as they are. */
-function pulps(list: Pulp[], accent: Colour): HTMLCanvasElement {
-  const key = `${list === BANANA_PULPS ? "b" : list === DROPLET_PULP ? "d" : FORMATIONS.indexOf(list)}|${css(accent)}`;
-  let c = cache.get(key);
-  if (c) return c;
-  c = document.createElement("canvas");
-  c.width = c.height = CACHE_BOX * CACHE_RES;
-  const ctx = c.getContext("2d")!;
-  ctx.setTransform(CACHE_RES, 0, 0, CACHE_RES, (CACHE_BOX * CACHE_RES) / 2, (CACHE_BOX * CACHE_RES) / 2);
-  const glowColour = css(opacity(darken(accent, 0.2), 0.75));
-  const away = 10000;
-  for (const [rx, ry, w, h] of list) {
-    const x = rx * SIZE;
-    const y = ry * SIZE;
-    // the glow, from a shape drawn far away (shadow offsets ignore the transform)
-    ctx.save();
-    ctx.shadowColor = glowColour;
-    ctx.shadowBlur = (w / 2) * CACHE_RES;
-    ctx.shadowOffsetX = away * CACHE_RES;
-    ctx.beginPath();
-    ctx.roundRect(x - w / 2 - away, y - h / 2, w, h, Math.min(w, h) / 2);
-    ctx.fillStyle = "#000";
-    ctx.fill();
-    ctx.restore();
+/** Fruits are made of round white dots that glow. */
+interface Dot {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+const round = (x: number, y: number, size: number): Dot => ({ x, y, width: size, height: size });
+
+/** a dot's size when there are three around the middle, and how far away they are */
+const DOT = 17.6;
+const AWAY = 0.15 * SIZE;
+/** four are a little smaller and further apart */
+const SMALLER = 0.925;
+
+/** Dots around the middle at these angles, and a small one as the stem. */
+function fruit(stem: number, angles: readonly number[]): Dot[] {
+  const by = angles.length > 3 ? SMALLER : 1;
+  const around = angles.map((angle) => {
+    const turn = (angle * Math.PI) / 180;
+    return round((Math.sin(turn) * AWAY) / by, (Math.cos(turn) * AWAY) / by, DOT * by);
+  });
+  return [round(0, -stem * SIZE, DOT / 2), ...around];
+}
+/** pear, grapes, pineapple, raspberry */
+const FRUITS = [fruit(0.33, [60, 180, 300]), fruit(0.25, [0, 120, 240]), fruit(0.3, [45, 135, 225, 315]), fruit(0.34, [0, 90, 180, 270])];
+const BANANA: Dot[] = [round(0, -0.3 * SIZE, DOT / 2), { x: 0, y: 0.05 * SIZE, width: DOT * SMALLER * 0.8, height: DOT * SMALLER * 2.5 }];
+const DROPLET = [round(0, 0, DOT)];
+
+/** each set of dots is drawn once a colour, on a square this large with so many pixels a unit */
+const SHEET = 96;
+const PIXELS = 3;
+const KEPT = 200;
+const sheets = new Map<string, HTMLCanvasElement>();
+
+function makeSheet(dots: readonly Dot[], colour: Colour): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = SHEET * PIXELS;
+  const ctx = canvas.getContext("2d")!;
+  ctx.scale(PIXELS, PIXELS);
+  ctx.translate(SHEET / 2, SHEET / 2);
+  ctx.fillStyle = "#000";
+  for (const { x, y, width, height } of dots) {
+    // the dot itself is far outside, only its shadow is here
+    layer(ctx, { x: x - SHEET * 10, y }, () => {
+      Object.assign(ctx, { shadowColor: css(darken(colour, 0.2), 0.75), shadowBlur: (width / 2) * PIXELS, shadowOffsetX: SHEET * 10 * PIXELS });
+      box(ctx, width, height, width / 2);
+      ctx.fill();
+    });
   }
   ctx.globalCompositeOperation = "lighter";
-  for (const [rx, ry, w, h] of list) {
-    ctx.beginPath();
-    ctx.roundRect(rx * SIZE - w / 2, ry * SIZE - h / 2, w, h, Math.min(w, h) / 2);
-    ctx.fillStyle = "rgba(255,255,255,0.9)";
-    ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,.9)";
+  for (const { x, y, width, height } of dots) {
+    layer(ctx, { x, y }, () => {
+      box(ctx, width, height, width / 2);
+      ctx.fill();
+    });
   }
-  cache.set(key, c);
-  if (cache.size > 200) cache.delete(cache.keys().next().value!);
-  return c;
+  return canvas;
 }
 
-function drawPulps(ctx: CanvasRenderingContext2D, list: Pulp[], accent: Colour): void {
-  ctx.save();
-  ctx.globalCompositeOperation = "lighter";
-  ctx.drawImage(still(pulps(list, accent)), -CACHE_BOX / 2, -CACHE_BOX / 2, CACHE_BOX, CACHE_BOX);
-  ctx.restore();
+function drawDots(ctx: Canvas, name: string, dots: readonly Dot[], colour: Colour, scale = 1): void {
+  const sheet = firstOut(sheets, `${name}|${css(colour)}`, KEPT, () => makeSheet(dots, colour));
+  layer(ctx, { scale, add: true }, () => ctx.drawImage(still(sheet), -SHEET / 2, -SHEET / 2, SHEET, SHEET));
 }
 
-/** A circle's border (BorderPiece): `thickness` inside its edge. */
-function border(ctx: CanvasRenderingContext2D, diameter: number, thickness: number, colour: string): void {
-  ctx.beginPath();
-  ctx.arc(0, 0, diameter / 2 - thickness / 2, 0, Math.PI * 2);
-  ctx.lineWidth = thickness;
-  ctx.strokeStyle = colour;
-  ctx.stroke();
+/** Something that has to be hyperdashed from. */
+function drawHyper(ctx: Canvas, size: number, thick: number): void {
+  layer(ctx, { add: true }, () => disc(ctx, 0, 0, size - thick * 2, css(RED, 0.3)));
+  ring(ctx, 0, 0, size, thick, css(RED));
 }
 
-/** HyperBorderPiece: a thick red border, faintly filled (additive). */
-function hyperBorder(ctx: CanvasRenderingContext2D, diameter: number, thickness: number, colour: Colour): void {
-  ctx.save();
-  ctx.globalCompositeOperation = "lighter";
-  ctx.beginPath();
-  ctx.arc(0, 0, diameter / 2 - thickness, 0, Math.PI * 2);
-  ctx.fillStyle = css(colour, 0.3);
-  ctx.fill();
-  ctx.restore();
-  border(ctx, diameter, thickness, css(colour));
-}
-
-/** The default pieces (shared with legacy skins that lack a texture). */
-export function defaultPiece(f: CatchFrame, p: CatchPiece): void {
-  const ctx = f.ctx;
-  if (p.kind === FRUIT) {
-    drawPulps(ctx, FORMATIONS[p.visual], p.accent);
-    if (p.border > 0) {
-      ctx.globalAlpha *= p.border;
-      border(ctx, SIZE, 6 * RADIUS_ADJUST, "#fff");
-      ctx.globalAlpha /= p.border;
-    }
-    if (p.hyper) hyperBorder(ctx, SIZE, 12 * RADIUS_ADJUST, HYPER_RED);
-  } else if (p.kind === DROPLET || p.kind === TINY) {
-    // DropletPiece: one pulp, a quarter of the size
-    const s = OBJECT_RADIUS / 2 / LARGE_PULP_3;
-    ctx.save();
-    ctx.scale(s, s);
-    drawPulps(ctx, DROPLET_PULP, p.accent);
-    ctx.restore();
-    if (p.hyper) hyperBorder(ctx, SIZE / 2, 6, HYPER_RED);
-  } else if (p.kind === BANANA) {
-    drawPulps(ctx, BANANA_PULPS, p.accent);
-    if (p.border > 0) {
-      ctx.globalAlpha *= p.border;
-      border(ctx, SIZE, 6 * RADIUS_ADJUST, "#fff");
-      ctx.globalAlpha /= p.border;
-    }
+export function drawPiece({ ctx }: Scene, { kind, shape, colour, border, hyper }: PieceLook): void {
+  if (kind === "droplet" || kind === "tiny") {
+    drawDots(ctx, "droplet", DROPLET, colour, RADIUS / 2 / DOT);
+    if (hyper) drawHyper(ctx, RADIUS, 6);
+    return;
   }
+  if (kind === "banana") drawDots(ctx, "banana", BANANA, colour);
+  else drawDots(ctx, `fruit${shape}`, FRUITS[shape], colour);
+  layer(ctx, { alpha: border }, () => ring(ctx, 0, 0, SIZE, BORDER, "#fff"));
+  if (hyper && kind === "fruit") drawHyper(ctx, SIZE, BORDER * 2);
 }
 
-/** DefaultHitExplosion: soft glows in the object's colour (lighter towards white), two leaning
- * at random; in 50 ms, out over 400 ms. */
-export function defaultExplosion(f: CatchFrame, e: ExplosionPiece): void {
-  const s = e.since;
-  if (s > 450) return;
-  const ctx = f.ctx;
-  const alpha = s < 50 ? s / 50 : 1 - ease.out(Math.min(1, (s - 50) / 400));
-  if (alpha <= 0) return;
-  ctx.save();
-  ctx.globalAlpha *= alpha;
-  ctx.translate(e.x, 0);
-  ctx.scale(e.scale, e.scale);
-  // a 20 × 20 box standing on the catcher
-  ctx.translate(0, -10);
-  const soft = (rx: number, ry: number, colour: Colour, a: number) => {
-    ctx.save();
-    ctx.scale(rx, ry);
-    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-    g.addColorStop(0, css(colour, a));
-    g.addColorStop(0.4, css(colour, a * 0.45));
-    g.addColorStop(1, css(colour, 0));
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(0, 0, 1, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  };
-  // large faint: widening 5× (400 ms OutQuint), fading over 800 ms
-  const w = 16 * (1 + 4 * ease.outQuint(Math.min(1, s / 400)));
-  soft(w / 2 + 120, 8 + 120, mix(e.accent, WHITE, 0.1), 0.3 * (1 - s / 800));
-  // small faint
-  soft(10 + 30, 10 + 30, mix(e.accent, WHITE, 0.6), 1);
-  // directional glows: thin and tall, leaning up to 15° either way
-  for (const series of [4, 5]) {
-    ctx.save();
-    ctx.rotate(((-15 + nextSingle(e.seed, series) * 30) * Math.PI) / 180);
-    soft(0.1 + 24, 100 + 24, mix(e.accent, WHITE, 0.4), 0.8);
-    ctx.restore();
+// ── the catcher ──────────────────────────────────────────────────────────────
+
+export function drawCatcher({ ctx }: Scene, pictures: CatcherPictures, { mood, colour }: CatcherLook): void {
+  const picture = pictures[mood] ?? pictures.idle;
+  const size = sizeOf(picture);
+  if (size) {
+    const scale = CATCHER / Math.max(...size);
+    sprite(ctx, picture, 0, (size[1] * scale) / 2 - 16, { scale, tint: colour });
+    return;
   }
-  ctx.restore();
-}
-
-/** A catcher texture fitted into BASE_SIZE (DefaultCatcher: FillMode.Fit), its top 16 above the
- * catcher's line. */
-export function fittedCatcher(ctx: CanvasRenderingContext2D, ref: TexRef | null, colour: Colour): boolean {
-  const t = tex(ref);
-  if (!t) return false;
-  const k = Math.min(BASE_SIZE / t.w, BASE_SIZE / t.h);
-  const w = t.w * k;
-  const h = t.h * k;
-  ctx.drawImage(tinted(t.img, ref!.url, colour), -w / 2, -16, w, h);
-  return true;
-}
-
-export interface DefaultCatcherTextures {
-  idle: TexRef | null;
-  fail: TexRef | null;
-  kiai: TexRef | null;
-}
-
-export async function loadCatcherDefaults(find: (name: string) => TexRef | null): Promise<DefaultCatcherTextures> {
-  const t = { idle: find("fruit-catcher-idle"), fail: find("fruit-catcher-fail"), kiai: find("fruit-catcher-kiai") };
-  await preload(Object.values(t));
-  return t;
-}
-
-export function defaultCatcher(ctx: CanvasRenderingContext2D, t: DefaultCatcherTextures, state: CatcherState, colour: Colour): void {
-  if (fittedCatcher(ctx, t[state] ?? t.idle, colour)) return;
-  // no textures: a plain plate
-  ctx.beginPath();
-  ctx.roundRect(-BASE_SIZE * 0.4, -4, BASE_SIZE * 0.8, 8, 4);
+  // just a plate
+  box(ctx, CATCHER * PLATE, 8, 4);
   ctx.fillStyle = css(colour);
   ctx.fill();
 }
 
-export class TrianglesCatchRenderer implements CatchRenderer {
-  readonly comboColours = DEFAULT_COMBO;
-  readonly hyperColour = HYPER_RED;
-  readonly afterImageColour = HYPER_RED;
+/** A soft light around a point. */
+function drawLight(ctx: Canvas, width: number, height: number, colour: Colour): void {
+  layer(ctx, { scale: height, wide: width / height }, () => {
+    const fill = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    for (const [at, alpha] of [[0, 1], [0.4, 0.45], [1, 0]]) fill.addColorStop(at, css(colour, alpha));
+    disc(ctx, 0, 0, 2, fill);
+  });
+}
 
-  constructor(private readonly t: DefaultCatcherTextures) {}
+export function drawBurst({ ctx }: Scene, { x, scale, since, colour, seed }: BurstLook): void {
+  const alpha = since < 50 ? since / 50 : 1 - ease.out(share(since - 50, 400));
+  const shade = (white: number, strength: number): Colour => withAlpha(blend(colour, WHITE, white), strength);
+  layer(ctx, { x, scale, alpha }, () => {
+    ctx.translate(0, -10);
+    drawLight(ctx, tween(since, 8, 40, 400, ease.outQuint) + 120, 128, shade(0.1, 0.3 * (1 - since / 800)));
+    drawLight(ctx, 40, 40, shade(0.6, 1));
+    // two tall ones that lean to a side
+    for (const series of [4, 5]) layer(ctx, { turn: ((luckOf(seed, series) - 0.5) * Math.PI) / 6 }, () => drawLight(ctx, 24.1, 124, shade(0.4, 0.8)));
+  });
+}
 
-  piece(f: CatchFrame, p: CatchPiece): void {
-    defaultPiece(f, p);
-  }
+export class TrianglesSkin implements CatchSkin {
+  readonly colours = DEFAULT_COLOURS;
+  readonly hyper = RED;
+  readonly hyperStart = RED;
+  readonly piece = drawPiece;
+  readonly burst = drawBurst;
 
-  catcher(f: CatchFrame, c: CatcherPiece): void {
-    defaultCatcher(f.ctx, this.t, c.state, c.colour);
-  }
+  constructor(private readonly pictures: CatcherPictures) {}
 
-  explosion(f: CatchFrame, e: ExplosionPiece): void {
-    defaultExplosion(f, e);
+  catcher(scene: Scene, look: CatcherLook): void {
+    drawCatcher(scene, this.pictures, look);
   }
 }

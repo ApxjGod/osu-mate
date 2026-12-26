@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CatchChart, catchWidth } from "../ui/catch/chart";
+import { CatchChart, plateWidth } from "../ui/catch/chart";
 import { CatchReplay } from "./catch-replay";
 import { RESULTS } from "./replay";
 
@@ -10,7 +10,7 @@ function chart(objects: number[][]): CatchChart {
 }
 
 describe("catching", () => {
-  const half = catchWidth(1) / 2;
+  const half = plateWidth(1) / 2;
 
   it("catches what's within half the catch width of the catcher, where it is between frames", () => {
     const c = chart([
@@ -36,10 +36,10 @@ describe("catching", () => {
       [2000, 0, 400],
     ]);
     const r = new CatchReplay(c, [0, 100, 0, 0, 3000, 100, 0, 0]);
-    c.setPlay(r.frames, r.caught);
-    expect(c.catcherX(2000)).toBe(100);
-    expect(c.stateAt(1500)).toBe("idle");
-    expect(c.stateAt(2500)).toBe("fail");
-    expect(Array.from(c.combo)).toEqual([0, 1]);
+    c.playedBy(r);
+    expect(c.catcher.at(2000)).toBe(100);
+    expect(c.mood(1500)).toBe("idle");
+    expect(c.mood(2500)).toBe("fail");
+    expect(c.objects.map(({ combo }) => combo)).toEqual([0, 1]);
   });
 });

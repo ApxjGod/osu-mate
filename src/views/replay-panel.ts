@@ -358,7 +358,7 @@ export class ReplayPanel {
       this.replay = replay;
     } else if (field instanceof CatchPlayfield && d.catch) {
       const chart = field.chart;
-      objTime = (o) => chart.time[o];
+      objTime = (o) => chart.times[o];
       const replay = new CatchReplay(field.chart, p.frames);
       field.setPlay(replay);
       this.replay = replay;

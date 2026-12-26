@@ -1,170 +1,119 @@
-/* legacy.ts — an osu!stable-style skin on the osu!catch playfield, as lazer's
- * CatchLegacySkinTransformer draws it (MIT, ppy Pty Ltd). Textures come from the skin, then
- * lazer's "classic" skin:
- *
- *  - LegacyFruitPiece: fruit-pear / grapes / apple / orange tinted in the combo colour, their
- *    overlays over them, the texture again behind them 1.2× in the hyperdash fruit colour
- *    (additive, 0.7) for hyperdashes; LegacyDropletPiece fruit-drop (0.8×); LegacyBananaPiece
- *    fruit-bananas; all at most 160 across;
- *  - LegacyCatcherNew: fruit-catcher-idle / fail / kiai (animated), or LegacyCatcherOld:
- *    fruit-ryuuta for skins older than 2.3 that have it; at 0.35 of their size;
- *  - LegacyHitExplosion: classic's scoreboard-explosion textures shooting up in the object's
- *    colour;
- *  - [CatchTheBeat] HyperDash, HyperDashFruit, HyperDashAfterImage colours.
- *
- * The beatmap's own combo colours win over the skin's.
- */
-import { frameAt, preload, tex, TextureChain, type Anim, type LoadedSkin, type TexRef } from "../../lib/skin/skins";
-import { ease, fromBytes, tinted, type Colour } from "../mania/draw";
-import { DEFAULT_COLOURS as DEFAULT_COMBO } from "../osu/defaults";
-import { sprite } from "../paint";
-import { BANANA, BASE_SIZE, ALLOWED_CATCH_RANGE, DROPLET, FRUIT, TINY } from "./chart";
-import type { CatcherPiece, CatcherState, CatchFrame, CatchPiece, CatchRenderer, ExplosionPiece } from "./playfield";
-import { defaultCatcher, defaultExplosion, defaultPiece, HYPER_RED, type DefaultCatcherTextures } from "./triangles";
+/* legacy.ts: osu!stable's skins on the osu!catch playfield, drawn the way osu!lazer does it (MIT, ppy Pty
+ * Ltd). What a skin doesn't have comes from lazer's classic one, or from its triangles. */
+import { type Anim, frameAt, type LoadedSkin, preload, tex, TextureChain, type TexRef } from "../../lib/skin/skins";
+import { DEFAULT_COLOURS } from "../osu/defaults";
+import { type Colour, fromBytes, layer, RED, sizeOf, sprite, withAlpha } from "../paint";
+import { clamp, ease, tween } from "../tween";
+import type { Mood } from "./chart";
+import type { BurstLook, CatcherLook, CatchSkin, PieceLook, Scene } from "./skin";
+import { type CatcherPictures, drawBurst, drawCatcher, drawPiece } from "./triangles";
 
-const MAX: [number, number] = [160, 160];
-/** LegacyCatcher */
-const CATCHER_SCALE = 0.5 * 0.7;
-/** LegacyFruitPiece's names per look */
-const FRUITS = ["pear", "grapes", "apple", "orange"];
+const LARGEST: [number, number] = [160, 160];
+const CATCHER = 0.35;
+const FRUITS = ["fruit-pear", "fruit-grapes", "fruit-apple", "fruit-orange"];
+/** skins from before this version can have the catcher under its old name */
+const OLD = 2.3;
 
-/** LegacyColourCompatibility.DisallowZeroAlpha */
-const visible = (c: Colour): Colour => (c[3] === 0 ? [c[0], c[1], c[2], 1] : c);
-const bytes = (c: [number, number, number] | [number, number, number, number]): Colour => fromBytes([c[0], c[1], c[2], c.length === 4 ? c[3] : 255]);
+/** osu!stable draws a colour that's all see-through as if it wasn't */
+const seen = (bytes: readonly number[]): Colour => {
+  const colour = fromBytes(bytes);
+  return colour[3] ? colour : withAlpha(colour, 1);
+};
 
-interface Textures {
-  main: TexRef | null;
-  overlay: TexRef | null;
+interface Picture {
+  inside: TexRef | null;
+  over: TexRef | null;
 }
 
-export class LegacyCatchRenderer implements CatchRenderer {
-  readonly comboColours: readonly Colour[];
-  readonly hyperColour: Colour;
-  readonly afterImageColour: Colour;
-  private readonly hyperFruitColour: Colour;
-  private readonly chain: TextureChain;
-  private readonly fruits: Textures[];
-  private readonly drop: Textures;
-  private readonly bananas: Textures;
-  private readonly catchers: Partial<Record<CatcherState, Anim | null>> = {};
-  private explosion1: TexRef | null = null;
-  private explosion2: TexRef | null = null;
+export class LegacySkin implements CatchSkin {
+  readonly colours: readonly Colour[];
+  readonly hyper: Colour;
+  readonly hyperStart: Colour;
+  private readonly hyperFruit: Colour;
+  private readonly fruits: readonly Picture[];
+  private readonly droplet: Picture;
+  private readonly banana: Picture;
+  private readonly catchers: Record<Mood, Anim | null>;
+  /** what goes up when something is caught: a tall one and a wide one */
+  private readonly tall: TexRef | null;
+  private readonly wide: TexRef | null;
 
-  private constructor(
-    skin: LoadedSkin,
-    private readonly defaults: DefaultCatcherTextures,
-  ) {
-    this.chain = new TextureChain(skin.chain);
-    const own = skin.own;
-    const combo = own?.ini?.combo ?? [];
-    this.comboColours = combo.length ? combo.map((c) => visible(bytes(c))) : DEFAULT_COMBO;
-    const colours = own?.ini?.colours;
-    const colour = (key: string) => (colours?.get(key) ? visible(bytes(colours.get(key)!)) : null);
-    this.hyperColour = colour("HyperDash") ?? HYPER_RED;
-    this.afterImageColour = colour("HyperDashAfterImage") ?? this.hyperColour;
-    this.hyperFruitColour = colour("HyperDashFruit") ?? this.hyperColour;
-    const pair = (name: string): Textures => ({ main: this.chain.texture(name), overlay: this.chain.texture(`${name}-overlay`) });
-    this.fruits = FRUITS.map((n) => pair(`fruit-${n}`));
-    this.drop = pair("fruit-drop");
-    this.bananas = pair("fruit-bananas");
-    // old-style catchers only for old skins that have one themselves
-    const version = own?.version ?? 1;
-    const ryuuta = own && (own.texture("fruit-ryuuta") || own.texture("fruit-ryuuta-0"));
-    const anim = (name: string) => this.chain.animation(name, true, true, { applyConfigFrameRate: true });
-    if (version < 2.3 && ryuuta) {
-      const old = anim("fruit-ryuuta");
-      this.catchers = { idle: old, fail: old, kiai: old };
-    } else {
-      const idle = anim("fruit-catcher-idle");
-      this.catchers = { idle, fail: anim("fruit-catcher-fail") ?? idle, kiai: anim("fruit-catcher-kiai") ?? idle };
-    }
-    // the explosions are always classic's (SkinManager.DefaultClassicSkin)
-    const classic = skin.chain[skin.chain.length - 1];
-    this.explosion1 = classic?.texture("scoreboard-explosion-2") ?? null;
-    this.explosion2 = classic?.texture("scoreboard-explosion-1") ?? null;
-  }
+  private constructor({ chain: sources, own }: LoadedSkin, private readonly defaults: CatcherPictures) {
+    const chain = new TextureChain(sources);
+    const picture = (name: string): Picture => ({ inside: chain.texture(name), over: chain.texture(`${name}-overlay`) });
+    this.fruits = FRUITS.map(picture);
+    this.droplet = picture("fruit-drop");
+    this.banana = picture("fruit-bananas");
 
-  static async create(skin: LoadedSkin, defaults: DefaultCatcherTextures): Promise<LegacyCatchRenderer> {
-    const r = new LegacyCatchRenderer(skin, defaults);
-    await preload([
-      ...r.fruits.flatMap((t) => [t.main, t.overlay]),
-      r.drop.main,
-      r.drop.overlay,
-      r.bananas.main,
-      r.bananas.overlay,
-      r.explosion1,
-      r.explosion2,
-      ...Object.values(r.catchers),
-    ]);
-    return r;
-  }
-
-  piece(f: CatchFrame, p: CatchPiece): void {
-    const ctx = f.ctx;
-    const t = p.kind === FRUIT ? this.fruits[p.visual] : p.kind === BANANA ? this.bananas : this.drop;
-    if (!tex(t.main)) {
-      defaultPiece(f, p);
-      return;
-    }
-    ctx.save();
-    if (p.kind === DROPLET || p.kind === TINY) ctx.scale(0.8, 0.8);
-    if (p.hyper) {
-      ctx.save();
-      ctx.globalCompositeOperation = "lighter";
-      ctx.globalAlpha *= 0.7;
-      sprite(ctx, t.main, 0, 0, { max: MAX, scale: 1.2, tint: this.hyperFruitColour });
-      ctx.restore();
-    }
-    sprite(ctx, t.main, 0, 0, { max: MAX, tint: visible(p.accent) });
-    sprite(ctx, t.overlay, 0, 0, { max: MAX });
-    ctx.restore();
-  }
-
-  catcher(f: CatchFrame, c: CatcherPiece): void {
-    const a = this.catchers[c.state] ?? this.catchers.idle;
-    const ref = a ? frameAt(a, c.elapsed) : null;
-    const t = tex(ref);
-    if (!t) {
-      defaultCatcher(f.ctx, this.defaults, c.state, c.colour);
-      return;
-    }
-    // OriginPosition (width / 2, 16): its top 16 (of its own units) above the line
-    const w = t.w * CATCHER_SCALE;
-    const h = t.h * CATCHER_SCALE;
-    f.ctx.drawImage(tinted(t.img, ref!.url, c.colour), -w / 2, -16 * CATCHER_SCALE, w, h);
-  }
-
-  explosion(f: CatchFrame, e: ExplosionPiece): void {
-    const s = e.since;
-    if (s >= 700) {
-      return;
-    }
-    const ctx = f.ctx;
-    const cs = f.chart.catcherScale;
-    // in its half-size space, kept inside the catch area (Catcher.CatchWidth)
-    const half = (BASE_SIZE * cs * ALLOWED_CATCH_RANGE) / 2;
-    const margin = (1 - ALLOWED_CATCH_RANGE) / 2;
-    const x = Math.max(-half + margin * 3, Math.min(half - margin * 3, e.x));
-    ctx.save();
-    ctx.scale(0.5, 0.5);
-    const up = (ref: TexRef | null, sx: number, sy: number, alpha: number) => {
-      const t = tex(ref);
-      if (!t || alpha <= 0) return;
-      ctx.save();
-      ctx.globalAlpha *= alpha;
-      ctx.translate(x, 0);
-      ctx.rotate(-Math.PI / 2);
-      ctx.scale(sx, sy);
-      ctx.drawImage(tinted(t.img, ref!.url, e.accent), 0, -t.h / 2, t.w, t.h);
-      ctx.restore();
+    const ini = own?.ini;
+    const colour = (name: string): Colour | null => {
+      const bytes = ini?.colours.get(name);
+      return bytes ? seen(bytes) : null;
     };
-    if (!e.droplet) {
-      const k = Math.min(1.125, Math.max(0.35, e.combo / 200));
-      const p = ease.out(Math.min(1, s / 160));
-      up(this.explosion1, 1 + (16 * k - 1) * p, 0.9 + 0.2 * p, 1 - s / 300);
+    this.colours = ini?.combo.length ? ini.combo.map(seen) : DEFAULT_COLOURS;
+    this.hyper = colour("HyperDash") ?? RED;
+    this.hyperStart = colour("HyperDashAfterImage") ?? this.hyper;
+    this.hyperFruit = colour("HyperDashFruit") ?? this.hyper;
+
+    const animation = (name: string): Anim | null => chain.animation(name, true, true, { applyConfigFrameRate: true });
+    const isOld = !!own && own.version < OLD && !!(own.texture("fruit-ryuuta") ?? own.texture("fruit-ryuuta-0"));
+    const idle = animation(isOld ? "fruit-ryuuta" : "fruit-catcher-idle");
+    this.catchers = isOld ? { idle, fail: idle, kiai: idle } : { idle, fail: animation("fruit-catcher-fail") ?? idle, kiai: animation("fruit-catcher-kiai") ?? idle };
+
+    // skins can't change these
+    const classic = sources[sources.length - 1];
+    this.tall = classic?.texture("scoreboard-explosion-2") ?? null;
+    this.wide = classic?.texture("scoreboard-explosion-1") ?? null;
+  }
+
+  static async load(skin: LoadedSkin, defaults: CatcherPictures): Promise<LegacySkin> {
+    const made = new LegacySkin(skin, defaults);
+    const pictures = [...made.fruits, made.droplet, made.banana].flatMap(({ inside, over }) => [inside, over]);
+    await preload([...pictures, made.tall, made.wide, ...Object.values(made.catchers)]);
+    return made;
+  }
+
+  piece(scene: Scene, look: PieceLook): void {
+    const { ctx } = scene;
+    const { kind, shape, hyper, colour } = look;
+    const small = kind === "droplet" || kind === "tiny";
+    const { inside, over } = small ? this.droplet : kind === "banana" ? this.banana : this.fruits[shape];
+    if (!tex(inside)) {
+      drawPiece(scene, look);
+      return;
     }
-    up(this.explosion2, 0.9, 1 + 0.3 * ease.out(Math.min(1, s / 500)), 1 - s / 700);
-    ctx.restore();
-    if (!this.explosion2) defaultExplosion(f, e);
+    layer(ctx, { scale: small ? 0.8 : 1 }, () => {
+      if (hyper) layer(ctx, { alpha: 0.7, add: true }, () => sprite(ctx, inside, 0, 0, { max: LARGEST, scale: 1.2, tint: this.hyperFruit }));
+      sprite(ctx, inside, 0, 0, { max: LARGEST, tint: colour });
+      sprite(ctx, over, 0, 0, { max: LARGEST });
+    });
+  }
+
+  catcher(scene: Scene, look: CatcherLook): void {
+    const animation = this.catchers[look.mood];
+    const picture = animation && frameAt(animation, look.time);
+    const size = sizeOf(picture);
+    // its line is 16 pixels below its top
+    if (size) sprite(scene.ctx, picture, 0, (size[1] / 2 - 16) * CATCHER, { scale: CATCHER, tint: look.colour });
+    else drawCatcher(scene, this.defaults, look);
+  }
+
+  burst(scene: Scene, look: BurstLook): void {
+    if (!this.wide) {
+      drawBurst(scene, look);
+      return;
+    }
+    const { ctx } = scene;
+    const { since, reach, combo, droplet, colour } = look;
+    const x = clamp(look.x, 0.3 - reach, reach - 0.3);
+    /** a picture that lies on its side, so it's turned to go up */
+    const up = (picture: TexRef | null, height: number, width: number, alpha: number): void => {
+      const size = sizeOf(picture);
+      if (size) layer(ctx, { x, turn: -Math.PI / 2, scale: width, wide: height / width, alpha }, () => sprite(ctx, picture, size[0] / 2, 0, { tint: colour }));
+    };
+    layer(ctx, { scale: 0.5 }, () => {
+      if (!droplet) up(this.tall, tween(since, 1, 16 * clamp(combo / 200, 0.35, 1.125), 160, ease.out), tween(since, 0.9, 1.1, 160, ease.out), 1 - since / 300);
+      up(this.wide, 0.9, tween(since, 1, 1.3, 500, ease.out), 1 - since / 700);
+    });
   }
 }
