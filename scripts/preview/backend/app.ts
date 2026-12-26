@@ -5,9 +5,8 @@ export const getVersion = async (): Promise<string> => "0.0.0-preview";
 export const openUrl = async (url: string): Promise<void> => void window.open(url, "_blank", "noopener");
 export const open = async (): Promise<string | null> => prompt("Which folder?");
 export const save = async ({ defaultPath = "file" }: { defaultPath?: string } = {}): Promise<string> => `C:/Preview/${defaultPath}`;
-export function getCurrentWindow(): never {
-  throw new Error("The preview has no window of its own.");
-}
+/** A browser's window, which can't be moved by the page. */
+export const getCurrentWindow = (): { onMoved: () => Promise<void> } => ({ onMoved: async () => {} });
 
 type Progress = { event: "Started"; data: { contentLength: number } } | { event: "Progress"; data: { chunkLength: number } } | { event: "Finished" };
 

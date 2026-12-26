@@ -43,8 +43,6 @@ export const live: Record<string, string> = {
   // companion window
   "New bests": "Neue Bestleistungen",
   Time: "Zeit",
-  Acc: "Acc",
-  Bests: "Rekorde",
   "Hold Ctrl to click": "Strg halten zum Klicken",
   "Pass a map in osu!lazer and it shows up here.": "Schaff eine Map in osu!lazer, dann taucht sie hier auf.",
   "Open the score in osu!mate": "Score in osu!mate öffnen",

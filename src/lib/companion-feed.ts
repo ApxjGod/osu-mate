@@ -1,4 +1,4 @@
-/* companion-feed.ts — the main window's side of the companion window (src/companion.ts): opens it
+/* companion-feed.ts — the main window's side of the companion window (src/companion/): opens it
  * where it belongs, sends it its settings and what only the main window works out (maps to play
  * next, the day's challenge, the level, top plays), and does what's clicked there. */
 import { emitTo, listen } from "@tauri-apps/api/event";

@@ -8,7 +8,6 @@ export const companion: Record<string, string> = {
   "About how much this session adds to your pp": "Ungefähr so viel bringt diese Session deinen pp",
   "The best play of this session": "Der beste Play dieser Session",
   "Before that": "Davor",
-  Steady: "Gleichbleibend",
   "Last 5: +{d}": "Letzte 5: +{d}",
   "Last 5: −{d}": "Letzte 5: −{d}",
   "{have} of {n} maps": "{have} von {n} Maps",

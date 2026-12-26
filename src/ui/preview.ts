@@ -1,93 +1,97 @@
-/* preview.ts — a map's preview from osu! (or a mirror): one at a time, and never over the player. */
+/* preview.ts: the short sample osu! has of every set. One plays at a time, and never together with the player. */
 import { t } from "../lib/i18n";
+import { events, store } from "../lib/store";
 import { player } from "../player";
-import { events as storeEvents, store } from "../lib/store";
 import { toast } from "./controls";
 
-/** a set on osu! */
-interface Previewed { id: number }
-/** ms a source gets to start before the next one is asked */
+/** ms a server has to start playing before the next one is tried */
 export const PATIENCE = 6000;
+const SERVERS = [(set: number) => `https://b.ppy.sh/preview/${set}.mp3`, (set: number) => `https://osu.direct/api/media/preview/set/${set}`];
+export const previewSources = ({ id }: { id: number }): string[] => SERVERS.map((url) => url(id));
 
-let preview: { audio: HTMLAudioElement; set: number } | null = null;
-export const previewEvents: Set<() => void> = new Set();
-const previewChanged = () => previewEvents.forEach((f) => f());
+/** Told whenever a sample starts or ends. */
+export const previewEvents = new Set<() => void>();
 
-/** The sources a set's preview can come from, in turn. */
-export const previewSources = (s: Previewed): string[] => [
-  `https://b.ppy.sh/preview/${s.id}.mp3`,
-  `https://osu.direct/api/media/preview/set/${s.id}`,
-];
-
-/** How loud a preview is: the player's curve, but not next to nothing at a low volume, as there may
- * be no slider in sight to notice it by. */
+/** As loud as the player at the same setting, but with a floor: there may be no slider in sight. */
 export function previewVolume(): number {
-  const v = Math.max(0, Math.min(1, store.prefs.volume));
-  return Math.max(v * v, v / 2);
+  const set = Math.min(1, Math.max(0, store.prefs.volume));
+  return set * Math.max(set, 0.5);
 }
-
-/** Says why there's no sound when the volume is all the way down. */
+/** Someone who hears nothing should know why. */
 export function tellMuted(): void {
-  if (store.prefs.volume <= 0) toast(t("osu!mate's volume is at 0. Turn it up in the player."), { timeout: 5000 });
+  if (!(store.prefs.volume > 0)) toast(t("osu!mate's volume is at 0. Turn it up in the player."), { timeout: 5000 });
 }
 
-export function stopPreview(): void {
-  if (!preview) return;
-  preview.audio.pause();
-  preview.audio.removeAttribute("src");
-  preview.audio.load();
-  preview = null;
-  previewChanged();
-}
+/** One set's sample, from the first server that has it. */
+class Sample {
+  private readonly sound = new Audio();
+  private readonly servers: string[];
+  private patience = 0;
 
-export function playPreview(s: Previewed): void {
-  if (preview?.set === s.id) return stopPreview();
-  stopPreview();
-  if (player.playing) player.toggle();
-  const audio = new Audio();
-  audio.volume = previewVolume();
-  tellMuted();
-  const sources = previewSources(s);
-  let at = 0;
-  let late = 0;
-  const next = () => {
-    clearTimeout(late);
-    if (preview?.audio !== audio) return;
-    if (at >= sources.length) {
-      stopPreview();
+  constructor(readonly set: number) {
+    this.servers = previewSources({ id: set });
+    this.louder();
+    this.sound.onplaying = () => clearTimeout(this.patience);
+    this.sound.onerror = () => this.tryNext();
+    this.sound.onended = () => swap(null);
+  }
+  tryNext(): void {
+    clearTimeout(this.patience);
+    const url = this.servers.shift();
+    if (!url) {
+      swap(null);
       toast(t("This set's preview couldn't be loaded"), { kind: "danger", timeout: 3000 });
       return;
     }
-    audio.src = sources[at++];
-    audio.play().catch(() => {});
-    late = window.setTimeout(next, PATIENCE);
-  };
-  audio.addEventListener("playing", () => clearTimeout(late));
-  audio.addEventListener("error", next);
-  audio.addEventListener("ended", stopPreview);
-  preview = { audio, set: s.id };
-  next();
-  previewChanged();
+    this.patience = window.setTimeout(() => this.tryNext(), PATIENCE);
+    this.sound.src = url;
+    // a server without it is an "error" event, which has been seen to
+    void this.sound.play().catch(() => undefined);
+  }
+  louder(): void {
+    this.sound.volume = previewVolume();
+  }
+  end(): void {
+    clearTimeout(this.patience);
+    this.sound.onplaying = this.sound.onerror = this.sound.onended = null;
+    this.sound.pause();
+    // otherwise it goes on loading
+    this.sound.removeAttribute("src");
+    this.sound.load();
+  }
 }
 
-storeEvents.on("prefs", (p) => {
-  if ("volume" in p && preview) preview.audio.volume = previewVolume();
-});
+let current: Sample | null = null;
+function swap(to: Sample | null): void {
+  if (to === current) return;
+  current?.end();
+  current = to;
+  to?.tryNext();
+  for (const tell of previewEvents) tell();
+}
 
-// the player starting stops a preview
-player.bus.on("state", (playing) => {
-  if (playing) stopPreview();
-});
+export const previewing = (set: number): boolean => current?.set === set;
+export const stopPreview = (): void => swap(null);
+/** Starts a set's sample, or stops it if it's the one that plays. */
+export function playPreview({ id }: { id: number }): void {
+  if (previewing(id)) return swap(null);
+  if (player.playing) player.toggle();
+  tellMuted();
+  swap(new Sample(id));
+}
 
-export const previewing = (set: number): boolean => preview?.set === set;
+player.bus.on("state", (playing) => void (playing && swap(null)));
+events.on("prefs", (changed) => void ("volume" in changed && current?.louder()));
 
-/** Marks the cards (data-set) in `el` whose preview plays. */
+/** Shows on the cards of sets (data-set) in `el` which one plays. */
 export function syncPreviews(el: HTMLElement): void {
-  for (const b of el.querySelectorAll<HTMLElement>(".br-play")) {
-    const card = b.closest<HTMLElement>("[data-set]")!;
-    const on = previewing(+card.dataset.set!);
+  for (const button of el.querySelectorAll<HTMLElement>(".br-play")) {
+    const card = button.closest<HTMLElement>("[data-set]");
+    if (!card) continue;
+    const on = previewing(Number(card.dataset.set));
+    const label = on ? t("Stop the preview") : t("Play the preview");
     card.classList.toggle("playing", on);
-    b.setAttribute("aria-label", on ? t("Stop the preview") : t("Play the preview"));
-    b.dataset.tip = on ? t("Stop the preview") : t("Play the preview");
+    button.setAttribute("aria-label", label);
+    button.dataset.tip = label;
   }
 }

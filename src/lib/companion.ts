@@ -1,5 +1,5 @@
 /* companion.ts — the companion window's rules: its settings, and what it works out from the plays
- * (src/companion.ts shows it, lib/companion-feed sends what only the main window knows). Pure. */
+ * (src/companion/ shows it, lib/companion-feed sends what only the main window knows). Pure. */
 import type { LivePlay, PpHits, UiPrefs } from "./types";
 import { givesPp } from "./pp";
 
