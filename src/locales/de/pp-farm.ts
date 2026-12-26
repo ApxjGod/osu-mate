@@ -28,4 +28,6 @@ export const ppFarm: Record<string, string> = {
   "Map links copied": "Map-Links kopiert",
   "Share practice list": "Übungsliste teilen",
   "No practice maps match those filters.": "Keine Übungsmaps passen zu diesen Filtern.",
+  "Previous page": "Eine Seite zurück",
+  "Next page": "Eine Seite weiter",
 };

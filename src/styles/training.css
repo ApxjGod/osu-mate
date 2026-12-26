@@ -213,10 +213,6 @@ button.fr-play:hover { background: var(--tint-hover); }
 .why-line b { font-size: var(--fs-13); }
 .why-line span { color: var(--t3); font-size: var(--fs-12); }
 .why-line .btn { flex: none; }
-.home-edit-rows { display: grid; gap: 2px; margin: 12px 0; }
-.home-edit-row { display: flex; align-items: center; gap: 10px; min-height: 42px; }
-.home-edit-row > span { flex: 1; font-size: var(--fs-13); }
-.home-edit-row .up { transform: rotate(180deg); }
 .connect-phone { display: flex; flex-wrap: wrap; gap: 20px; align-items: center; margin: 4px 0 18px; }
 .connect-phone > div:last-child { flex: 1; min-width: 240px; font-size: var(--fs-13); color: var(--t2); }
 .connect-qr { padding: 10px; border-radius: 14px; background: #fff; animation: tr-in .4s var(--ease-out); }

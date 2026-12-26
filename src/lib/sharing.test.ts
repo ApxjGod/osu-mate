@@ -7,7 +7,7 @@ import { rankClub, readClub, readCollection, writeClub, writeCollection } from "
 import { mix, partOf, setIni } from "./skin/mix";
 import { changes, standingOf } from "./standing";
 import { askedFor, channelOf, readLine, within } from "./twitch-chat";
-import { layoutOf, ROWS } from "./home-rows";
+import { layoutOf, ROWS } from "../views/home/rows";
 import { readTags } from "./tags";
 import type { Play } from "./types";
 
