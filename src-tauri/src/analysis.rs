@@ -305,7 +305,7 @@ mod tests {
             t += gap;
             i += 1;
         }
-        Chart { mode: 3, keys: 4, od: 8.0, timing: vec![], objects, breaks: vec![], taiko: None, osu: None, catch: None }
+        Chart { mode: 3, keys: 4, od: 8.0, timing: vec![], objects, breaks: vec![] }
     }
 
     fn top(c: &Chart) -> Pattern {

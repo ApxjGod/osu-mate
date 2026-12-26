@@ -1,153 +1,133 @@
-//! Charts for the UI, and chart analysis for the whole library.
-//!
-//! A single difficulty is read on demand for the chart panel (notes + full analysis). The library
-//! job analyses every difficulty once and caches a summary by `.osu` hash, so search can filter by
-//! pattern and peak density. lazer stores files content-addressed (and stable's get keys that
-//! change with the file, see stable.rs), so a cached row never goes stale.
+//! Charts for the window: one with all there is to know about it, for the chart panel and the playfield, and
+//! of every chart in the library the short of it, kept in the database so that the search can go by it. A
+//! chart's key changes with the file, so what's kept stays right.
 
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
 
-use rusqlite::{params, Connection};
+use rusqlite::{params_from_iter, Connection, ToSql};
 use serde::Serialize;
 
 use crate::analysis::{self, Analysis};
+use crate::beatmap::Beatmap;
 use crate::chart::{self, Chart};
 use crate::error::{Error, Result};
 use crate::mma::{dan, patterns};
 use crate::mods::Mods;
-use crate::paths;
-use crate::stars;
+use crate::msd::{self, Msd};
+use crate::paths::Files;
+use crate::{catch, osu, stars, taiko, vibro};
 
-/// A difficulty's `.osu` file as text.
-pub fn read(files: &paths::Files, hash: &str) -> Result<String> {
-    let path = files.path(hash).ok_or_else(|| Error::known("chart-missing", "This difficulty has no chart file."))?;
-    let bytes = std::fs::read(&path).map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => Error::known("chart-missing", "This difficulty's .osu file is missing."),
-        _ => e.into(),
-    })?;
-    // very old files can be in a legacy code page; the parts we read are ASCII anyway
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
-}
-
-pub fn load(files: &paths::Files, hash: &str) -> Result<Chart> {
-    load_with(files, hash, Mods::NONE)
-}
-
-/// A difficulty with the mods that change it: the playfield's chart (osu!, osu!taiko, osu!catch)
-/// is built with them; the notes, analysis and star ratings stay the beatmap's own.
-pub fn load_with(files: &paths::Files, hash: &str, mods: Mods) -> Result<Chart> {
-    let text = read(files, hash)?;
-    let mut chart = chart::parse(&text);
-    match chart.mode {
-        0 => chart.osu = crate::osu::parse_with(&text, mods),
-        1 => chart.taiko = crate::taiko::parse_with(&text, mods),
-        2 => chart.catch = crate::catch::parse_with(&text, mods),
-        _ => {}
+/// A chart's file. What can't be read as text in very old ones isn't needed.
+pub fn read(files: &Files, key: &str) -> Result<String> {
+    let missing = |why| Error::known("chart-missing", why);
+    let path = files.path(key).ok_or_else(|| missing("This difficulty has no chart file."))?;
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(missing("This difficulty's .osu file is missing.")),
+        Err(error) => Err(error.into()),
     }
-    Ok(chart)
 }
+
+pub fn load(files: &Files, key: &str) -> Result<Chart> {
+    Ok(chart::parse(&read(files, key)?))
+}
+
+// ── one chart ──
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ChartOut<'a> {
+struct Whole<'a> {
     mode: u8,
     keys: u8,
-    /// `[time, lane, length]` per object (lane is the x position outside osu!mania)
+    /// `time, column, length`; outside osu!mania where it is instead of the column
     notes: Vec<i32>,
-    /// `[time, beat length, meter]` per uninherited timing point
+    /// `time, ms to a beat, beats to a bar`
     beats: Vec<f64>,
-    /// `[start, end]` per break
+    /// `start, end`
     breaks: Vec<i32>,
-    /// `[start, end]` per kiai section
     kiai: Vec<i32>,
-    /// osu!mania star rating at 0.5×, 0.55× … 2.0× (empty for other modes)
+    /// osu!mania's stars at half to double speed, 0.05 apart
     stars: Vec<f32>,
     analysis: &'a Analysis,
-    /// osu!mania: the pattern report (ManiaMapAnalyser)
+    // the rest is there if the chart is for it
     #[serde(skip_serializing_if = "Option::is_none")]
     report: Option<patterns::Report>,
-    /// osu!mania: the dan at 1×
     #[serde(skip_serializing_if = "Option::is_none")]
     dan: Option<dan::Dan>,
-    /// osu!mania 4K to 7K: Etterna's MSD at 1×
     #[serde(skip_serializing_if = "Option::is_none")]
-    msd: Option<crate::msd::Msd>,
-    /// osu!taiko: the chart as lazer plays it
+    msd: Option<Msd>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    taiko: Option<TaikoOut>,
-    /// osu!: the chart as lazer plays it
+    osu: Option<Osu>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    osu: Option<OsuOut>,
-    /// osu!catch: the chart as lazer plays it
+    taiko: Option<Taiko>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    catch: Option<CatchOut>,
+    catch: Option<Catch>,
 }
 
-/// osu!taiko for the playfield (see `taiko.rs`), flat like the notes.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct TaikoOut {
-    /// `[time, kind, end, flags, extra]` per object: kind 0 centre, 1 rim, 2 drum roll, 3 swell;
-    /// flags 1 strong, 2 kiai; extra: a roll's first tick index into `ticks`, a swell's hits
-    objects: Vec<f64>,
-    /// every drum roll's ticks, roll after roll
-    ticks: Vec<f64>,
-    /// every drum roll's time between ticks, roll after roll
-    spacing: Vec<f64>,
-    /// `[time, multiplier]` scroll speed changes
-    scroll: Vec<f64>,
-    /// `[time, major]` bar lines
-    bars: Vec<f64>,
-    /// `[time, keys, object]` autoplay: keys 1 left centre, 2 right centre, 4 left rim, 8 right rim
-    presses: Vec<f64>,
+/// A chart as JSON. The playfield gets it as the mods make it; stars, patterns and the like stay those of
+/// the chart itself.
+pub fn json(text: &str, mods: Mods) -> Result<Vec<u8>> {
+    let map = Beatmap::read(text);
+    let chart = chart::from(&map);
+    let analysis = analysis::analyse(&chart);
+    let place = |object: &chart::HitObject| match (chart.keys, mods.mirror) {
+        (0, _) => object.x,
+        (_, false) => object.lane.into(),
+        (keys, true) => i32::from(keys) - 1 - i32::from(object.lane),
+    };
+    Ok(serde_json::to_vec(&Whole {
+        mode: chart.mode,
+        keys: chart.keys,
+        notes: chart.objects.iter().flat_map(|object| [object.time, place(object), object.end - object.time]).collect(),
+        beats: chart.timing.iter().filter(|point| point.red && point.beat > 0.0).flat_map(|point| [point.time, point.beat, point.meter.into()]).collect(),
+        breaks: chart.breaks.iter().flat_map(|(start, end)| [*start, *end]).collect(),
+        kiai: kiai(&chart, analysis.end),
+        stars: stars::mania_rates(&chart),
+        report: patterns::report(&chart),
+        dan: dan::rate(&chart, 1.0),
+        msd: msd::rate(&chart, 1.0),
+        osu: osu::from(&map, mods).map(Osu::of),
+        taiko: taiko::from(&map, mods).map(Taiko::of),
+        catch: catch::from(&map, mods).map(Catch::of),
+        analysis: &analysis,
+    })?)
 }
 
-fn taiko_out(t: &crate::taiko::Chart) -> TaikoOut {
-    let mut objects = Vec::with_capacity(t.objects.len() * 5);
-    let mut ticks = Vec::new();
-    let mut spacing = Vec::new();
-    for o in &t.objects {
-        if o.kind == crate::taiko::Kind::Roll {
-            spacing.push(o.spacing);
+/// `start, end` of every kiai time. It goes on until a line says otherwise.
+fn kiai(chart: &Chart, end: i32) -> Vec<i32> {
+    let mut times = Vec::new();
+    let mut since = None;
+    let lines = chart.timing.iter().map(|point| (point.time as i32, point.kiai));
+    for (time, on) in lines.chain([(end, false)]) {
+        if on {
+            since.get_or_insert(time);
+        } else if let Some(start) = since.take().filter(|start| time > *start) {
+            times.extend([start, time]);
         }
-        let flags = o.strong as u8 | (o.kiai as u8) << 1;
-        let extra = match o.kind {
-            crate::taiko::Kind::Roll => ticks.len() as f64,
-            crate::taiko::Kind::Swell => o.hits as f64,
-            _ => 0.0,
-        };
-        ticks.extend(&o.ticks);
-        objects.extend([o.time, o.kind.code() as f64, o.end, flags as f64, extra]);
     }
-    TaikoOut {
-        objects,
-        ticks,
-        spacing,
-        scroll: t.scroll.iter().flat_map(|&(a, b)| [a, b]).collect(),
-        bars: t.bars.iter().flat_map(|&(a, b)| [a, b as u8 as f64]).collect(),
-        presses: t.presses.iter().flat_map(|p| [p.time, p.keys as f64, p.object as f64]).collect(),
-    }
+    times
 }
 
-/// An osu! difficulty for the playfield (see `osu.rs`), flat like the notes. Positions are
-/// stacked, in osu!pixels.
+// What the playfield draws. It's all numbers in a row, as there are many of them.
+
+fn round(value: impl Into<f64>) -> f64 {
+    (value.into() * 100.0).round() / 100.0
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct OsuOut {
-    /// `OsuHitObject.Scale` from CS: circles are 128 × this across
+struct Osu {
     scale: f32,
-    /// approach time and fade-in, ms
     preempt: f64,
     fade_in: f64,
-    /// `[time, kind, end, x, y, colour, number, flags, a, b]` per object: kind 0 circle, 1 slider,
-    /// 2 spinner; colour the combo colour index (lazer's, from 1); number the one on the circle;
-    /// flags 1 new combo; a, b: a slider's index into `sliders`, a spinner's spins needed and
-    /// bonus spins
+    /// `time, kind, end, x, y, colour, number, begins a combo, a, b`. Kinds are 0 circle, 1 slider and 2 spinner.
+    /// a is which of the sliders it is, or how many spins it needs, and b how many more give points.
     objects: Vec<f64>,
-    sliders: Vec<OsuSliderOut>,
-    /// `[time, x, y, buttons]` per autoplay frame: buttons 1 left, 2 right
+    sliders: Vec<OsuSlider>,
+    /// `time, x, y, buttons` of autoplay
     frames: Vec<f64>,
-    /// the beatmap's own combo colours and slider colours, `[r, g, b]`
     colours: Vec<[u8; 3]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     slider_border: Option<[u8; 3]>,
@@ -157,343 +137,241 @@ struct OsuOut {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct OsuSliderOut {
-    /// `[x, y]` per point of the path, as straight pieces
+struct OsuSlider {
+    /// `x, y`
     path: Vec<f32>,
     spans: u32,
     span_duration: f64,
-    /// `[time, path progress]` per tick
+    /// `time, how far along`
     ticks: Vec<f64>,
 }
 
-fn round2(v: f64) -> f64 {
-    (v * 100.0).round() / 100.0
-}
-
-fn osu_out(c: &crate::osu::Chart) -> OsuOut {
-    let mut objects = Vec::with_capacity(c.objects.len() * 10);
-    let mut sliders = Vec::new();
-    for o in &c.objects {
-        let pos = o.pos + o.stack_offset(c.scale);
-        let kind = match o.kind {
-            crate::osu::Kind::Circle => 0.0,
-            crate::osu::Kind::Slider => 1.0,
-            crate::osu::Kind::Spinner => 2.0,
-        };
-        let (a, b) = match (&o.slider, o.kind) {
-            (Some(s), _) => {
-                sliders.push(OsuSliderOut {
-                    path: s.path.points.iter().flat_map(|p| [(pos.x + p.x), (pos.y + p.y)]).map(|v| ((v * 100.0).round() / 100.0) as f32).collect(),
-                    spans: s.spans,
-                    span_duration: s.span_duration,
-                    ticks: s.ticks.iter().flat_map(|&(t, p)| [round2(t), (p * 1e6).round() / 1e6]).collect(),
-                });
-                ((sliders.len() - 1) as f64, 0.0)
-            }
-            (None, crate::osu::Kind::Spinner) => (o.spins as f64, o.bonus_spins as f64),
-            _ => (0.0, 0.0),
-        };
-        objects.extend([
-            round2(o.time),
-            kind,
-            round2(o.end),
-            round2(pos.x as f64),
-            round2(pos.y as f64),
-            o.colour as f64,
-            (o.index_in_combo + 1) as f64,
-            o.new_combo as u8 as f64,
-            a,
-            b,
-        ]);
-    }
-    OsuOut {
-        scale: c.scale,
-        preempt: c.preempt,
-        fade_in: c.fade_in,
-        objects,
-        sliders,
-        frames: c.frames.iter().flat_map(|f| [round2(f.time), round2(f.pos.x as f64), round2(f.pos.y as f64), f.buttons as f64]).collect(),
-        colours: c.colours.clone(),
-        slider_border: c.slider_border,
-        slider_track: c.slider_track,
+impl Osu {
+    fn of(chart: osu::Chart) -> Self {
+        let mut sliders = Vec::new();
+        let mut objects = Vec::with_capacity(chart.objects.len() * 10);
+        for object in &chart.objects {
+            let pos = object.stacked(chart.scale);
+            let (kind, a) = match (&object.slider, object.kind) {
+                (Some(slider), _) => {
+                    let finer = |part: f64| (part * 1e6).round() / 1e6;
+                    sliders.push(OsuSlider {
+                        path: slider.path.points.iter().flat_map(|point| [pos.x + point.x, pos.y + point.y]).map(|value| ((value * 100.0).round() / 100.0) as f32).collect(),
+                        spans: slider.slides,
+                        span_duration: slider.slide_ms,
+                        ticks: slider.ticks.iter().flat_map(|(time, part)| [round(*time), finer(*part)]).collect(),
+                    });
+                    (1.0, sliders.len() as f64 - 1.0)
+                }
+                (None, osu::Kind::Spinner) => (2.0, object.spins.into()),
+                _ => (0.0, 0.0),
+            };
+            let place = [round(object.time), kind, round(object.end), round(pos.x), round(pos.y)];
+            objects.extend(place);
+            objects.extend([object.colour.into(), object.number.into(), object.new_combo.into(), a, object.bonus_spins.into()]);
+        }
+        Self {
+            scale: chart.scale,
+            preempt: chart.preempt,
+            fade_in: chart.fade_in,
+            objects,
+            sliders,
+            frames: chart.frames.iter().flat_map(|frame| [round(frame.time), round(frame.pos.x), round(frame.pos.y), frame.buttons.into()]).collect(),
+            colours: chart.colours,
+            slider_border: chart.slider_border,
+            slider_track: chart.slider_track,
+        }
     }
 }
 
-/// An osu!catch difficulty for the playfield (see `catch.rs`), flat like the notes.
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct CatchOut {
-    /// `CatchHitObject.Scale` from CS: the catcher is twice that
-    scale: f32,
-    /// how long objects fall, ms
-    preempt: f64,
-    /// `[time, kind, x, flags, index, banana]` per object: kind 0 fruit, 1 droplet, 2 tiny droplet,
-    /// 3 banana; flags 1 hyperdash, 2 last in combo; index the object it came from; banana its
-    /// number in the shower
+struct Taiko {
+    /// `time, kind, end, flags, a`. Kinds are 0 centre, 1 rim, 2 drum roll and 3 swell, flags 1 for strong and 2 for
+    /// kiai. a is where a roll's ticks begin, or how many hits a swell needs.
     objects: Vec<f64>,
-    /// `[time, x, dash]` per autoplay frame
+    ticks: Vec<f64>,
+    /// how far each roll's ticks are apart
+    spacing: Vec<f64>,
+    /// `time, speed`
+    scroll: Vec<f64>,
+    /// `time, if it's a big one`
+    bars: Vec<f64>,
+    /// `time, parts of the drum, object` of autoplay
+    presses: Vec<f64>,
+}
+
+impl Taiko {
+    fn of(chart: taiko::Chart) -> Self {
+        let (mut objects, mut ticks, mut spacing) = (Vec::with_capacity(chart.objects.len() * 5), Vec::new(), Vec::new());
+        for object in &chart.objects {
+            let (kind, a) = match object.kind {
+                taiko::Kind::Centre => (0.0, 0.0),
+                taiko::Kind::Rim => (1.0, 0.0),
+                taiko::Kind::Roll => (2.0, ticks.len() as f64),
+                taiko::Kind::Swell => (3.0, object.hits.into()),
+            };
+            if object.kind == taiko::Kind::Roll {
+                spacing.push(object.apart);
+                ticks.extend(&object.ticks);
+            }
+            objects.extend([object.time, kind, object.end, f64::from(object.strong) + 2.0 * f64::from(object.kiai), a]);
+        }
+        Self {
+            objects,
+            ticks,
+            spacing,
+            scroll: chart.scroll.iter().flat_map(|(time, speed)| [*time, *speed]).collect(),
+            bars: chart.bars.iter().flat_map(|(time, big)| [*time, f64::from(*big)]).collect(),
+            presses: chart.presses.iter().flat_map(|press| [press.time, press.drum.into(), press.object as f64]).collect(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct Catch {
+    scale: f32,
+    preempt: f64,
+    /// `time, kind, x, flags, object, banana`. Kinds are 0 fruit, 1 droplet, 2 tiny droplet and 3 banana, flags 1 for a
+    /// hyperdash and 2 for the last of a combo.
+    objects: Vec<f64>,
+    /// `time, x, dashing` of autoplay
     frames: Vec<f64>,
-    /// the beatmap's own combo colours, `[r, g, b]`
     colours: Vec<[u8; 3]>,
 }
 
-fn catch_out(c: &crate::catch::Chart) -> CatchOut {
-    CatchOut {
-        scale: c.scale,
-        preempt: c.preempt,
-        objects: c
-            .objects
-            .iter()
-            .flat_map(|o| {
-                let flags = o.hyper as u8 | (o.last_in_combo as u8) << 1;
-                [round2(o.time), o.kind.code() as f64, round2(o.x as f64), flags as f64, o.index as f64, o.banana as f64]
-            })
-            .collect(),
-        frames: c.frames.iter().flat_map(|f| [round2(f.time), round2(f.x as f64), f.dash as u8 as f64]).collect(),
-        colours: c.colours.clone(),
-    }
-}
-
-/// The chart for the UI; `mods` only turn osu!mania's columns round (Mirror), the playfield
-/// charts come built with them (`load_with`).
-pub fn chart_json(chart: &Chart, mods: Mods) -> Result<Vec<u8>> {
-    let analysis = analysis::analyse(chart);
-    let mania = chart.mode == 3;
-    // ManiaModMirror: column n of k is column k - 1 - n
-    let lane = |l: u8| if mods.mirror && chart.keys > 0 { chart.keys.saturating_sub(1).saturating_sub(l) } else { l };
-    let out = ChartOut {
-        mode: chart.mode,
-        keys: chart.keys,
-        notes: chart.objects.iter().flat_map(|o| [o.time, if mania { lane(o.lane) as i32 } else { o.x }, o.end - o.time]).collect(),
-        beats: chart
-            .timing
-            .iter()
-            .filter(|t| t.uninherited && t.beat_len > 0.0)
-            .flat_map(|t| [t.time, t.beat_len, t.meter as f64])
-            .collect(),
-        breaks: chart.breaks.iter().flat_map(|&(s, e)| [s, e]).collect(),
-        kiai: kiai_sections(chart, analysis.end),
-        stars: stars::mania_rates(chart),
-        analysis: &analysis,
-        report: patterns::report(chart),
-        dan: dan::rate(chart, 1.0),
-        msd: crate::msd::rate(chart, 1.0),
-        taiko: chart.taiko.as_ref().map(taiko_out),
-        osu: chart.osu.as_ref().map(osu_out),
-        catch: chart.catch.as_ref().map(catch_out),
-    };
-    Ok(serde_json::to_vec(&out)?)
-}
-
-/// Kiai is a flag on timing points: on from one point until a later point turns it off.
-fn kiai_sections(chart: &Chart, end: i32) -> Vec<i32> {
-    let mut out = Vec::new();
-    let mut open: Option<i32> = None;
-    for p in &chart.timing {
-        let t = p.time as i32;
-        match (open, p.kiai) {
-            (None, true) => open = Some(t),
-            (Some(s), false) if t > s => {
-                out.extend([s, t]);
-                open = None;
-            }
-            (Some(_), false) => open = None,
-            _ => {}
+impl Catch {
+    fn of(chart: catch::Chart) -> Self {
+        let object = |object: &catch::Object| {
+            let kind = match object.kind {
+                catch::Kind::Fruit => 0.0,
+                catch::Kind::Droplet => 1.0,
+                catch::Kind::TinyDroplet => 2.0,
+                catch::Kind::Banana => 3.0,
+            };
+            let flags = f64::from(object.hyper) + 2.0 * f64::from(object.last_in_combo);
+            [round(object.time), kind, round(object.x), flags, object.index.into(), object.banana.into()]
+        };
+        Self {
+            scale: chart.scale,
+            preempt: chart.preempt,
+            objects: chart.objects.iter().flat_map(object).collect(),
+            frames: chart.frames.iter().flat_map(|frame| [round(frame.time), round(frame.x), frame.dash.into()]).collect(),
+            colours: chart.colours,
         }
     }
-    if let Some(s) = open.filter(|&s| end > s) {
-        out.extend([s, end]);
-    }
-    out
 }
 
-// ── library-wide cache ─────────────────────────────────────────────────────
+// ── all of them ──
 
-/// Difficulty hashes without a current analysis.
+/// The charts that haven't been looked at, or not in the way it's done now.
 pub fn pending(conn: &Connection) -> Result<Vec<String>> {
-    let mut st = conn.prepare(
-        "SELECT DISTINCT m.hash FROM maps m
-         LEFT JOIN chart_stats c ON c.hash = m.hash AND c.version = ?1
-         WHERE m.hash IS NOT NULL AND c.hash IS NULL",
-    )?;
-    let hashes = st.query_map([analysis::VERSION], |r| r.get(0))?.collect::<Result<_, _>>()?;
-    Ok(hashes)
+    const NEW: &str = "SELECT DISTINCT hash FROM maps WHERE hash IS NOT NULL AND hash NOT IN (SELECT hash FROM chart_stats WHERE version = ?)";
+    let mut new = conn.prepare(NEW)?;
+    let keys = new.query_map([analysis::VERSION], |row| row.get(0))?;
+    Ok(keys.collect::<rusqlite::Result<_>>()?)
 }
 
-pub struct Summary {
-    hash: String,
-    nps_avg: f32,
-    nps_peak: f32,
-    ln_time: f32,
-    jack_ratio: f32,
-    longest_burst: i32,
-    tags: String,
-    patterns: String,
-    sr: Option<f32>,
-    sr_ht: Option<f32>,
-    sr_dt: Option<f32>,
-    dan: Option<String>,
-    dan_value: Option<f32>,
-    category: Option<String>,
-    msd: Option<f32>,
-    msd_skill: Option<&'static str>,
-    /// the MSD at 0.7× … 2.0×, a tenth apart: 14 × [overall, the seven skillsets], as JSON
-    msd_rates: Option<String>,
-    /// osu!mania: the notes whatever the speed (msd.rs), the same for rate edits
-    notes_key: Option<String>,
-    /// osu!mania 4K and up: what vibro.rs finds at 1× (`Verdict::code`)
-    vibro: Option<u8>,
+/// What's kept of a chart: a value for each of `COLUMNS`.
+pub struct Summary(Vec<Box<dyn ToSql + Send>>);
+
+const COLUMNS: [&str; 20] = [
+    "hash", "version", "nps_avg", "nps_peak", "ln_time", "jack_ratio", "longest_burst", "tags", "patterns", "sr", "sr_ht", "sr_dt", "dan", "dan_value", "category", "msd", "msd_skill",
+    "msd_rates", "notes_key", "vibro",
+];
+
+fn summarize(key: &str, chart: &Chart) -> Result<Summary> {
+    let Analysis { nps_avg, nps_peak, ln_time, jack_ratio, longest_burst, tags, patterns, .. } = analysis::analyse(chart);
+    let mania = chart.mode == 3;
+    let [sr, sr_ht, sr_dt] = [1.0, 0.75, 1.5].map(|rate| mania.then(|| stars::round2(stars::mania(chart, rate))));
+    let dan = dan::rate(chart, 1.0);
+    let category = patterns::report(chart).map(|report| if report.sv() { format!("{} SV", report.category) } else { report.category });
+    // at 0.7 to 2.0 times the speed, a tenth apart
+    let rates = msd::all_rates(chart);
+    let msd = rates.as_ref().map(|rates| rates[3]).filter(|msd| msd.overall > 0.0);
+    let rates = rates.map(|rates| serde_json::to_string(&rates.iter().map(|msd| msd.to_array()).collect::<Vec<_>>())).transpose()?;
+    let vibro = (mania && chart.keys >= 4).then(|| vibro::check(chart, 1.0).code());
+    Ok(Summary(vec![
+        Box::new(key.to_string()),
+        Box::new(analysis::VERSION),
+        Box::new(nps_avg),
+        Box::new(nps_peak),
+        Box::new(ln_time),
+        Box::new(jack_ratio),
+        Box::new(longest_burst),
+        Box::new(tags.join(" ")),
+        Box::new(serde_json::to_string(&patterns)?),
+        Box::new(sr),
+        Box::new(sr_ht),
+        Box::new(sr_dt),
+        Box::new(dan.as_ref().map(dan::Dan::label)),
+        Box::new(dan.and_then(|dan| dan.value)),
+        Box::new(category),
+        Box::new(msd.map(|msd| msd.overall)),
+        Box::new(msd.map(|msd| msd.top_skill())),
+        Box::new(rates),
+        Box::new(msd::notes_key(chart)),
+        Box::new(vibro),
+    ]))
 }
 
-fn summarize(hash: &str, chart: &Chart) -> Summary {
-    let a = analysis::analyse(chart);
-    let rated = |rate: f64| (chart.mode == 3).then(|| stars::round2(stars::mania(chart, rate)));
-    let d = dan::rate(chart, 1.0);
-    let report = patterns::report(chart);
-    let all = crate::msd::all_rates(chart);
-    // 1× is the fourth of 0.7× … 2.0×
-    let msd = all.as_ref().map(|a| a[3]).filter(|m| m.overall > 0.0);
-    Summary {
-        hash: hash.to_owned(),
-        nps_avg: a.nps_avg,
-        nps_peak: a.nps_peak,
-        ln_time: a.ln_time,
-        jack_ratio: a.jack_ratio,
-        longest_burst: a.longest_burst,
-        tags: a.tags.join(" "),
-        patterns: serde_json::to_string(&a.patterns).unwrap_or_else(|_| "[]".into()),
-        sr: rated(1.0),
-        sr_ht: rated(0.75),
-        sr_dt: rated(1.5),
-        dan: d.as_ref().map(dan::Dan::label),
-        dan_value: d.and_then(|d| d.value),
-        category: report.map(|r| if r.sv() { format!("{} SV", r.category) } else { r.category }),
-        msd: msd.map(|m| m.overall),
-        msd_skill: msd.map(|m| m.top_skill()),
-        msd_rates: all.map(|a| serde_json::to_string(&a.iter().map(|m| m.to_array()).collect::<Vec<_>>()).unwrap_or_default()),
-        notes_key: crate::msd::notes_key(chart),
-        vibro: (chart.mode == 3 && chart.keys >= 4).then(|| crate::vibro::check(chart, 1.0).code()),
-    }
-}
-
-/// Reads and analyses files in parallel. Files that can't be read are left out (and retried on
-/// the next run) rather than cached as empty.
-pub fn analyse_batch(files: &paths::Files, hashes: &[String]) -> Vec<Summary> {
+/// Looks at charts, on as many threads as there are up to eight. Those that can't be read are left out, and
+/// are tried again another time.
+pub fn analyse_batch(files: &Files, keys: &[String]) -> Vec<Summary> {
     let next = AtomicUsize::new(0);
-    let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 8);
-    std::thread::scope(|s| {
-        let handles: Vec<_> = (0..workers)
-            .map(|_| {
-                s.spawn(|| {
-                    let mut out = Vec::new();
-                    loop {
-                        let i = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(hash) = hashes.get(i) else { break };
-                        // a chart that breaks the reader or the analysis is skipped, not the run
-                        let one = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| load(files, hash).map(|chart| summarize(hash, &chart))));
-                        if let Ok(Ok(summary)) = one {
-                            out.push(summary);
-                        }
-                    }
-                    out
-                })
-            })
-            .collect();
-        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+    let work = || {
+        let mine = std::iter::from_fn(|| keys.get(next.fetch_add(1, Ordering::Relaxed)));
+        // one that's too odd for the analysis shouldn't keep the others from theirs
+        let look = |key: &String| catch_unwind(AssertUnwindSafe(|| summarize(key, &load(files, key)?))).ok()?.ok();
+        mine.filter_map(look).collect::<Vec<_>>()
+    };
+    let threads = thread::available_parallelism().map_or(4, |count| count.get().min(8));
+    thread::scope(|scope| {
+        let all: Vec<_> = (0..threads).map(|_| scope.spawn(work)).collect();
+        all.into_iter().flat_map(|thread| thread.join().unwrap_or_default()).collect()
     })
 }
 
-pub fn store(conn: &mut Connection, rows: &[Summary]) -> Result<()> {
-    let tx = conn.transaction()?;
-    {
-        let mut st = tx.prepare(
-            "INSERT OR REPLACE INTO chart_stats
-               (hash, version, nps_avg, nps_peak, ln_time, jack_ratio, longest_burst, tags, patterns, sr_ht, sr_dt, dan, dan_value, category, sr, msd, msd_skill, msd_rates, notes_key, vibro)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
-        )?;
-        for r in rows {
-            st.execute(params![
-                r.hash,
-                analysis::VERSION,
-                r.nps_avg,
-                r.nps_peak,
-                r.ln_time,
-                r.jack_ratio,
-                r.longest_burst,
-                r.tags,
-                r.patterns,
-                r.sr_ht,
-                r.sr_dt,
-                r.dan,
-                r.dan_value,
-                r.category,
-                r.sr,
-                r.msd,
-                r.msd_skill,
-                r.msd_rates,
-                r.notes_key,
-                r.vibro
-            ])?;
-        }
+pub fn store(conn: &mut Connection, summaries: &[Summary]) -> Result<()> {
+    let all = conn.transaction()?;
+    let places = vec!["?"; COLUMNS.len()].join(", ");
+    let mut keep = all.prepare(&format!("INSERT OR REPLACE INTO chart_stats ({}) VALUES ({places})", COLUMNS.join(", ")))?;
+    for Summary(values) in summaries {
+        keep.execute(params_from_iter(values))?;
     }
-    tx.commit()?;
-    Ok(())
+    drop(keep);
+    Ok(all.commit()?)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{json, Value};
+
+    fn whole(mode: u8, rest: &str, mods: Mods) -> Value {
+        serde_json::from_slice(&json(&format!("[General]\nMode: {mode}\n[Difficulty]\nCircleSize:4\n[TimingPoints]\n{rest}"), mods).unwrap()).unwrap()
+    }
+    const MIRROR: Mods = Mods { mirror: true, ..Mods::NONE };
 
     #[test]
-    fn mirror_turns_mania_columns_round() {
-        let text = "osu file format v14\n[General]\nMode: 3\n[Difficulty]\nCircleSize:4\nOverallDifficulty:8\n[TimingPoints]\n0,500,4,1,0,100,1,0\n[HitObjects]\n64,192,1000,1,0,0:0:0:0:\n192,192,1200,1,0,0:0:0:0:\n448,192,1400,128,0,1600:0:0:0:0:\n";
-        let chart = chart::parse(text);
-        let notes = |mods| {
-            let v: serde_json::Value = serde_json::from_slice(&chart_json(&chart, mods).unwrap()).unwrap();
-            v["notes"].as_array().unwrap().iter().map(|n| n.as_i64().unwrap()).collect::<Vec<_>>()
-        };
-        assert_eq!(notes(Mods::NONE), vec![1000, 0, 0, 1200, 1, 0, 1400, 3, 200]);
-        assert_eq!(notes(Mods { mirror: true, ..Mods::NONE }), vec![1000, 3, 0, 1200, 2, 0, 1400, 0, 200]);
+    fn mania_and_its_mirror() {
+        let chart = "0,500\n1200,-100,4,1,0,100,0,1\n1300,-100,4,1,0,100,0,0\n1400,-100,4,1,0,100,0,1\n[HitObjects]\n64,192,1000,1,0\n192,192,1200,1,0\n448,192,1400,128,0,1600:0:0:0:0:\n";
+        let plain = whole(3, chart, Mods::NONE);
+        assert_eq!(plain["notes"], json!([1000, 0, 0, 1200, 1, 0, 1400, 3, 200]));
+        assert_eq!((&plain["beats"], &plain["kiai"]), (&json!([0.0, 500.0, 4.0]), &json!([1200, 1300, 1400, 1600])));
+        assert_eq!(whole(3, chart, MIRROR)["notes"], json!([1000, 3, 0, 1200, 2, 0, 1400, 0, 200]));
+        assert!(plain.get("osu").is_none() && plain.get("taiko").is_none());
     }
 
-    /// Analyses every difficulty of a real lazer install and prints what came out:
-    /// `OSU_MATE_TEST_STORAGE=%APPDATA%/osu OSU_MATE_TEST_EXPORT=<osu-mate-reader export> cargo test real_library -- --ignored --nocapture`
     #[test]
-    #[ignore = "needs OSU_MATE_TEST_STORAGE (lazer data folder) and OSU_MATE_TEST_EXPORT"]
-    fn real_library() {
-        let (Some(storage), Some(export)) = (std::env::var_os("OSU_MATE_TEST_STORAGE"), std::env::var_os("OSU_MATE_TEST_EXPORT")) else { return };
-        let storage = std::path::PathBuf::from(storage);
-        let export: serde_json::Value = serde_json::from_slice(&std::fs::read(export).unwrap()).unwrap();
-        let mut names = std::collections::HashMap::new();
-        let mut hashes = Vec::new();
-        for set in export["sets"].as_array().unwrap() {
-            for m in set["maps"].as_array().unwrap() {
-                if let Some(h) = m["hash"].as_str() {
-                    names.insert(h.to_owned(), format!("{} [{}]", set["title"].as_str().or(m["title"].as_str()).unwrap_or("?"), m["version"].as_str().unwrap_or("?")));
-                    hashes.push(h.to_owned());
-                }
-            }
-        }
-        hashes.sort();
-        hashes.dedup();
-        let t = std::time::Instant::now();
-        let out = analyse_batch(&paths::Files::lazer(storage), &hashes);
-        eprintln!("analysed {} of {} charts in {:?}", out.len(), hashes.len(), t.elapsed());
-        let mut tags: std::collections::BTreeMap<String, usize> = Default::default();
-        for s in &out {
-            for t in s.tags.split_whitespace() {
-                *tags.entry(t.into()).or_default() += 1;
-            }
-        }
-        eprintln!("tags: {tags:?}");
-        let peak = out.iter().map(|s| s.nps_peak).fold(0f32, f32::max);
-        eprintln!("highest peak: {peak} notes/s");
-        // a sample per tag, to eyeball
-        for tag in ["stream", "jumpstream", "handstream", "chordjack", "jacks", "ln", "stamina"] {
-            for s in out.iter().filter(|s| s.tags.split_whitespace().next() == Some(tag) || (tag == "stamina" && s.tags.contains(tag))).take(4) {
-                eprintln!("{tag:>10}: {} → {} | peak {:.1}", names[&s.hash], s.tags, s.nps_peak);
-            }
-        }
-        assert_eq!(out.len(), hashes.len());
+    fn the_others_have_a_playfield() {
+        let objects = "0,500\n[HitObjects]\n100,100,1000,5,8\n100,100,2000,2,0,L|200:100,1,100\n256,192,4000,12,0,6000\n";
+        let osu = &whole(0, objects, MIRROR)["osu"];
+        assert_eq!(osu["objects"].as_array().unwrap()[..10], json!([1000.0, 0.0, 1000.0, 412.0, 100.0, 1.0, 1.0, 1.0, 0.0, 0.0]).as_array().unwrap()[..]);
+        assert_eq!(osu["sliders"][0]["path"], json!([412.0, 100.0, 312.0, 100.0]));
+        let taiko = &whole(1, objects, Mods::NONE)["taiko"];
+        assert_eq!(taiko["objects"].as_array().unwrap()[..5], json!([1000.0, 1.0, 1000.0, 0.0, 0.0]).as_array().unwrap()[..]);
+        assert_eq!(taiko["spacing"], json!([125.0]));
+        let catch = &whole(2, objects, Mods::NONE)["catch"];
+        assert_eq!(catch["objects"].as_array().unwrap()[..6], json!([1000.0, 0.0, 100.0, 0.0, 0.0, 0.0]).as_array().unwrap()[..]);
     }
 }

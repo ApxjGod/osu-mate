@@ -458,8 +458,8 @@ mod real {
                 m.easy = acronyms.iter().any(|a| a == "EZ");
                 m.hard_rock = acronyms.iter().any(|a| a == "HR");
             }
-            let Ok(chart) = crate::charts::load_with(&files, &hash, m) else { continue };
-            let chart = serde_json::from_slice::<serde_json::Value>(&crate::charts::chart_json(&chart, m).unwrap()).unwrap();
+            let Ok(text) = crate::charts::read(&files, &hash) else { continue };
+            let chart = serde_json::from_slice::<serde_json::Value>(&crate::charts::json(&text, m).unwrap()).unwrap();
             // converts aren't played here
             if (ruleset == "taiko" && chart["taiko"].is_null()) || (ruleset == "osu" && chart["osu"].is_null()) || (ruleset == "fruits" && chart["catch"].is_null()) {
                 continue;

@@ -221,7 +221,7 @@ fn timing(chart: &Chart, end_time: f64) -> Option<Timing> {
     if chart.timing.is_empty() {
         return Some(Timing { bpm: vec![(0.0, 500.0)], sv: vec![(0.0, 1.0)] });
     }
-    let red: Vec<(f64, f64)> = chart.timing.iter().filter(|p| p.uninherited).map(|p| (p.time, p.beat_len.max(0.0))).collect();
+    let red: Vec<(f64, f64)> = chart.timing.iter().filter(|p| p.red).map(|p| (p.time, p.beat.max(0.0))).collect();
     let first = *red.first()?;
     // the BPM the chart spends the most time at
     let mut durations: Vec<(f64, f64)> = Vec::new();
@@ -243,13 +243,13 @@ fn timing(chart: &Chart, end_time: f64) -> Option<Timing> {
     let mut sv = Vec::new();
     let mut mult = 1.0;
     for p in &chart.timing {
-        if p.uninherited {
-            let mspb = p.beat_len.max(0.0);
+        if p.red {
+            let mspb = p.beat.max(0.0);
             bpm.push((p.time, mspb));
             mult = if mspb != 0.0 { common / mspb } else { 1.0 };
             sv.push((p.time, mult));
-        } else if p.beat_len != 0.0 {
-            sv.push((p.time, mult * (-100.0 / p.beat_len)));
+        } else if p.beat != 0.0 {
+            sv.push((p.time, mult * (-100.0 / p.beat)));
         }
     }
     // the last point at each time wins; then only real changes

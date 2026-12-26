@@ -2,7 +2,9 @@ mod analysis;
 mod attempts;
 mod add_sets;
 mod archive;
+mod autoplay;
 mod beatmap;
+mod curve;
 mod local_http;
 mod set_files;
 mod care;
@@ -1058,22 +1060,18 @@ fn chart_hash(app: &AppHandle, id: &str) -> Result<String> {
 
 /// A difficulty's chart, read from lazer's files or stable's.
 fn load_chart(app: &AppHandle, id: &str) -> Result<chart::Chart> {
-    load_chart_with(app, id, mods::Mods::NONE)
+    charts::load(&app.state::<AppState>().files(), &chart_hash(app, id)?)
 }
-
-/// A difficulty's chart with the mods that change it (Easy, Hard Rock, Mirror).
-fn load_chart_with(app: &AppHandle, id: &str, mods: mods::Mods) -> Result<chart::Chart> {
-    let hash = chart_hash(app, id)?;
-    charts::load_with(&app.state::<AppState>().files(), &hash, mods)
-}
-
 
 /// One difficulty's notes, timing and full analysis as raw JSON (see `charts.rs`), with the mods
 /// that change the chart itself (the playfield draws the others).
 #[tauri::command]
 async fn get_chart(app: AppHandle, id: String, mods: Option<mods::Mods>) -> Result<tauri::ipc::Response> {
     let mods = mods.unwrap_or_default();
-    tauri::async_runtime::spawn_blocking(move || charts::chart_json(&load_chart_with(&app, &id, mods)?, mods).map(tauri::ipc::Response::new))
+    tauri::async_runtime::spawn_blocking(move || {
+        let text = charts::read(&app.state::<AppState>().files(), &chart_hash(&app, &id)?)?;
+        charts::json(&text, mods).map(tauri::ipc::Response::new)
+    })
         .await
         .map_err(|e| Error::known("internal", e.to_string()))?
 }
