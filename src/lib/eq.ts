@@ -1,58 +1,42 @@
-/* eq.ts — the song in Web Audio: the analysers the fullscreen visualizer reads (lib/vis/analysis),
- * and the context the playfield's hitsounds play in (on the song's clock and output path, so they
- * line up with it).
+/* eq.ts: the song on its way to the speakers. It goes through two analysers, so the visualizer can see it,
+ * and only then gets as loud as it should be. Other sounds that belong to it, like hitsounds, use the same
+ * way and the same clock.
  *
- * The audio element is routed through Web Audio once, on first use (it must start from a user
- * gesture). The element loads with CORS ("anonymous"; osumate:// answers with
- * Access-Control-Allow-Origin), otherwise the analysers would only ever see silence. From then on
- * the player's volume is a gain after the analysers, so they hear the song at full level however
- * loud it's played.
- */
+ * The browser wants a click before it plays anything this way, so it's all set up when it's first needed. */
 import { player } from "../player";
 
-let ctx: AudioContext | null = null;
-let long: AnalyserNode | null = null;
-let short: AnalyserNode | null = null;
+interface Way {
+  ctx: AudioContext;
+  /** hears low notes well (85 ms at once) */
+  long: AnalyserNode;
+  /** is quick (43 ms) */
+  short: AnalyserNode;
+}
+let way: Way | undefined;
 
-/** The context the song plays through (set up on first use), or null without Web Audio. */
-export function audioContext(): AudioContext | null {
-  return startAnalyser() ? ctx : null;
+function lay(): Way {
+  const ctx = new AudioContext();
+  const analyser = (fftSize: number): AnalyserNode => new AnalyserNode(ctx, { fftSize, smoothingTimeConstant: 0 });
+  const [long, short, volume] = [analyser(4096), analyser(2048), new GainNode(ctx)];
+  ctx.createMediaElementSource(player.audio).connect(long).connect(short).connect(volume).connect(ctx.destination);
+  player.useGain(volume);
+  return { ctx, long, short };
 }
 
-/** Starts (or resumes) the analysers; false when Web Audio isn't available. */
+/** Has the song go that way from now on. False if the browser can't do that. */
 export function startAnalyser(): boolean {
   try {
-    if (!ctx) {
-      ctx = new AudioContext();
-      const source = ctx.createMediaElementSource(player.audio);
-      // exact in the bass (an 85 ms window at 48 kHz), quick above it (43 ms); no smoothing of their own
-      long = ctx.createAnalyser();
-      long.fftSize = 4096;
-      long.smoothingTimeConstant = 0;
-      short = ctx.createAnalyser();
-      short.fftSize = 2048;
-      short.smoothingTimeConstant = 0;
-      const volume = ctx.createGain();
-      source.connect(long);
-      long.connect(short);
-      short.connect(volume);
-      volume.connect(ctx.destination);
-      player.useGain(volume);
-    }
-    if (ctx.state === "suspended") void ctx.resume();
-    return true;
-  } catch (e) {
-    console.warn("[eq] no analyser", e);
+    way ??= lay();
+  } catch (error) {
+    console.warn("[eq]", error);
     return false;
   }
+  if (way.ctx.state === "suspended") void way.ctx.resume();
+  return true;
 }
 
-/** The analysers, once the song runs through Web Audio. */
-export function analysers(): { ctx: AudioContext; long: AnalyserNode; short: AnalyserNode } | null {
-  return ctx && long && short && ctx.state === "running" ? { ctx, long, short } : null;
-}
-
-/** How far the sound you hear lags behind the context's clock, seconds. */
-export function outputLatency(): number {
-  return ctx ? (ctx.outputLatency || 0) + (ctx.baseLatency || 0) : 0;
-}
+export const audioContext = (): AudioContext | null => (startAnalyser() ? way!.ctx : null);
+/** Null as long as the song doesn't go through them. */
+export const analysers = (): Way | null => (way?.ctx.state === "running" ? way : null);
+/** Seconds until a sound that's played now is heard. */
+export const outputLatency = (): number => (way?.ctx.outputLatency || 0) + (way?.ctx.baseLatency || 0);

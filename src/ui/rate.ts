@@ -1,74 +1,55 @@
-/* rate.ts — the rate control (HT / 1× / DT presets, a 0.05 stepper and whether the pitch follows,
- * which makes them DC / NC), shared by the chart panel and the fullscreen playfield. The rate and
- * the pitch are the player's. */
-import { player, RATE_MAX, RATE_MIN, RATE_STEP } from "../player";
+/* rate.ts: how fast the song plays: a button for each mod that changes it, steps in between, and whether the
+ * pitch goes along. */
 import { fixed } from "../lib/format";
-import { icon } from "./icons";
 import { t } from "../lib/i18n";
+import { player, RATE_MAX, RATE_MIN, RATE_STEP } from "../player";
+import { icon } from "./icons";
 
-const RATE_PRESETS = [
-  { rate: 0.75, label: "HT", pitched: "DC", tip: t("Half Time · {rate}×", { rate: fixed(0.75, 2) }), pitchedTip: t("Daycore · {rate}×", { rate: fixed(0.75, 2) }) },
-  { rate: 1, label: "1×", pitched: "1×", tip: t("Normal speed"), pitchedTip: t("Normal speed") },
-  { rate: 1.5, label: "DT", pitched: "NC", tip: t("Double Time · {rate}×", { rate: fixed(1.5, 1) }), pitchedTip: t("Nightcore · {rate}×", { rate: fixed(1.5, 1) }) },
+/** A speed's name, and what the button says about it; both are others if the pitch goes along. */
+const SPEEDS = [
+  { rate: 0.75, plain: ["HT", t("Half Time · {rate}×", { rate: fixed(0.75, 2) })], pitched: ["DC", t("Daycore · {rate}×", { rate: fixed(0.75, 2) })] },
+  { rate: 1, plain: ["1×", t("Normal speed")], pitched: ["1×", t("Normal speed")] },
+  { rate: 1.5, plain: ["DT", t("Double Time · {rate}×", { rate: fixed(1.5, 1) })], pitched: ["NC", t("Nightcore · {rate}×", { rate: fixed(1.5, 1) })] },
 ];
 
-export function rateControlHtml(): string {
-  return `
-    <div class="seg-pill rate-presets" role="group" aria-label="${t("Rate")}">
-      ${RATE_PRESETS.map((p) => `<button type="button" data-rate="${p.rate}" data-tip="${p.tip}">${p.label}</button>`).join("")}
-    </div>
-    <div class="rate-step">
-      <button class="icon-btn sm" type="button" data-rate-step="-1" data-tip="${t("Slower")}" aria-label="${t("Slower")}">${icon("minus")}</button>
-      <span class="rate-val num"></span>
-      <button class="icon-btn sm" type="button" data-rate-step="1" data-tip="${t("Faster")}" aria-label="${t("Faster")}">${icon("plus")}</button>
-    </div>
-    <button class="chip-toggle rate-pitch" type="button" data-pitch aria-pressed="false" data-tip="${t("The pitch goes up and down with the speed, like Nightcore and Daycore")}">${icon("music")}<span>${t("Pitch")}</span></button>`;
-}
+const stepButton = (by: 1 | -1, name: string): string =>
+  `<button class="icon-btn sm" type="button" data-rate-step="${by}" data-tip="${name}" aria-label="${name}">${icon(by > 0 ? "plus" : "minus")}</button>`;
 
-/** Shows the player's rate in a control rendered by `rateControlHtml`. */
+export const rateControlHtml = (): string => `
+  <div class="seg-pill rate-presets" role="group" aria-label="${t("Rate")}">
+    ${SPEEDS.map(({ rate }) => `<button type="button" data-rate="${rate}"></button>`).join("")}
+  </div>
+  <div class="rate-step">${stepButton(-1, t("Slower"))}<span class="rate-val num"></span>${stepButton(1, t("Faster"))}</div>
+  <button class="chip-toggle rate-pitch" type="button" data-pitch data-tip="${t("The pitch goes up and down with the speed, like Nightcore and Daycore")}">
+    ${icon("music")}<span>${t("Pitch")}</span>
+  </button>`;
+
+/** Shows how it is now. */
 export function syncRateControl(root: ParentNode): void {
-  const r = player.rate;
-  const pitch = player.pitch;
-  root.querySelectorAll<HTMLElement>("[data-rate]").forEach((b) => {
-    b.classList.toggle("active", +b.dataset.rate! === r);
-    const p = RATE_PRESETS.find((x) => x.rate === +b.dataset.rate!);
-    if (!p) return;
-    b.textContent = pitch ? p.pitched : p.label;
-    b.dataset.tip = pitch ? p.pitchedTip : p.tip;
+  const { rate, pitch } = player;
+  const each = (what: string, show: (button: HTMLButtonElement) => void): void => root.querySelectorAll<HTMLButtonElement>(what).forEach(show);
+  each("[data-rate]", (button) => {
+    const speed = SPEEDS.find((one) => String(one.rate) === button.dataset.rate)!;
+    [button.textContent, button.dataset.tip] = speed[pitch ? "pitched" : "plain"];
+    button.classList.toggle("active", speed.rate === rate);
   });
-  root.querySelectorAll<HTMLElement>("[data-pitch]").forEach((b) => {
-    b.classList.toggle("active", pitch);
-    b.setAttribute("aria-pressed", String(pitch));
+  each("[data-pitch]", (button) => {
+    button.classList.toggle("active", pitch);
+    button.setAttribute("aria-pressed", `${pitch}`);
   });
-  const slower = root.querySelector<HTMLButtonElement>("[data-rate-step='-1']");
-  const faster = root.querySelector<HTMLButtonElement>("[data-rate-step='1']");
-  if (slower) slower.disabled = r <= RATE_MIN;
-  if (faster) faster.disabled = r >= RATE_MAX;
-  const val = root.querySelector(".rate-val");
-  if (val) val.textContent = `${fixed(r, 2)}×`;
+  each("[data-rate-step]", (button) => (button.disabled = button.dataset.rateStep === "1" ? rate >= RATE_MAX : rate <= RATE_MIN));
+  root.querySelectorAll(".rate-val").forEach((value) => (value.textContent = `${fixed(rate, 2)}×`));
 }
 
-/** Handles a click inside a rate control; true when it was one. */
+/** Does what a click in there asks for. False if it was somewhere else. */
 export function rateClick(target: Element): boolean {
-  const preset = target.closest<HTMLElement>("[data-rate]");
-  if (preset) {
-    player.setRate(+preset.dataset.rate!);
-    return true;
-  }
-  if (target.closest("[data-pitch]")) {
-    player.setPitch(!player.pitch);
-    return true;
-  }
-  const step = target.closest<HTMLElement>("[data-rate-step]");
-  if (step) {
-    player.setRate(player.rate + +step.dataset.rateStep! * RATE_STEP);
-    return true;
-  }
-  return false;
+  const { rate, rateStep, pitch } = target.closest<HTMLElement>("[data-rate], [data-rate-step], [data-pitch]")?.dataset ?? {};
+  if (rate) player.setRate(Number(rate));
+  else if (rateStep) player.setRate(player.rate + Number(rateStep) * RATE_STEP);
+  else if (pitch !== undefined) player.setPitch(!player.pitch);
+  else return false;
+  return true;
 }
 
-/** Star rating at the player's rate: lazer's value at 1×, osu!mate's table otherwise (osu!mania). */
-export function starsAtRate(sr: number, table: number[]): number | undefined {
-  const r = player.rate;
-  return r === 1 ? sr : table[Math.round((r - RATE_MIN) / RATE_STEP)];
-}
+/** A map's stars at this speed. `table` has them for every step of it. */
+export const starsAtRate = (stars: number, table: number[]): number | undefined => (player.rate === 1 ? stars : table[Math.round((player.rate - RATE_MIN) / RATE_STEP)]);
