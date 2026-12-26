@@ -2,10 +2,6 @@
 //! of every chart in the library the short of it, kept in the database so that the search can go by it. A
 //! chart's key changes with the file, so what's kept stays right.
 
-use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::thread;
-
 use rusqlite::{params_from_iter, Connection, ToSql};
 use serde::Serialize;
 
@@ -17,7 +13,7 @@ use crate::mania::{dan, patterns};
 use crate::mods::Mods;
 use crate::msd::{self, Msd};
 use crate::paths::Files;
-use crate::{catch, osu, stars, taiko, vibro};
+use crate::{catch, osu, parallel, stars, taiko, vibro};
 
 /// A chart's file. What can't be read as text in very old ones isn't needed.
 pub fn read(files: &Files, key: &str) -> Result<String> {
@@ -314,21 +310,9 @@ fn summarize(key: &str, chart: &Chart) -> Result<Summary> {
     ]))
 }
 
-/// Looks at charts, on as many threads as there are up to eight. Those that can't be read are left out, and
-/// are tried again another time.
+/// Looks at charts. Those that can't be read are left out, and are tried again another time.
 pub fn analyse_batch(files: &Files, keys: &[String]) -> Vec<Summary> {
-    let next = AtomicUsize::new(0);
-    let work = || {
-        let mine = std::iter::from_fn(|| keys.get(next.fetch_add(1, Ordering::Relaxed)));
-        // one that's too odd for the analysis shouldn't keep the others from theirs
-        let look = |key: &String| catch_unwind(AssertUnwindSafe(|| summarize(key, &load(files, key)?))).ok()?.ok();
-        mine.filter_map(look).collect::<Vec<_>>()
-    };
-    let threads = thread::available_parallelism().map_or(4, |count| count.get().min(8));
-    thread::scope(|scope| {
-        let all: Vec<_> = (0..threads).map(|_| scope.spawn(work)).collect();
-        all.into_iter().flat_map(|thread| thread.join().unwrap_or_default()).collect()
-    })
+    parallel::map(keys, parallel::threads(), |key| summarize(key, &load(files, key).ok()?).ok())
 }
 
 pub fn store(conn: &mut Connection, summaries: &[Summary]) -> Result<()> {

@@ -270,7 +270,7 @@ pub fn with_library(conn: &Connection, mut p: LivePlay) -> Result<LivePlay> {
         p.stars = stars;
         p.length = length;
     }
-    let player = crate::osu_scores::Player::detect(conn)?;
+    let player = crate::history::Player::detect(conn)?;
     let lazer_best: Option<f64> = conn
         .query_row(
             &format!("SELECT MAX(accuracy) FROM scores WHERE map_md5 = ?2 AND date < ?3 - 2000 AND {}", player.sql()),
@@ -429,7 +429,7 @@ pub fn pool(conn: &Connection, id: &str, since: i64) -> Result<Vec<PoolRow>> {
     } else {
         Vec::new()
     };
-    let player = crate::osu_scores::Player::detect(conn)?;
+    let player = crate::history::Player::detect(conn)?;
     let mut map = conn.prepare(
         "SELECT m.id, s.title, m.version, m.sr FROM maps m JOIN sets s ON s.id = m.set_id WHERE m.md5 = ?1 ORDER BY s.source = 'stable' LIMIT 1",
     )?;

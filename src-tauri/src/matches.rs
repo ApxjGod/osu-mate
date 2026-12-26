@@ -11,7 +11,8 @@ use crate::entry;
 use crate::error::{Error, Result};
 use crate::lazer::now_ms;
 use crate::osu_auth::{api_get, Endpoints};
-use crate::osu_scores::{list as all_of, parse_iso};
+use crate::dates;
+use crate::osu_scores::list as all_of;
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -136,7 +137,7 @@ fn text(value: &Value, or: &str) -> String {
     value.as_str().unwrap_or(or).to_string()
 }
 fn time(value: &Value) -> Option<i64> {
-    value.as_str().and_then(parse_iso)
+    value.as_str().and_then(dates::read)
 }
 fn mods(value: &Value) -> Vec<String> {
     all_of(value).iter().filter_map(|a_mod| a_mod.as_str().or(a_mod["acronym"].as_str())).map(String::from).collect()

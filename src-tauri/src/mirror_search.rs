@@ -232,7 +232,7 @@ fn look_through(set: Value, query: &Query) -> Option<FoundSet> {
         artist: raw.artist,
         creator: raw.creator,
         status,
-        ranked: crate::osu_scores::parse_iso(&raw.ranked_date),
+        ranked: crate::dates::read(&raw.ranked_date),
         plays: raw.play_count,
         favourites: raw.favourite_count,
         video: raw.video,

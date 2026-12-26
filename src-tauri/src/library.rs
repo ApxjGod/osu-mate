@@ -15,7 +15,7 @@ use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 
 use crate::error::Result;
-use crate::{analysis, db, osu_scores};
+use crate::{analysis, db, history};
 
 type Columns = [(&'static str, &'static str)];
 
@@ -142,7 +142,7 @@ pub fn snapshot_json(db: &Connection) -> Result<Vec<u8>> {
         sets.push((Record::read(row, SET, 1)?, Vec::new()));
     }
 
-    let best = osu_scores::best_per_map(db)?;
+    let best = history::best_per_map(db)?;
     let mut maps: Vec<Record> = Vec::new();
     let mut map_at: HashMap<String, usize> = HashMap::new();
     let sql = format!(

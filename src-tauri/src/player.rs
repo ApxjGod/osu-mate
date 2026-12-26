@@ -22,7 +22,7 @@ use serde_json::Value;
 
 use crate::error::{Error, Result};
 use crate::osu_auth::{api_get, Endpoints};
-use crate::osu_scores::{list, mode_of, mods_of, parse_beatmap, parse_score, ApiBeatmap, ApiScore};
+use crate::osu_scores::{hits_of as judgements, list, mode_of, mods_of, read_map as parse_beatmap, read_score as parse_score, OsuMap as ApiBeatmap, OsuScore as ApiScore};
 
 const MANIA: i64 = 3;
 /// top plays: osu! keeps 200 (100 a page)
@@ -423,7 +423,7 @@ fn analyse(beatmap: i64, text: &str, api: Option<&ApiBeatmap>, rates: &[u32], li
     let mut verdicts: HashMap<u32, crate::vibro::Verdict> = HashMap::new();
     for s in scores.iter().filter(|s| s.passed && s.rank >= 0) {
         let (mods, rate) = mods_of(&s.mods);
-        let Some(wife) = crate::wife::estimate(&crate::osu_scores::hits_of(&s.statistics), chart.od, &mods, false) else { continue };
+        let Some(wife) = crate::wife::estimate(&judgements(&s.statistics), chart.od, &mods, false) else { continue };
         let rate = rate.unwrap_or(1.0);
         let verdict = verdicts.entry((rate * 100.0).round() as u32).or_insert_with(|| crate::vibro::check(&chart, rate));
         worth.insert(s.id, (wife, crate::vibro::ssr(&chart, rate, wife, verdict), verdict.code()));

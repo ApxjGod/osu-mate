@@ -12,7 +12,8 @@ use serde_json::{json, Value};
 
 use crate::error::{Error, Result};
 use crate::osu_auth::{self, Endpoints};
-use crate::osu_scores::{mods_of, parse_iso, RULESETS};
+use crate::dates;
+use crate::osu_scores::{mods_of, RULESETS};
 
 /// A score of the library that has a replay.
 #[derive(Debug, Serialize)]
@@ -100,7 +101,7 @@ pub fn online_list<'a>(library: impl Fn() -> MutexGuard<'a, Connection>, data: &
         entries.push(OnlineEntry {
             id,
             user: Some(player.username.clone()),
-            date: score["ended_at"].as_str().and_then(parse_iso).unwrap_or(0),
+            date: score["ended_at"].as_str().and_then(dates::read).unwrap_or(0),
             accuracy: score["accuracy"].as_f64().unwrap_or(0.0),
             score: score["total_score"].as_i64().unwrap_or(0),
             rank: -1,

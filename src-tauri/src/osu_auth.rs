@@ -285,6 +285,18 @@ fn from_osu(osu: &Endpoints, path: &str, token: Option<&str>, kind: &str) -> Res
     }
 }
 
+/// Asks again when osu! says that it's too much at once, after a while and not forever.
+pub fn patiently<T>(mut ask: impl FnMut() -> Result<T>) -> Result<T> {
+    const PAUSE: Duration = Duration::from_secs(if cfg!(test) { 0 } else { 20 });
+    for _ in 0..3 {
+        match ask() {
+            Err(error) if error.code() == "osu-busy" => std::thread::sleep(PAUSE),
+            answer => return answer,
+        }
+    }
+    ask()
+}
+
 /// Asks osu!'s API. The path is what comes after "/api/v2/".
 pub fn api_get(osu: &Endpoints, token: &str, path: &str) -> Result<Value> {
     let answer = from_osu(osu, &format!("api/v2/{path}"), Some(token), "application/json")?.body_mut().read_to_string().map_err(half_an_answer)?;
@@ -438,6 +450,13 @@ mod tests {
         let osu = servers();
         assert_eq!(["odd", "busy", "nothing", "else"].map(|path| api_get(&osu, "x", path).unwrap_err().code()), ["osu-unreachable", "osu-busy", "osu-not-found", "osu-logged-out"]);
         assert_eq!((page_get(&osu, "users/2").unwrap(), api_get_bytes(&osu, "x", "odd").unwrap()), ("<html>".into(), b"<html>".to_vec()));
+        let mut asked = 0;
+        let mut third_time = |good: &str| patiently(|| {
+            asked += 1;
+            if asked % 3 == 0 { Ok(asked) } else { api_get(&osu, "x", good).map(|_| 0) }
+        });
+        assert_eq!((third_time("busy").unwrap(), third_time("nothing").unwrap_err().code()), (3, "osu-not-found"));
+        assert_eq!(patiently(|| api_get(&osu, "x", "busy")).unwrap_err().code(), "osu-busy");
         let error = no_answer("x", "osu!", "https://osu.ppy.sh", &ureq::Error::HostNotFound);
         assert!(error.to_string().starts_with("osu! didn't answer"), "{error}");
         let offline = Endpoints { osu: "https://no-such-host.invalid".into(), ..osu };

@@ -50,6 +50,12 @@ mod vibro;
 mod osu;
 mod osu_auth;
 mod osu_scores;
+mod history;
+mod worth;
+mod played;
+mod profile;
+mod dates;
+mod parallel;
 mod online;
 mod overlay;
 mod library;
@@ -1277,7 +1283,7 @@ async fn osu_logout(app: AppHandle) -> Result<()> {
 
 // ── Plays ───────────────────────────────────────────────────────────────────
 
-/// The player's plays, local and from osu!, as raw JSON (see `osu_scores.rs`).
+/// The player's plays, local and from osu!, as raw JSON (see `history.rs`).
 #[tauri::command]
 async fn get_history(app: AppHandle) -> Result<tauri::ipc::Response> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -1285,7 +1291,7 @@ async fn get_history(app: AppHandle) -> Result<tauri::ipc::Response> {
         let account = osu_auth::account(&state.data_dir);
         let files = state.files();
         let conn = state.db();
-        osu_scores::history_json(&conn, account.as_ref(), Some(&files)).map(tauri::ipc::Response::new)
+        history::json(&conn, account.as_ref(), Some(&files)).map(tauri::ipc::Response::new)
     })
     .await
     .map_err(|e| Error::known("internal", e.to_string()))?
@@ -1293,12 +1299,12 @@ async fn get_history(app: AppHandle) -> Result<tauri::ipc::Response> {
 
 /// Extra osu! profile data shown on the in-app profile screen.
 #[tauri::command]
-async fn get_profile_extras(app: AppHandle, mode: String) -> Result<osu_scores::ProfileExtras> {
+async fn get_profile_extras(app: AppHandle, mode: String) -> Result<profile::Extras> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let account = osu_auth::account(&state.data_dir).ok_or_else(|| Error::known("osu-logged-out", "You're not logged in to osu!."))?;
         let ep = osu_auth::Endpoints::default();
-        osu_auth::with_token(&state.data_dir, &ep, |token| osu_scores::profile_extras(&ep, token, &account, &mode))
+        osu_auth::with_token(&state.data_dir, &ep, |token| profile::extras(&ep, token, &account, &mode))
     })
     .await
     .map_err(|e| Error::known("internal", e.to_string()))?
@@ -2361,7 +2367,7 @@ fn cancel_import(state: State<'_, AppState>) {
 #[serde(rename_all = "camelCase")]
 struct PlayedSetOut {
     #[serde(flatten)]
-    set: osu_scores::PlayedSet,
+    set: played::PlayedSet,
     /// osu!stable has it (but lazer doesn't)
     in_stable: bool,
 }
@@ -2386,17 +2392,12 @@ async fn find_played_sets(app: AppHandle) -> Result<PlayedFound> {
         let state = app.state::<AppState>();
         let account = osu_auth::account(&state.data_dir).ok_or_else(|| Error::known("osu-logged-out", "Log in to osu! in Settings first."))?;
         let ep = osu_auth::Endpoints::default();
-        let mut all = osu_scores::PlayedSets::default();
-        let mut read = 0;
-        osu_auth::with_token(&state.data_dir, &ep, |token| {
-            osu_scores::played_sets(&ep, token, account.id, &mut all, |n| {
-                read = n;
-                let _ = app.emit("played-progress", n);
-            })
-        })?;
+        let mut all = played::Played::default();
+        let progress = |count| drop(app.emit("played-progress", count));
+        let read = osu_auth::with_token(&state.data_dir, &ep, |token| all.ask_osu(&ep, token, account.id, progress))?;
         let conn = state.db();
-        osu_scores::synced_sets(&conn, account.id as i64, &mut all)?;
-        let sets = all.into_sorted();
+        all.add_synced(&conn, account.id as i64)?;
+        let sets = all.sets();
         let mut have = conn.prepare("SELECT source FROM sets WHERE online_id = ?1")?;
         let played = sets.len();
         let mut missing = Vec::new();
