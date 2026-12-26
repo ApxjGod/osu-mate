@@ -9,5 +9,5 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["vite.config.ts", "scripts/browser-preview/vite.config.ts"]
+  "include": ["vite.config.ts", "scripts/preview/vite.config.ts"]
 }

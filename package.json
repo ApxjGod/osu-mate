@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:browser": "vite --config scripts/browser-preview/vite.config.ts",
+    "dev:browser": "vite --config scripts/preview/vite.config.ts",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
     "preview": "vite preview",

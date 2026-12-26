@@ -15,7 +15,6 @@ src-tauri/binaries/
 
 
 # local preview data (contains the developer's library)
-scripts/browser-preview/.cache/
 
 # editors / OS
 .vscode/*

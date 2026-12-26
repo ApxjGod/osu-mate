@@ -110,7 +110,7 @@ The app's design, adjusted for OBS:
 
 Tests for the logic (obs-websocket's handshake and password hash, scene rules, clip triggers, the
 spectrum, the session summary), Rust tests for the server, and a fake OBS next to the fake tosu in
-`scripts/browser-preview/` to try scenes and clips without OBS.
+`scripts/preview/` to try scenes and clips without OBS.
 
 ## Status (2026-11-11)
 
@@ -150,7 +150,7 @@ How they turned out, where it differs from the plan above:
   password hash are tested there (`src/lib/obs-rules.test.ts`), with the scene rules and clip
   triggers; tries, bests and the session start in `src/lib/obs-parts.test.ts`; the spectrum in
   `src/obs/fft.test.ts`; the server in `overlay.rs`; clip files in `clips.rs`. The fake OBS:
-  `node scripts/browser-preview/fake-obs.mjs 4466 --password hunter2 [--no-replay]`.
+  `node scripts/preview/obs.mjs 4466 --password hunter2 [--no-replay]`.
 
 ## After the dev build's feedback (2026-11-13)
 

@@ -484,7 +484,7 @@ mod tests {
 
     /// A real one: `OSU_MATE_TEST_EXPORT=<the helper's JSON> cargo test -- --ignored real_library`.
     /// With `OSU_MATE_TEST_STORAGE=<lazer's data folder>` its charts are analysed too, and
-    /// `OSU_MATE_SNAPSHOT_OUT` gets what the window gets (for scripts/browser-preview).
+    /// `OSU_MATE_SNAPSHOT_OUT` gets what the window gets.
     #[test]
     #[ignore = "needs OSU_MATE_TEST_EXPORT"]
     fn real_library() {
