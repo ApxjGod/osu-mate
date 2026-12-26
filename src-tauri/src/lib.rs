@@ -20,6 +20,7 @@ mod collector;
 mod collections;
 mod db;
 mod downloads;
+mod entry;
 mod error;
 mod goals;
 mod hitsounds;
@@ -1479,7 +1480,7 @@ async fn set_pool_slot_online(app: AppHandle, id: String, slot: String, link: St
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let beatmap = pools::beatmap_of(&link).ok_or_else(|| Error::known("bad-link", "That isn't a link to a difficulty on osu!, or its number."))?;
-        pools::known_slot(&state.db(), &id, &slot)?;
+        pools::check_slot(&state.db(), &id, &slot)?;
         let own: Option<String> = state.db().query_row("SELECT id FROM maps WHERE online_id = ?1 LIMIT 1", [beatmap], |r| r.get(0)).optional()?;
         if let Some(map) = own {
             return pools::set_slot(&mut state.db(), &id, &slot, &map);

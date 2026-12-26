@@ -87,6 +87,10 @@ impl Report {
     pub fn sv(&self) -> bool {
         f64::from(self.sv_amount) >= MUCH_SV
     }
+    /// What it's about, and if that's the speeds, too.
+    pub fn label(&self) -> String {
+        if self.sv() { format!("{} SV", self.category) } else { self.category.clone() }
+    }
 }
 
 /// None for other modes, and if there's nothing in it.

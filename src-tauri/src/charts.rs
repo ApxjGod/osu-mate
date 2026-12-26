@@ -284,7 +284,7 @@ fn summarize(key: &str, chart: &Chart) -> Result<Summary> {
     let mania = chart.mode == 3;
     let [sr, sr_ht, sr_dt] = [1.0, 0.75, 1.5].map(|rate| mania.then(|| stars::round2(stars::mania(chart, rate))));
     let dan = dan::rate(chart, 1.0);
-    let category = patterns::report(chart).map(|report| if report.sv() { format!("{} SV", report.category) } else { report.category });
+    let category = patterns::report(chart).map(|report| report.label());
     // at 0.7 to 2.0 times the speed, a tenth apart
     let rates = msd::all_rates(chart);
     let msd = rates.as_ref().map(|rates| rates[3]).filter(|msd| msd.overall > 0.0);
