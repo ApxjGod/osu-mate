@@ -5,7 +5,7 @@
 //! of any earlier version becomes a current one without a history of changes to go through. A
 //! column added later therefore needs a default, or has to allow NULL.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension};
@@ -212,6 +212,30 @@ pub fn get_meta(db: &Connection, key: &str) -> Result<Option<String>> {
 pub fn set_meta(db: &Connection, key: &str, value: &str) -> Result<()> {
     db.prepare_cached("REPLACE INTO meta (key, value) VALUES (?1, ?2)")?.execute([key, value])?;
     Ok(())
+}
+
+/// Puts many rows into the same columns of a table. A missing value becomes the column's default.
+pub struct Rows<'c> {
+    put: rusqlite::Statement<'c>,
+}
+
+impl<'c> Rows<'c> {
+    /// `or`: what to do with a row that's there already, "REPLACE", "IGNORE" or "ABORT"
+    pub fn into(db: &'c Connection, or: &str, table: &str, columns: &[&str]) -> Result<Self> {
+        let mut defaults = db.prepare("SELECT name, dflt_value FROM pragma_table_info(?1) WHERE \"notnull\" AND dflt_value IS NOT NULL")?;
+        let defaults = defaults.query_map([table], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<HashMap<String, String>>>()?;
+        let values = columns.iter().enumerate().map(|(i, column)| match defaults.get(*column) {
+            Some(default) => format!("ifnull(?{}, {default})", i + 1),
+            None => format!("?{}", i + 1),
+        });
+        let values = values.collect::<Vec<_>>().join(", ");
+        Ok(Rows { put: db.prepare(&format!("INSERT OR {or} INTO {table} ({}) VALUES ({values})", columns.join(", ")))? })
+    }
+
+    /// How many rows that made: 0 for one that was ignored.
+    pub fn put(&mut self, row: impl rusqlite::Params) -> Result<usize> {
+        Ok(self.put.execute(row)?)
+    }
 }
 
 #[cfg(test)]

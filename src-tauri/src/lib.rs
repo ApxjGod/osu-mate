@@ -57,6 +57,7 @@ mod skin_download;
 mod skin_preview;
 mod social;
 mod stable;
+mod stable_data;
 mod stable_import;
 mod stars;
 mod taiko;
