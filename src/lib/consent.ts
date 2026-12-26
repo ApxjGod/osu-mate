@@ -19,7 +19,7 @@ export const needOnline = async (): Promise<boolean> => !!store.settings?.online
 const terms = (): [IconName, string][] => [
   ["user", t("osu!mate opens osu!'s sign-in page. Its secure login service exchanges the authorization code; you enter your password only on osu!. Profile and score requests go directly to osu!.")],
   ["download", t("Beatmap searches and downloads use public community mirrors, song previews come from osu!. Their availability and terms are controlled by those services.")],
-  ["eye", t("Skin browsing uses osuskins.org's public catalog and preview images. Skins download from the file host linked there.")],
+  ["eye", t("Skin browsing uses the public catalogs and pictures of osuskins.org, the Skinship Compendium and osuskins.net. Skins, or only the pieces for a preview, come from the file host linked there.")],
   ["drive", t("PP map data comes from osu! PP Calculator's public catalog. Your library, scores and collections stay on this PC; osu!mate does not provide cloud sync.")],
 ];
 

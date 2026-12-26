@@ -7,6 +7,7 @@
 //! | `sb/<chart>/<name>`          | a picture beside one of stable's charts (storyboard.rs)         |
 //! | `skin/<skin>/<name>`         | from the skins that come with lazer (skins.rs)                  |
 //! | `skin-preview/<skin>/<name>` | from a skin on the web (skin_preview.rs)                        |
+//! | `skin-piece/<key>/<name>`    | from one, for one ruleset (skin_pieces.rs)                      |
 //!
 //! A key never stands for something else later, so the webview may keep what it got. Every origin may
 //! read it, or a picture's colours couldn't be looked at.
@@ -20,7 +21,7 @@ use tauri::http::{Request, Response, StatusCode};
 use tauri::{AppHandle, Manager};
 
 use crate::error::Error;
-use crate::{remux, skin_preview, skins, storyboard, thumbs, AppState};
+use crate::{remux, skin_pieces, skin_preview, skins, storyboard, thumbs, AppState};
 
 const MIB: u64 = 1 << 20;
 /// "From here on" gets this much, so that it starts at once.
@@ -52,6 +53,7 @@ fn find(app: &AppHandle, address: &str) -> Result<PathBuf, StatusCode> {
         ["sb", chart, name] => storyboard::served(&state.files(), chart, name),
         ["skin", skin, name] => skins::builtin_file(cache, skin, name),
         ["skin-preview", skin, name] => skin_preview::file(cache, skin, name),
+        ["skin-piece", key, name] => skin_pieces::file(cache, key, name),
         ["thumb", width, key] => {
             let width = width.parse().map_err(|_| StatusCode::BAD_REQUEST)?;
             let source = state.files().path(key).filter(|path| path.is_file()).ok_or(StatusCode::NOT_FOUND)?;

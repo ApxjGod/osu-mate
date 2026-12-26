@@ -71,6 +71,8 @@ mod set_files;
 mod settings;
 mod skin_catalog;
 mod skin_download;
+mod skin_labels;
+mod skin_pieces;
 mod skin_preview;
 mod skins;
 mod social;
@@ -299,6 +301,7 @@ pub fn run() {
             commands::skins::get_skin_files,
             commands::skins::search_skin_catalog,
             commands::skins::skin_preview,
+            commands::skins::skin_pieces,
             commands::skins::get_skin,
             commands::skins::add_skin_file,
             commands::skins::save_skin,

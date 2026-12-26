@@ -13,7 +13,7 @@ import { addSkinFile, openPage } from "../../ui/skin-get";
 import { MapsPage } from "./maps";
 import { SkinsPage } from "./skins";
 
-const OTHER_SITES = ["osuck.net", "osuskins.net"].map((host) => ({ host, url: host === "osuck.net" ? "https://skins.osuck.net/" : `https://${host}/` }));
+const OTHER_SITES = [{ host: "osuck.net", url: "https://skins.osuck.net/" }];
 
 export class BrowseView implements View {
   readonly el = document.createElement("section");

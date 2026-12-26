@@ -10,6 +10,7 @@ export const rust: Record<string, string> = {
   "Unknown osu! ruleset.": "Unbekannter osu!-Modus.",
   "osu-pps returned HTTP {} for {} data.": "osu-pps hat HTTP {} für {}-Daten zurückgegeben.",
   "Turn on online features in Settings to use this.": "Schalte diese Funktion in den Einstellungen unter Online-Funktionen ein.",
+  "{site} returned HTTP {status}": "{site} antwortete mit HTTP {status}.",
   "osuskins.org returned HTTP {status}": "osuskins.org antwortete mit HTTP {status}.",
   // charts, skins, the library
   "This difficulty has no chart file.": "Zu diesem Schwierigkeitsgrad gibt es keine Datei.",

@@ -10,7 +10,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use super::{files, library, osu};
 use crate::error::{Error, Result};
 use crate::state::{aside, in_background, AppState};
-use crate::{launch, lazer_app, paths, skin_catalog, skin_download, skin_preview, skins};
+use crate::{launch, lazer_app, paths, skin_catalog, skin_download, skin_pieces, skin_preview, skins};
 
 #[tauri::command]
 pub async fn get_skins(app: AppHandle) -> Result<skins::SkinList> {
@@ -30,14 +30,20 @@ pub fn get_skin_files(state: State<AppState>, id: String) -> Result<Response> {
 }
 
 #[tauri::command]
-pub async fn search_skin_catalog(query: String, mode: Option<String>) -> Result<Vec<skin_catalog::Skin>> {
-    aside(move || skin_catalog::search(&query, mode.as_deref())).await
+pub async fn search_skin_catalog(wanted: skin_catalog::Wanted) -> Result<skin_catalog::Found> {
+    aside(move || skin_catalog::search(&wanted)).await
 }
 
 /// To try one without installing it.
 #[tauri::command]
 pub async fn skin_preview(app: AppHandle, slug: String) -> Result<skin_preview::Preview> {
     in_background(app, move |state| skin_preview::get(&state.cache_dir, &slug)).await
+}
+
+/// What a ruleset needs of one that can be downloaded directly.
+#[tauri::command]
+pub async fn skin_pieces(app: AppHandle, slug: String, mode: u8, keys: Option<u8>, card: bool) -> Result<skin_pieces::Pieces> {
+    in_background(app, move |state| skin_pieces::get(&state.cache_dir, &slug, mode, keys, card)).await
 }
 
 // ── into the game ──────────────────────────────────────────────────────────

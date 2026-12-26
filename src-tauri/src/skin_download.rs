@@ -22,7 +22,7 @@ fn failed(why: impl std::fmt::Display) -> Error {
 }
 
 /// The direct downloads on a skin's page, dead ones left out.
-fn links(html: &str) -> Vec<String> {
+fn links_in(html: &str) -> Vec<String> {
     html.split("<div class=\"dl\">")
         .skip(1)
         .filter_map(|part| {
@@ -94,8 +94,8 @@ pub fn free(dir: &Path, name: &str) -> PathBuf {
     (2..).map(|n| dir.join(format!("{name} ({n}).osk"))).find(|p| !p.exists()).unwrap_or(first)
 }
 
-/// Downloads the skin into `dir`. None: its page has no direct link, or none that still works.
-pub fn get(slug: &str, name: &str, dir: &Path, progress: &dyn Fn(u64, u64)) -> Result<Option<PathBuf>> {
+/// Where a skin can be had directly, as its page says.
+pub fn links(slug: &str) -> Result<Vec<String>> {
     if slug.is_empty() || slug.len() > 160 || !slug.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
         return Err(failed("This skin's page wasn't found."));
     }
@@ -104,7 +104,11 @@ pub fn get(slug: &str, name: &str, dir: &Path, progress: &dyn Fn(u64, u64)) -> R
         return Err(failed(format!("osuskins.org returned HTTP {}", page.status().as_u16())));
     }
     let html = page.body_mut().with_config().limit(4 * 1024 * 1024).read_to_string().map_err(failed)?;
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    Ok(links_in(&html))
+}
+
+pub fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
         .user_agent("osu!mate skin browser (https://github.com/ApxjGod/osu-mate)")
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_recv_response(Some(Duration::from_secs(30)))
@@ -113,10 +117,16 @@ pub fn get(slug: &str, name: &str, dir: &Path, progress: &dyn Fn(u64, u64)) -> R
         .max_redirects(5)
         .http_status_as_error(false)
         .build()
-        .into();
+        .into()
+}
+
+/// Downloads the skin into `dir`. None: its page has no direct link, or none that still works.
+pub fn get(slug: &str, name: &str, dir: &Path, progress: &dyn Fn(u64, u64)) -> Result<Option<PathBuf>> {
+    let links = links(slug)?;
+    let agent = agent();
     std::fs::create_dir_all(dir)?;
     let part = dir.join(format!("{slug}.part"));
-    for url in links(&html) {
+    for url in links {
         let ok = download(&agent, &url, &part, progress).unwrap_or(false);
         if ok && std::fs::File::open(&part).is_ok_and(is_skin) {
             let to = free(dir, name);
@@ -173,7 +183,7 @@ mod tests {
     #[test]
     fn takes_direct_links_that_still_work() {
         let html = r#"<h2>Download</h2> <div class="dl"><a href="https://dl.issou.best/ordr/skins/A.osk" rel="x">a</a><span class="badge ok">link works</span></div><div class="dl"><a href="https://puu.sh/x.osk">b</a><span class="badge dead">dead link</span></div><div class="dl"><a href="http://puu.sh/a/b.osk">c</a></div><div class="dl"><span>no link</span></div><div class="dl"><a href="https://www.mediafire.com/file/1/a.osk/file">d</a></div><div class="dl"><a href="https://www.dropbox.com/s/1/a.osk?rlkey=2&amp;dl=0">e</a></div>"#;
-        assert_eq!(links(html), ["https://dl.issou.best/ordr/skins/A.osk", "https://puu.sh/a/b.osk", "https://www.dropbox.com/s/1/a.osk?rlkey=2&dl=1"]);
+        assert_eq!(links_in(html), ["https://dl.issou.best/ordr/skins/A.osk", "https://puu.sh/a/b.osk", "https://www.dropbox.com/s/1/a.osk?rlkey=2&dl=1"]);
         assert_eq!(direct("https://dl.issou.best.evil.example/a.osk"), None);
         assert_eq!(direct("https://dl.issou.best/a.exe"), None);
         assert_eq!(direct("https://dl.issou.best/a.exe?x=.osk"), None);

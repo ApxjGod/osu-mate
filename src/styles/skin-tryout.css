@@ -8,6 +8,9 @@
 .skin-try-sub { font-size: var(--fs-12); color: var(--t3); }
 .skin-try-head .active .ic { color: var(--accent-ink); }
 
+.skin-try-modes:empty { display: none; }
+.skin-try-modes > .active { background: var(--surface-2); box-shadow: var(--elevation-1); }
+
 .skin-try-stage { position: relative; flex: 0 1 auto; aspect-ratio: 16 / 9; min-height: 0; overflow: hidden; background: #000; }
 .skin-try-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .22; }
 .skin-try-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }

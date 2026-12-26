@@ -19,7 +19,7 @@ import type {
   OtherScore, OwnCollection, PlayedFound, PoolChoice, PoolRow, PpHits, PpSheet, ProfileExtras, RepairSummary, ReplayData, ReplayEntry, ScanProgress, Settings,
   SkinList, Snapshot, StableInstall, SyncSummary,
 } from "../types";
-import type { CatalogSkin, SkinPreview } from "./addresses";
+import type { CatalogSkin, SkinPieces, SkinPreview, SkinWish } from "./addresses";
 import { call, hears, read } from "./bridge";
 
 export * from "./addresses";
@@ -125,8 +125,10 @@ const skins = {
   saveSkin: (title: string, filter: string, name: string, files: [string, string][], ini: string, toOsu: boolean): Chosen<string> =>
     call("save_skin", { title, filter, name, files, ini, toOsu }),
   addSkinFile: (title: string, filter: string): Chosen<string> => call("add_skin_file", { title, filter }),
-  searchSkinCatalog: (query: string, mode: string | null) => call<CatalogSkin[]>("search_skin_catalog", { query, mode }),
+  searchSkinCatalog: (wanted: SkinWish) => call<{ skins: CatalogSkin[]; missing: string[] }>("search_skin_catalog", { wanted }),
   skinPreview: (slug: string) => call<SkinPreview>("skin_preview", { slug }),
+  /** `keys`: null for those the skin is made for; `card`: only as much as a small picture needs */
+  skinPieces: (slug: string, mode: number, keys: number | null, card: boolean) => call<SkinPieces>("skin_pieces", { slug, mode, keys, card }),
   /** Into osu! or the downloads; "page" if there's only a page to get it from. */
   getSkin: (slug: string, name: string, toOsu: boolean) => call<{ to: "osu" | "file" | "page"; name: string }>("get_skin", { slug, name, toOsu }),
 };

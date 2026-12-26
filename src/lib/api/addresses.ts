@@ -30,8 +30,35 @@ export interface CatalogSkin {
   creator: string;
   preview?: string;
   uses?: number;
+  /** at osuskins.net */
+  downloads?: number;
   modes: string[];
   playable: boolean;
+  /** "anime", "minimalistic", "game" and so on */
+  styles: string[];
+  /** "16:9" and so on, or "all" */
+  ratios: string[];
+}
+/** What to look for in the skins of all sites; what's empty doesn't matter. */
+export interface SkinWish {
+  query: string;
+  mode: string;
+  site: string;
+  style: string;
+  ratio: string;
+  good: string;
+  newest: boolean;
+}
+/** What one ruleset needs of a skin. */
+export interface SkinPieces {
+  key: string;
+  /** [name in the skin, file]; empty if it has nothing of its own there */
+  files: [string, string][];
+  /** the skin.ini */
+  ini: string;
+  keys: number;
+  /** false: it can only be downloaded on a page */
+  found: boolean;
 }
 export interface SkinPreview {
   /** [name in the skin, file] */
@@ -39,6 +66,7 @@ export interface SkinPreview {
   ini: Record<string, unknown> | null;
 }
 export const skinPreviewUrl = (slug: string, file: string): string => appUrl(`skin-preview/${slug}/${name(file)}`);
+export const skinPieceUrl = (key: string, file: string): string => appUrl(`skin-piece/${key}/${name(file)}`);
 /** osu!lazer's own */
 export type BuiltinSkin = "classic" | "retro" | "triangles" | "argon" | "argon-pro";
 export const builtinSkinUrl = (skin: BuiltinSkin, file: string): string => appUrl(`skin/${skin}/${name(file)}`);

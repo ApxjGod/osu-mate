@@ -33,6 +33,15 @@
 .br-shelves > .section { margin-top: 34px; }
 .br-heart.kept .ic { color: var(--accent-ink); }
 
+/* what skins are looked for by */
+.br-wishes { margin-bottom: 14px; }
+.br-wishes .cs.picked { background: var(--accent-soft); color: var(--accent-ink); }
+.br-why { flex: 1 1 320px; min-width: 0; line-height: 1.5; animation: rise-in .3s var(--ease-soft); }
+.br-missing { margin-bottom: 14px; }
+.br-other { position: absolute; left: 8px; bottom: 8px; padding: 3px 9px; border-radius: var(--r-full); background: rgb(0 0 0 / .66); color: rgb(255 255 255 / .86); font-size: var(--fs-11); font-weight: 600; }
+/* its picture for the ruleset is being drawn */
+.br-skins [data-shot] .card-art img.loaded { opacity: .28; filter: blur(5px); }
+
 .br-empty { padding: 56px 0; }
 .br-foot { display: grid; justify-items: center; padding: 26px 0 40px; }
 .br-foot > .map-grid { justify-self: stretch; }

@@ -1,7 +1,7 @@
 /* skins.ts: the skins in osu!lazer, which of them is used, and reading them. What a skin doesn't have comes
  * from others as in osu!lazer: the old kind from its classic one, argon pro's from argon, and hit sounds
  * from triangles in the end. */
-import { api, builtinSkinUrl, type BuiltinSkin, fileUrl, type SkinPreview, skinPreviewUrl } from "../api";
+import { api, builtinSkinUrl, type BuiltinSkin, fileUrl, type SkinPieces, type SkinPreview, skinPieceUrl, skinPreviewUrl } from "../api";
 import { t } from "../i18n";
 import { store } from "../store";
 import type { SkinEntry, SkinKind, SkinList, UiPrefs } from "../types";
@@ -184,6 +184,13 @@ export async function loadPreviewSkin({ slug, name, creator }: { slug: string; n
   const own = new FileSource(preview.files.map(([file, saved]) => [file, skinPreviewUrl(slug, saved)] as const), previewIni(preview));
   const classic = await builtin(list, "classic");
   return { entry: { id: `preview:${slug}`, name, creator, kind: "legacy", protected: false }, chain: classic ? [own, classic] : [own], own };
+}
+
+/** The same out of a skin's own files for one ruleset; `as` tells it from its others. */
+export async function loadPieces({ slug, name, creator }: { slug: string; name: string; creator: string }, { key, files, ini }: SkinPieces, as: string, list: SkinList): Promise<LoadedSkin> {
+  const own = new FileSource(files.map(([file, saved]) => [file, skinPieceUrl(key, saved)] as const), ini ? parseSkinIni(ini) : null);
+  const classic = await builtin(list, "classic");
+  return { entry: { id: `preview:${slug}:${as}`, name, creator, kind: "legacy", protected: false }, chain: classic ? [own, classic] : [own], own };
 }
 
 export const previewSounds = ({ chain }: LoadedSkin, list: SkinList): Promise<SoundChain> => withTriangles(chain, list);

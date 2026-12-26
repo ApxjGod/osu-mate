@@ -1,22 +1,22 @@
-/* skin-tryout.ts — a community skin on the playfield: autoplay through a random osu! map from the
- * library, drawn and sounding in the skin's own pieces (src-tauri/src/skin_preview.rs). The song
- * goes on while you step from skin to skin. What was playing before comes back when it closes. */
-import { api, asApiError, skinPreviewUrl, thumbUrl, type SkinPreview } from "../lib/api";
+/* skin-tryout.ts: a community skin on the playfield, in each ruleset it has: autoplay through a random map from the
+ * library, drawn and sounding in the skin's own pieces (src-tauri/src/skin_preview.rs, skin_pieces.rs). The song goes
+ * on while you step from skin to skin. What was playing before comes back when it closes. */
+import { api, asApiError, skinPieceUrl, skinPreviewUrl, thumbUrl, type SkinPieces, type SkinPreview } from "../lib/api";
 import { skinCollection, toggleSkinCollection } from "../lib/browse-memory";
 import { loadChart } from "../lib/charts";
 import { displayArtist, displayTitle, duration, esc, num, srChip } from "../lib/format";
 import { hitsounds } from "../lib/hitsounds";
-import { t } from "../lib/i18n";
-import { loadPreviewSkin, loadSkinList, NO_SKINS, previewSounds, type LoadedSkin } from "../lib/skin/skins";
+import { t, tn } from "../lib/i18n";
+import { loadPieces, loadPreviewSkin, loadSkinList, NO_SKINS, previewSounds, type LoadedSkin } from "../lib/skin/skins";
 import { SongClock } from "../lib/song-clock";
 import { store } from "../lib/store";
 import type { ChartData, SkinList } from "../lib/types";
 import { player } from "../player";
 import { closeAnimated, toast } from "../ui/controls";
+import { demoChart, MANIA } from "../ui/demo-chart";
+import { type Field, openField } from "../ui/fields";
 import { icon } from "../ui/icons";
-import { getSkin, openPage, skinButton, skinPage } from "../ui/skin-get";
-import { loadOsuSkin } from "../ui/osu/load";
-import { OsuPlayfield } from "../ui/osu/playfield";
+import { getSkin, isElsewhere, openPage, skinButton, skinPage } from "../ui/skin-get";
 
 export interface CommunitySkin {
   slug: string;
@@ -24,6 +24,7 @@ export interface CommunitySkin {
   creator: string;
   preview?: string;
   uses?: number;
+  downloads?: number;
   modes?: string[];
   /** false: the site has none of its pieces */
   playable?: boolean;
@@ -33,16 +34,42 @@ export interface CommunitySkin {
 const LENGTH = [45_000, 360_000];
 const STARS = [2.5, 6.5];
 
-/** pieces asked for ahead, so stepping to the next skin doesn't wait */
-const ahead = new Map<string, Promise<SkinPreview>>();
-function pieces(s: CommunitySkin): Promise<SkinPreview> {
-  let p = ahead.get(s.slug);
+/** the rulesets by osu!'s number, as skins say them and as they're called */
+const MODES = [["standard", "osu!"], ["taiko", "taiko"], ["catch", "catch"], ["mania", "mania"]] as const;
+
+/** What a skin has for a ruleset: the site's own bundle, which is only for osu!, or files out of the skin. */
+type Got = { bundle: SkinPreview } | { pieces: SkinPieces } | null;
+async function fetchSkin(s: CommunitySkin, mode: number): Promise<Got> {
+  if (isElsewhere(s.slug)) return null;
+  if (!mode && s.playable !== false) {
+    const bundle = await api.skinPreview(s.slug).catch((e) => {
+      if (asApiError(e).code !== "skin-preview") throw e;
+      return null;
+    });
+    if (bundle) return { bundle };
+  }
+  const pieces = await api.skinPieces(s.slug, mode, null, false);
+  return pieces.found ? { pieces } : null;
+}
+
+/** asked for ahead, so stepping to the next skin doesn't wait */
+const ahead = new Map<string, Promise<Got>>();
+function skinFor(s: CommunitySkin, mode: number): Promise<Got> {
+  const key = `${mode}|${s.slug}`;
+  let p = ahead.get(key);
   if (!p) {
-    p = api.skinPreview(s.slug);
-    p.catch(() => ahead.delete(s.slug));
-    ahead.set(s.slug, p);
+    p = fetchSkin(s, mode);
+    p.catch(() => ahead.delete(key));
+    ahead.set(key, p);
   }
   return p;
+}
+
+/** Up to this many of a skin's pictures for a ruleset, of animations only the first. */
+const SHOWN = 16;
+function shownPieces({ key, files }: SkinPieces): [name: string, url: string][] {
+  const pictures = files.filter(([name]) => /\.(png|jpe?g)$/i.test(name) && !/-[1-9]\d*(@2x)?\.\w+$/.test(name) && !/stage|glow|bar-/i.test(name));
+  return pictures.slice(0, SHOWN).map(([name, file]) => [name, skinPieceUrl(key, file)]);
 }
 
 /** Many skins leave a piece out by making it see-through: nothing to show then. */
@@ -59,11 +86,11 @@ function seen(img: HTMLImageElement): boolean {
 /** the pieces shown under the playfield, as a skin names them */
 const PIECES = ["hitcircle", "hitcircleoverlay", "approachcircle", "default-1", "default-2", "default-3", "sliderb", "sliderb0", "sliderfollowcircle", "reversearrow", "cursor", "cursortrail", "hit300", "hit100", "hit50", "hit0"];
 
-/** A difficulty to try a skin on, not the one playing if there's another. */
-export function randomMap(): number | null {
+/** A difficulty to try a skin on, not the one playing if there's another. `keys`: for osu!mania. */
+export function randomMap(mode = 0, keys?: number): number | null {
   const snap = store.snap;
   if (!snap) return null;
-  const all = snap.maps.flatMap((m, i) => (m.mode === 0 && !m.hidden && (m.audio ?? snap.sets[m.set].audio) && i !== player.now?.map ? [i] : []));
+  const all = snap.maps.flatMap((m, i) => (m.mode === mode && (!keys || mode !== MANIA || m.cs === keys) && !m.hidden && (m.audio ?? snap.sets[m.set].audio) && i !== player.now?.map ? [i] : []));
   const good = all.filter((i) => {
     const m = snap.maps[i];
     return m.length >= LENGTH[0] && m.length <= LENGTH[1] && m.sr >= STARS[0] && m.sr <= STARS[1];
@@ -71,15 +98,23 @@ export function randomMap(): number | null {
   const from = good.length ? good : all;
   if (from.length) return from[Math.floor(Math.random() * from.length)];
   const now = player.now?.map;
-  return now !== undefined && snap.maps[now].mode === 0 ? now : null;
+  const same = now !== undefined && snap.maps[now].mode === mode && (!keys || mode !== MANIA || snap.maps[now].cs === keys);
+  return same ? now : null;
+}
+
+/** Any song at all, for made-up notes. */
+function anySong(): number | null {
+  const snap = store.snap;
+  const all = snap?.maps.flatMap((m, i) => (!m.hidden && (m.audio ?? snap.sets[m.set].audio) && m.length >= LENGTH[0] && m.length <= LENGTH[1] ? [i] : [])) ?? [];
+  return all.length ? all[Math.floor(Math.random() * all.length)] : null;
 }
 
 let open: SkinTryout | null = null;
 
-/** Opens the skin at `at`; the arrows step through `skins`. `changed` runs when one is saved or shown. */
-export function openSkinTryout(skins: CommunitySkin[], at: number, changed: (s: CommunitySkin) => void): void {
+/** Opens the skin at `at`, in that ruleset or, with null, the first it has; the arrows step through `skins`. `changed` runs when one is saved or shown. */
+export function openSkinTryout(skins: CommunitySkin[], at: number, mode: number | null, changed: (s: CommunitySkin) => void): void {
   open?.close(true);
-  open = new SkinTryout(skins, at, changed);
+  open = new SkinTryout(skins, at, mode, changed);
 }
 
 class SkinTryout {
@@ -93,7 +128,12 @@ class SkinTryout {
   private skin: LoadedSkin | null = null;
   private data: ChartData | null = null;
   private mapIdx = -1;
-  private field: OsuPlayfield | null = null;
+  private field: Field | null = null;
+  private mode = 0;
+  /** what the osu!mania skin is made for */
+  private keys = 4;
+  /** the library has no map for it: made-up notes on a song's beat */
+  private demo = false;
   private raf = 0;
   private skinJob = 0;
   private fieldJob = 0;
@@ -102,6 +142,7 @@ class SkinTryout {
   constructor(
     private readonly skins: CommunitySkin[],
     private at: number,
+    private readonly wanted: number | null,
     private readonly changed: (s: CommunitySkin) => void,
   ) {
     const button = (act: string, ic: Parameters<typeof icon>[0], label: string, key = "") =>
@@ -113,6 +154,7 @@ class SkinTryout {
           <div class="skin-try-step">${button("prev", "chevron-left", t("Previous skin"), "←")}${button("next", "chevron-right", t("Next skin"), "→")}</div>
           <div class="skin-try-who"><h2 id="skin-try-name"></h2><span class="skin-try-sub"></span></div>
           <button class="icon-btn" type="button" data-act="save"></button>
+          <div class="seg-pill skin-try-modes" role="tablist" aria-label="${t("Ruleset")}"></div>
           <span class="skin-try-get"></span>
           ${button("file", "folder", t("Save the file to Downloads"))}${button("page", "external", t("Open its page"))}
           ${button("close", "x", t("Close"), "Esc")}
@@ -135,7 +177,8 @@ class SkinTryout {
     this.el.querySelector<HTMLElement>(".skin-try-panel")!.focus({ preventScroll: true });
     this.bind();
     this.showSkin();
-    this.nextMap();
+    // which keys a mania skin is for isn't known yet
+    if (this.mode !== MANIA) this.nextMap();
     const frame = () => {
       this.draw();
       this.raf = requestAnimationFrame(frame);
@@ -153,6 +196,21 @@ class SkinTryout {
 
   // ── the skin ──────────────────────────────────────────────────────────
 
+  /** The rulesets a skin has; all if nobody says. */
+  private rulesets({ modes = [] }: CommunitySkin): number[] {
+    const own = MODES.flatMap(([name], mode) => (modes.includes(name) ? [mode] : []));
+    return own.length ? own : [0, 1, 2, 3];
+  }
+
+  private turnTo(mode: number): void {
+    if (mode === this.mode) return;
+    this.picked = mode;
+    this.showSkin();
+    if (mode !== MANIA) this.nextMap();
+  }
+  /** the ruleset one went to in here */
+  private picked: number | null = null;
+
   private step(by: number): void {
     this.at = (this.at + by + this.skins.length) % this.skins.length;
     this.showSkin();
@@ -161,8 +219,17 @@ class SkinTryout {
   private showSkin(): void {
     const s = this.current;
     const job = ++this.skinJob;
+    const before = this.mode;
+    const own = this.rulesets(s);
+    const mode = (this.mode = [this.picked, this.wanted, own[0]].find((one) => one !== null && own.includes(one)) ?? 0);
+    if (mode !== before) {
+      // what's on the playfield isn't for this ruleset
+      this.data = this.field = null;
+      this.mapIdx = -1;
+    }
+    this.$(".skin-try-modes").innerHTML = own.length > 1 ? own.map((one) => `<button type="button" data-ruleset="${one}" class="${one === mode ? "active" : ""}">${MODES[one][1]}</button>`).join("") : "";
     this.$("#skin-try-name").textContent = s.name;
-    this.$(".skin-try-sub").textContent = [s.creator && t("by {creator}", { creator: s.creator }), s.modes?.join(" · "), s.uses ? `${num(s.uses)} ${t("uses")}` : ""].filter(Boolean).join("  ·  ");
+    this.$(".skin-try-sub").textContent = [s.creator && t("by {creator}", { creator: s.creator }), s.modes?.join(" · "), s.downloads && s.downloads >= (s.uses ?? 0) ? tn(s.downloads, "{n} download", "{n} downloads") : s.uses ? `${num(s.uses)} ${t("uses")}` : ""].filter(Boolean).join("  ·  ");
     this.syncSaved();
     this.$(".skin-try-get").innerHTML = skinButton(s.slug, " btn-primary");
     this.changed(s);
@@ -170,24 +237,29 @@ class SkinTryout {
     this.$(".skin-try-pieces").innerHTML = "";
     const load = async () => {
       this.list = await loadSkinList().catch(() => this.list);
-      if (s.playable === false) return null;
-      const p = await pieces(s);
-      return { p, skin: await loadPreviewSkin(s, p, this.list) };
+      const got = await skinFor(s, mode);
+      if (!got) return null;
+      if ("bundle" in got) return { got, skin: await loadPreviewSkin(s, got.bundle, this.list) };
+      return { got, skin: got.pieces.files.length ? await loadPieces(s, got.pieces, String(mode), this.list) : null };
     };
     load().then(
-      (got) => {
+      (loaded) => {
         if (job !== this.skinJob || this.closed) return;
-        this.skin = got?.skin ?? null;
-        if (!got) return this.showPicture();
-        const own = new Map(got.p.files.map(([name, file]) => [name.replace(/(@2x)?\.\w+$/, ""), file]));
-        this.$(".skin-try-pieces").innerHTML = PIECES.filter((n) => own.has(n))
-          .map((n) => `<span data-tip="${n}"><img src="${skinPreviewUrl(s.slug, own.get(n)!)}" alt="${n}" crossorigin="anonymous" /></span>`)
-          .join("");
-        void this.build();
-        for (const by of [1, -1]) {
-          const near = this.skins[(this.at + by + this.skins.length) % this.skins.length];
-          if (near.playable) void pieces(near).catch(() => {});
-        }
+        this.skin = loaded?.skin ?? null;
+        if (!loaded) return this.showPicture();
+        const { got } = loaded;
+        if (!loaded.skin) return this.showPicture(t("This skin has nothing of its own for {ruleset}.", { ruleset: MODES[mode][1] }));
+        const files: [string, string][] = "bundle" in got ? got.bundle.files.map(([name, file]) => [name, skinPreviewUrl(s.slug, file)]) : got.pieces.files.map(([name, file]) => [name, skinPieceUrl(got.pieces.key, file)]);
+        const byName = new Map(files.map(([name, url]) => [name.replace(/(@2x)?\.\w+$/, ""), url]));
+        const shown = mode && "pieces" in got ? shownPieces(got.pieces) : PIECES.flatMap((n): [string, string][] => (byName.has(n) ? [[n, byName.get(n)!]] : []));
+        this.$(".skin-try-pieces").innerHTML = shown.map(([n, url]) => `<span data-tip="${esc(n)}"><img src="${url}" alt="${esc(n)}" crossorigin="anonymous" /></span>`).join("");
+        const keys = "pieces" in got ? got.pieces.keys : 4;
+        if (mode === MANIA && (!this.data || this.keys !== keys)) {
+          this.keys = keys;
+          this.nextMap();
+        } else void this.build();
+        const near = this.skins[(this.at + 1) % this.skins.length];
+        if (this.rulesets(near).includes(mode)) void skinFor(near, mode).catch(() => {});
       },
       (e) => {
         if (job !== this.skinJob || this.closed) return;
@@ -228,8 +300,12 @@ class SkinTryout {
   // ── the map ───────────────────────────────────────────────────────────
 
   private nextMap(): void {
-    const mi = randomMap();
-    if (mi === null) return this.note(t("Your library has no osu! maps to try it on."));
+    const own = randomMap(this.mode, this.keys);
+    this.demo = own === null && this.mode > 0;
+    const mi = own ?? (this.demo ? anySong() : null);
+    // the same song again still needs its notes for the ruleset
+    this.mapIdx = -1;
+    if (mi === null) return this.note(t("Your library has no maps to try it on."));
     const m = store.snap!.maps[mi];
     // where the song select preview starts: usually the chorus
     const at = m.preview && m.preview > 0 && m.preview < m.length ? m.preview : m.length * 0.25;
@@ -243,7 +319,7 @@ class SkinTryout {
     const now = player.now;
     if (!snap || !now) return;
     const m = snap.maps[now.map];
-    if (m.mode !== 0) return this.nextMap();
+    if (!this.demo && m.mode !== this.mode) return this.nextMap();
     if (this.mapIdx === now.map && this.data) return;
     this.mapIdx = now.map;
     this.data = null;
@@ -252,7 +328,8 @@ class SkinTryout {
     const unicode = store.prefs.unicode;
     const song = this.$(".skin-try-song");
     song.querySelector("b")!.textContent = `${displayArtist(set, unicode)} — ${displayTitle(set, unicode)}`;
-    song.querySelector("span")!.innerHTML = `${srChip(m.sr)} ${esc(m.version)}`;
+    song.querySelector("span")!.innerHTML = this.demo ? esc(t("Made-up notes on the beat: your library has no map for this.")) : `${srChip(m.sr)} ${esc(m.version)}`;
+    const { demo, mode, keys } = this;
     const bg = this.$<HTMLImageElement>(".skin-try-bg");
     const art = m.bg ?? set.bg;
     bg.hidden = !art;
@@ -260,7 +337,7 @@ class SkinTryout {
     loadChart(m.id).then(
       (d) => {
         if (this.closed || this.mapIdx !== now.map) return;
-        this.data = d;
+        this.data = demo ? demoChart(mode, d.beats, m.length, keys) : d;
         void this.build();
       },
       () => !this.closed && this.mapIdx === now.map && this.nextMap(),
@@ -273,13 +350,22 @@ class SkinTryout {
     if (!skin || !data) return;
     const job = ++this.fieldJob;
     const mapId = store.snap!.maps[this.mapIdx].id;
+    const { demo } = this;
+    const stale = (): boolean => job !== this.fieldJob || this.closed || this.skin !== skin;
     try {
-      const renderer = await loadOsuSkin(skin, this.list, data);
-      if (job !== this.fieldJob || this.closed || this.skin !== skin) return;
-      if (this.field?.data === data) this.field.setSkin(renderer);
-      else this.field = new OsuPlayfield(this.$<HTMLCanvasElement>("canvas"), data, renderer);
+      if (this.field?.data === data) {
+        const putOn = await this.field.wear(skin, this.list);
+        if (stale()) return;
+        putOn();
+      } else {
+        const field = await openField(this.$<HTMLCanvasElement>("canvas"), data, skin, this.list);
+        if (stale()) return;
+        this.field = field;
+      }
       this.note("");
-      hitsounds.setActive(true);
+      // made-up notes have no sounds
+      hitsounds.setActive(!demo);
+      if (demo) return;
       await hitsounds.load(mapId, await previewSounds(skin, this.list), skin.entry.id);
     } catch (e) {
       console.warn("[skin] preview", skin.entry.name, e);
@@ -354,6 +440,8 @@ class SkinTryout {
     this.el.addEventListener("click", (e) => {
       if (e.target === this.el) return this.close();
       if ((e.target as Element).closest("[data-skin-get]")) return this.act("get");
+      const ruleset = (e.target as Element).closest<HTMLElement>("[data-ruleset]")?.dataset.ruleset;
+      if (ruleset !== undefined) return this.turnTo(Number(ruleset));
       this.act((e.target as Element).closest<HTMLElement>("[data-act]")?.dataset.act);
     });
     this.$(".skin-try-pieces").addEventListener("load", (e) => {

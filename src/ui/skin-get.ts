@@ -8,7 +8,10 @@ import { t } from "../lib/i18n";
 import { toast } from "./controls";
 import { icon } from "./icons";
 
-export const skinPage = (slug: string): string => `https://osuskins.org/skin/${encodeURIComponent(slug)}`;
+/** A slug from another site than osuskins.org is that site and where the skin is on it. */
+export const isElsewhere = (slug: string): boolean => slug.includes("/");
+export const skinSite = (slug: string): string => (isElsewhere(slug) ? slug.split("/")[0] : "osuskins.org");
+export const skinPage = (slug: string): string => (isElsewhere(slug) ? `https://${slug.split("/").map(encodeURIComponent).join("/")}` : `https://osuskins.org/skin/${encodeURIComponent(slug)}`);
 
 /** Opens a page in the browser, and says so when that doesn't work. */
 export const openPage = (url: string): void => void openUrl(url).catch((e) => toast(asApiError(e).message, { kind: "danger" }));
@@ -18,6 +21,7 @@ const coming = new Map<string, number | null>();
 let listening = false;
 
 const label = (slug: string): string => {
+  if (isElsewhere(slug)) return `${icon("external")}<span>${t("Get it on its page")}</span>`;
   if (!coming.has(slug)) return `${icon("download")}<span>${t("Add to osu!")}</span>`;
   const pct = coming.get(slug);
   return `<span class="num">${pct === null || pct === undefined ? t("Getting it…") : `${pct}%`}</span>`;
@@ -36,6 +40,7 @@ export function syncSkinButtons(slug: string): void {
 
 export async function getSkin(s: { slug: string; name: string }, toOsu: boolean): Promise<void> {
   if (coming.has(s.slug) || !(await needOnline()) || coming.has(s.slug)) return;
+  if (isElsewhere(s.slug)) return openPage(skinPage(s.slug));
   if (!listening) {
     listening = true;
     void onSkinProgress((slug, done, total) => {
