@@ -520,6 +520,10 @@ export interface UiPrefs {
   launchClient: "lazer" | "stable";
   /** volume of the playfield's hitsounds, 0–1, relative to the music */
   hitsoundVolume: number;
+  /** how much of the cover shows behind the playfield, 0 to 1 */
+  fieldCover: number;
+  /** what's beside the playfield is shown */
+  fieldSide: boolean;
   /** fullscreen view used last */
   fullscreenMode: "visual" | "field";
   /** the fullscreen visualizer's look (views/vis); saved ones may lack newer keys */

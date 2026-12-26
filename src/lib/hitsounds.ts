@@ -1,334 +1,183 @@
-/* hitsounds.ts — the playing chart's hitsounds in the fullscreen playfield, as lazer plays them
- * under autoplay: every note's sounds at its time, the set's custom samples and storyboard
- * samples included (which sounds: src-tauri/src/hitsounds.rs), the rest from the skin. osu!'s
- * slider slides and spinner spins loop for as long as they last (a spin rising in pitch); a
- * banana shower's bananas sound higher one by one.
- *
- * Sounds are scheduled a little ahead on the Web Audio clock the song itself plays through
- * (eq.ts), mapped from the song's position; a jump in the song (seek, loop) or a pause stops
- * what's playing and starts over from there. Rate mods change their pitch, as lazer's do. The
- * volume is the player's volume times the hitsound slider, both on the player's perceptual curve.
- *
- * While a replay plays, a note's sounds come when the replay hit it (early or late) and not at all
- * when it was never pressed: `setPlay` moves them (the notes' own times to when they were hit).
- */
-import { player } from "../player";
+/* hitsounds.ts: what a chart sounds like when it's played: each note's sounds as it's hit, a slider's and a
+ * spinner's for as long as they last. Which they are is worked out in src-tauri/src/hitsounds.rs, and they come
+ * from the beatmap or the skin. They're higher and lower with the song's speed, as in osu!lazer. */
 import { api, fileUrl } from "./api";
-import { lowerBound } from "./charts";
-import { retimed } from "./retime";
-import { audioContext } from "./eq";
+import { OnSong } from "./on-song";
+import { heardAt, type Press } from "./retime";
 import type { SoundChain } from "./skin/sounds";
-import { events as storeEvents, store } from "./store";
-import type { ChartSounds } from "./types";
+import { firstFrom } from "./sorted";
+import type { ChartSounds, HitSample, UiPrefs } from "./types";
 import { wavFallback } from "./wav";
 
-/** how far ahead sounds are scheduled, s */
-const LOOKAHEAD = 0.12;
-/** scheduling interval, ms */
-const TICK = 25;
-/** a sound this late (ms of song) is dropped rather than played late */
-const LATE = 40;
-/** numbers per looping sound in `ChartSounds.loops` */
-const LOOP = 7;
-/** the song's clock and the mapping onto Web Audio's may part by this much (ms of song) before
- * it counts as a jump */
-const JUMP = 40;
-
-const buffers = new Map<string, Promise<AudioBuffer | null>>();
-
-function decode(ctx: AudioContext, url: string): Promise<AudioBuffer | null> {
-  let p = buffers.get(url);
-  if (!p) {
-    p = (async () => {
-      const res = await fetch(url);
-      if (!res.ok) return null;
-      const bytes = await res.arrayBuffer();
-      try {
-        // decoding takes the buffer; keep the original for the fallback
-        return await ctx.decodeAudioData(bytes.slice(0));
-      } catch {
-        // WAVs the webview can't read (Ogg inside, ADPCM): wav.ts
-        const alt = wavFallback(bytes);
-        if (!alt) return null;
-        if ("encoded" in alt) return await ctx.decodeAudioData(alt.encoded);
-        const out = ctx.createBuffer(alt.channels.length, alt.channels[0].length, alt.rate);
-        alt.channels.forEach((c, i) => out.copyToChannel(c as Float32Array<ArrayBuffer>, i));
-        return out;
-      }
-    })().catch(() => null);
-    buffers.set(url, p);
-  }
-  return p;
+/** A sound to be heard once. */
+interface Hit {
+  time: number;
+  sample: number;
+  /** 0 to 1 */
+  volume: number;
 }
 
-interface Voice {
-  src: AudioBufferSourceNode;
-  /** context time it ends */
+/** One that goes on and on until its time is up; its pitch can rise until some point. */
+interface Loop extends Hit {
   end: number;
+  pitch: { from: number; to: number; until: number };
 }
 
-class Hitsounds {
-  private ctx: AudioContext | null = null;
-  private out: GainNode | null = null;
-  private chart: { id: string; sounds: Promise<ChartSounds> } | null = null;
-  private sounds: ChartSounds | null = null;
-  /** the sounds' [time, sample, volume] as they play: the chart's, or moved by a replay */
-  private events: number[] = [];
-  /** a replay's hits, flat [note time, when hit (NaN: never pressed)] by note time */
-  private hits: number[] | null = null;
-  /** decoded sound per sample (null while loading, or missing) */
-  private bufs: (AudioBuffer | null)[] = [];
-  /** playback rate per sample (bananas) */
-  private pitches: number[] = [];
-  private loaded = "";
-  private job = 0;
-  private active = false;
-  private timer = 0;
-  /** next event (index into `events`) */
-  private next = 0;
-  /** next looping sound (index of its start in `sounds.loops`) */
-  private nextLoop = 0;
-  /** song ms at context time `at`, at `rate` */
-  private anchor: { song: number; at: number; rate: number } | null = null;
-  private voices: Voice[] = [];
-  private offs: (() => void)[] = [];
+/** sounds that are later than this aren't played at all, ms */
+const TOO_LATE = 40;
 
-  constructor() {
-    storeEvents.on("prefs", (p) => {
-      if ("volume" in p || "hitsoundVolume" in p) this.applyVolume();
-    });
-  }
+async function read(context: AudioContext, url: string): Promise<AudioBuffer | null> {
+  const answer = await fetch(url);
+  if (!answer.ok) return null;
+  const bytes = await answer.arrayBuffer();
+  // what it decodes can't be used again, so it gets a copy
+  const usual = await context.decodeAudioData(bytes.slice(0)).catch(() => null);
+  if (usual) return usual;
+  const wav = wavFallback(bytes);
+  if (!wav) return null;
+  if ("encoded" in wav) return context.decodeAudioData(wav.encoded);
+  const [{ length }] = wav.channels;
+  const buffer = new AudioBuffer({ numberOfChannels: wav.channels.length, length, sampleRate: wav.rate });
+  wav.channels.forEach((channel, i) => buffer.copyToChannel(channel as Float32Array<ArrayBuffer>, i));
+  return buffer;
+}
 
-  /** The chart's hitsounds with a skin's samples; replaces what was loaded. */
-  async load(mapId: string, skin: SoundChain, skinId: string): Promise<void> {
-    const key = `${mapId}|${skinId}`;
-    if (key === this.loaded) return;
-    this.loaded = key;
-    const job = ++this.job;
-    this.halt();
-    this.sounds = null;
-    this.bufs = [];
-    this.pitches = [];
-    const ctx = this.context();
-    if (!ctx) return;
-    if (this.chart?.id !== mapId) {
-      const sounds = api.getHitsounds(mapId);
-      this.chart = { id: mapId, sounds };
-      sounds.catch(() => this.chart?.id === mapId && (this.chart = null));
-    }
-    let sounds: ChartSounds;
-    try {
-      sounds = await this.chart!.sounds;
-    } catch (e) {
-      console.warn("[hitsounds]", e);
-      return;
-    }
-    if (job !== this.job) return;
-    const urls = sounds.samples.map((s) => ("file" in s ? fileUrl(s.file) : skin.find(s.skin)));
-    // only this chart's sounds stay decoded (keysounded charts would pile up)
-    const keep = new Set(urls);
-    for (const url of [...buffers.keys()]) if (!keep.has(url)) buffers.delete(url);
-    this.sounds = sounds;
-    this.retime();
-    this.bufs = urls.map(() => null);
-    this.pitches = sounds.samples.map(Hitsounds.pitch);
-    // sounds join as they're decoded (keysounded charts have hundreds)
-    urls.forEach((url, i) => {
-      if (!url) return;
-      void decode(ctx, url).then((b) => {
-        if (job === this.job) this.bufs[i] = b;
-      });
-    });
-    this.tick();
-  }
+/** osu!catch's bananas sound higher the more there were. */
+function pitchOf(sample: HitSample): number {
+  const banana = "skin" in sample && /^catch:banana:(\d+)$/.exec(sample.skin);
+  return banana ? 0.77 + Number(banana[1]) * 0.006 : 1;
+}
 
-  /** Forgets the chart (a difficulty the playfield doesn't show). */
-  clear(): void {
-    this.job++;
-    this.loaded = "";
-    this.halt();
-    this.sounds = null;
-    this.events = [];
-    this.bufs = [];
-  }
+function* inGroups(list: readonly number[], size: number): Generator<number[]> {
+  for (let i = 0; i < list.length; i += size) yield list.slice(i, i + size);
+}
+const hitsOf = ({ events }: ChartSounds): Hit[] => Array.from(inGroups(events, 3), ([time, sample, volume]) => ({ time, sample, volume: volume / 100 }));
+const loopsOf = ({ loops = [] }: ChartSounds): Loop[] =>
+  Array.from(inGroups(loops, 7), ([time, end, sample, volume, from, to, until]) => ({ time, end, sample, volume: volume / 100, pitch: { from, to, until } }));
 
-  /** A replay's hits (flat [note time, when hit or NaN], any order), or null for autoplay. */
-  setPlay(hits: number[] | null): void {
-    if (hits) {
-      const order = Array.from({ length: hits.length / 2 }, (_, i) => i).sort((a, b) => hits[a * 2] - hits[b * 2]);
-      this.hits = order.flatMap((i) => [hits[i * 2], hits[i * 2 + 1]]);
-    } else this.hits = null;
-    this.retime();
-    // start over from where the song is
-    this.halt();
-    this.tick();
-  }
+interface Loaded {
+  hits: Hit[];
+  loops: Loop[];
+  samples: readonly HitSample[];
+  pitches: number[];
+  /** null until it's there, and if it can't be */
+  buffers: (AudioBuffer | null)[];
+}
 
-  private retime(): void {
-    const ev = this.sounds?.events ?? [];
-    const h = this.hits;
-    if (!h) {
-      this.events = ev;
-      return;
-    }
-    const out: number[] = [];
-    for (let i = 0; i < ev.length; i += 3) {
-      const at = retimed(h, ev[i]);
-      if (at === null) continue;
-      out.push(at, ev[i + 1], ev[i + 2]);
-    }
-    // a late hit can pass the next note's sound: back in time order
-    const idx = Array.from({ length: out.length / 3 }, (_, i) => i).sort((a, b) => out[a * 3] - out[b * 3]);
-    this.events = idx.flatMap((i) => [out[i * 3], out[i * 3 + 1], out[i * 3 + 2]]);
-  }
+class Hitsounds extends OnSong {
+  private wanted = "";
+  private chart: { mapId: string; sounds: Promise<ChartSounds> } | null = null;
+  private loaded: Loaded | null = null;
+  /** decoded, by where they come from; only this chart's, as some have hundreds */
+  private files = new Map<string, Promise<AudioBuffer | null>>();
+  private presses: readonly Press[] | null = null;
+  /** in the order they're heard: a replay moves them */
+  private hits: Hit[] = [];
+  private next = { hit: 0, loop: 0 };
 
-  /** How many of the chart's samples are the set's own, or null before it's loaded. */
+  protected volume = ({ volume, hitsoundVolume }: UiPrefs): number => (volume * hitsoundVolume) ** 2;
+  protected loudness = (changed: Partial<UiPrefs>): boolean => "volume" in changed || "hitsoundVolume" in changed;
+  protected any = (): boolean => !!this.loaded;
+
+  /** How many of the sounds are the beatmap's own; null if there's nothing yet. */
   get custom(): number | null {
-    return this.sounds ? this.sounds.samples.filter((s) => "file" in s).length : null;
+    return this.loaded && this.loaded.samples.filter((sample) => "file" in sample).length;
   }
 
-  /** Plays while on: the fullscreen playfield is showing a chart. */
-  setActive(on: boolean): void {
-    if (on === this.active) return;
-    this.active = on;
-    if (on) {
-      const a = player.audio;
-      const kick = () => this.tick();
-      for (const ev of ["play", "pause", "seeking", "seeked", "ratechange"]) {
-        a.addEventListener(ev, kick);
-        this.offs.push(() => a.removeEventListener(ev, kick));
-      }
-      this.timer = window.setInterval(kick, TICK);
-      this.tick();
-    } else {
-      clearInterval(this.timer);
-      this.offs.forEach((f) => f());
-      this.offs = [];
-      this.halt();
+  async load(mapId: string, skin: SoundChain, skinId: string): Promise<void> {
+    const wanted = `${mapId}|${skinId}`;
+    if (wanted === this.wanted) return;
+    this.clear();
+    this.wanted = wanted;
+    const context = this.audio();
+    if (!context) return;
+    if (this.chart?.mapId !== mapId) this.chart = { mapId, sounds: api.getHitsounds(mapId) };
+    const sounds = await this.chart.sounds.catch((error: unknown) => {
+      console.warn("[hitsounds]", error);
+      return null;
+    });
+    if (wanted !== this.wanted) return;
+    if (!sounds) {
+      this.chart = null;
+      return;
     }
+    const { samples } = sounds;
+    const loaded: Loaded = { hits: hitsOf(sounds), loops: loopsOf(sounds), samples, pitches: samples.map(pitchOf), buffers: samples.map(() => null) };
+    this.loaded = loaded;
+    this.arrange();
+    const files = new Map<string, Promise<AudioBuffer | null>>();
+    samples.forEach((sample, i) => {
+      const url = "file" in sample ? fileUrl(sample.file) : skin.find(sample.skin);
+      if (!url) return;
+      const file = files.get(url) ?? this.files.get(url) ?? read(context, url).catch(() => null);
+      files.set(url, file);
+      // each is heard from when it's there
+      void file.then((buffer) => (loaded.buffers[i] = buffer));
+    });
+    this.files = files;
   }
 
-  private context(): AudioContext | null {
-    if (this.ctx) return this.ctx;
-    const ctx = audioContext();
-    if (!ctx) return null;
-    this.ctx = ctx;
-    this.out = ctx.createGain();
-    this.out.connect(ctx.destination);
-    this.applyVolume();
-    return ctx;
+  clear(): void {
+    this.wanted = "";
+    this.loaded = null;
+    this.hits = [];
+    this.takeBack();
   }
 
-  private applyVolume(): void {
-    if (!this.out || !this.ctx) return;
-    const v = store.prefs.volume;
-    const h = store.prefs.hitsoundVolume;
-    this.out.gain.setTargetAtTime(v * v * h * h, this.ctx.currentTime, 0.015);
+  /** When a replay hit the notes; null if everything is hit when it should be. */
+  setPlay(presses: readonly Press[] | null): void {
+    this.presses = presses;
+    this.arrange();
   }
 
-  private tick(): void {
-    const ctx = this.ctx;
-    const s = this.sounds;
-    const a = player.audio;
-    if (!this.active || !ctx || !s || a.paused || a.seeking || ctx.state !== "running") return this.halt();
-    const now = ctx.currentTime;
-    const song = a.currentTime * 1000;
-    const rate = player.rate;
-    let an = this.anchor;
-    if (an && an.rate === rate) {
-      const drift = song - (an.song + (now - an.at) * 1000 * rate);
-      if (Math.abs(drift) > JUMP) an = null;
-      // follow the element's clock, gently: it moves in steps
-      else an.song += drift * 0.1;
-    } else an = null;
-    if (!an) {
-      this.halt();
-      an = this.anchor = { song, at: now, rate };
-      this.next = lowerBound(this.events, song - LATE);
-      // loops under way carry on from here
-      const loops = s.loops ?? [];
-      this.nextLoop = 0;
-      while (this.nextLoop < loops.length && loops[this.nextLoop] < song) {
-        if (loops[this.nextLoop + 1] > song) this.loop(ctx, an, this.nextLoop, song);
-        this.nextLoop += LOOP;
-      }
-    }
-    const horizon = an.song + (now + LOOKAHEAD - an.at) * 1000 * rate;
-    const ev = this.events;
-    while (this.next < ev.length && ev[this.next] <= horizon) {
-      const t = ev[this.next];
-      const buf = this.bufs[ev[this.next + 1]];
-      const vol = ev[this.next + 2];
-      this.next += 3;
-      if (!buf || vol <= 0) continue;
-      const at = an.at + (t - an.song) / 1000 / rate;
-      if (at < now - LATE / 1000) continue;
-      this.play(ctx, buf, Math.max(at, now), vol / 100, rate * this.pitches[ev[this.next - 2]]);
-    }
-    const loops = s.loops ?? [];
-    while (this.nextLoop < loops.length && loops[this.nextLoop] <= horizon) {
-      this.loop(ctx, an, this.nextLoop, loops[this.nextLoop]);
-      this.nextLoop += LOOP;
-    }
-    this.voices = this.voices.filter((v) => v.end > now);
+  private arrange(): void {
+    const hits = this.loaded?.hits ?? [];
+    const heard = this.presses && heardAt(this.presses);
+    this.hits = heard ? hits.flatMap((hit) => ((time) => (time === null ? [] : [{ ...hit, time }]))(heard(hit.time))).sort((a, b) => a.time - b.time) : hits;
+    this.takeBack();
+    this.go();
   }
 
-  /** Starts the looping sound at `i` (into `sounds.loops`) from song time `from`. */
-  private loop(ctx: AudioContext, an: { song: number; at: number; rate: number }, i: number, from: number): void {
-    const l = this.sounds!.loops!;
-    const [start, end, sample, volume, rate0, rate1, rampEnd] = l.slice(i, i + LOOP);
-    const buf = this.bufs[sample];
-    if (!buf || volume <= 0 || end <= from) return;
-    const now = ctx.currentTime;
-    const when = (song: number) => an.at + (song - an.song) / 1000 / an.rate;
-    const at = Math.max(now, when(from));
-    const stop = when(end);
-    if (stop <= at) return;
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    src.loop = true;
-    // the pitch: from rate0 at the start to rate1 at the ramp's end (and the song's rate on top)
-    const rateAt = (song: number) => (rampEnd > start ? rate0 + (rate1 - rate0) * Math.min(1, Math.max(0, (song - start) / (rampEnd - start))) : rate1);
-    src.playbackRate.setValueAtTime(rateAt(from) * an.rate, at);
-    if (rampEnd > from) src.playbackRate.linearRampToValueAtTime(rate1 * an.rate, Math.max(at, when(rampEnd)));
-    const g = ctx.createGain();
-    g.gain.value = volume / 100;
-    src.connect(g).connect(this.out!);
-    src.start(at);
-    src.stop(stop);
-    this.voices.push({ src, end: stop });
+  protected from(song: number): void {
+    const { loops } = this.loaded!;
+    this.next = { hit: firstFrom(this.hits.map(({ time }) => time), song - TOO_LATE), loop: firstFrom(loops.map(({ time }) => time), song) };
+    // those that are on already go on from the middle
+    for (const loop of loops.slice(0, this.next.loop)) if (loop.end > song) this.loop(loop, song);
   }
 
-  /** DrawableBanana: a shower's bananas sound higher one by one ("catch:banana:<number>") */
-  private static pitch(s: ChartSounds["samples"][number]): number {
-    const m = "skin" in s ? /^catch:banana:(\d+)$/.exec(s.skin) : null;
-    return m ? 0.77 + Number(m[1]) * 0.006 : 1;
+  protected upTo(song: number): void {
+    const { loops } = this.loaded!;
+    while (this.hits[this.next.hit]?.time <= song) this.hit(this.hits[this.next.hit++]);
+    while (loops[this.next.loop]?.time <= song) this.loop(loops[this.next.loop++]);
   }
 
-  private play(ctx: AudioContext, buf: AudioBuffer, at: number, gain: number, rate: number): void {
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    src.playbackRate.value = rate;
-    if (gain < 1) {
-      const g = ctx.createGain();
-      g.gain.value = gain;
-      src.connect(g).connect(this.out!);
-    } else src.connect(this.out!);
-    src.start(at);
-    this.voices.push({ src, end: at + buf.duration / rate });
+  private source(sample: number): AudioBufferSourceNode | null {
+    const buffer = this.loaded!.buffers[sample];
+    return buffer && new AudioBufferSourceNode(this.audio()!, { buffer });
   }
 
-  /** Stops every sound playing or scheduled. */
-  private halt(): void {
-    this.anchor = null;
-    for (const v of this.voices) {
-      try {
-        v.src.stop();
-      } catch {
-        // never started
-      }
-    }
-    this.voices = [];
+  private hit({ time, sample, volume }: Hit): void {
+    const now = this.audio()!.currentTime;
+    const at = this.heard(time);
+    const source = volume > 0 && at > now - TOO_LATE / 1000 ? this.source(sample) : null;
+    if (!source) return;
+    source.playbackRate.value = this.rate * this.loaded!.pitches[sample];
+    this.play(source, volume, Math.max(now, at));
+  }
+
+  /** `from`: where in the song it's taken up. */
+  private loop({ time, end, sample, volume, pitch }: Loop, from = time): void {
+    const now = this.audio()!.currentTime;
+    const [at, over] = [Math.max(now, this.heard(from)), this.heard(end)];
+    const source = volume > 0 && over > at ? this.source(sample) : null;
+    if (!source) return;
+    source.loop = true;
+    const { playbackRate } = source;
+    const rising = pitch.until > from;
+    const risen = rising ? Math.max(0, (from - time) / (pitch.until - time)) : 1;
+    playbackRate.setValueAtTime((pitch.from + (pitch.to - pitch.from) * risen) * this.rate, at);
+    if (rising) playbackRate.linearRampToValueAtTime(pitch.to * this.rate, Math.max(at, this.heard(pitch.until)));
+    this.play(source, volume, at, over);
   }
 }
 

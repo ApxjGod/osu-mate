@@ -1,61 +1,51 @@
-/* charts.ts — chart data shared by the chart panel and the fullscreen playfield: small caches (charts, dans at rates),
- * pattern names, lookups over the flat note/timing arrays, and lazer's scroll speed. */
+/* charts.ts: difficulties' charts, and what they're worth at other speeds. What was asked for once is kept
+ * for a while. */
 import { api } from "./api";
-import { chartModsKey, type ChartMods } from "./mods";
-import { store } from "./store";
-import type { ChartData, DanRating, Msd, MsdSkill, PatternName } from "./types";
 import { t } from "./i18n";
+import { chartModsKey, type ChartMods } from "./mods";
+import type { ChartData, DanRating, Msd, MsdSkill, PatternName } from "./types";
+import { firstOut } from "../ui/keep";
 
-const cache = new Map<string, Promise<ChartData>>();
+/** Answers by what was asked, but no errors: those are worth another try. */
+class Asked<T> {
+  private readonly answers = new Map<string, Promise<T>>();
 
-/** A difficulty's chart, with the mods that change it (Easy, Hard Rock, Mirror) if any. */
-export function loadChart(id: string, mods?: ChartMods): Promise<ChartData> {
-  const modKey = mods ? chartModsKey(mods) : "";
-  const key = modKey ? `${id}+${modKey}` : id;
-  let p = cache.get(key);
-  if (!p) {
-    p = api.getChart(id, modKey ? mods : undefined);
-    p.catch(() => cache.delete(key));
-    cache.set(key, p);
-    if (cache.size > 24) cache.delete(cache.keys().next().value!);
+  constructor(private readonly most: number) {}
+
+  get(key: string, ask: () => Promise<T>): Promise<T> {
+    return firstOut(this.answers, key, this.most, () => {
+      const answer = ask();
+      answer.catch(() => this.answers.get(key) === answer && this.answers.delete(key));
+      return answer;
+    });
   }
-  return p;
 }
 
-const danCache = new Map<string, Promise<DanRating | null>>();
+const charts = new Asked<ChartData>(24);
+const dans = new Asked<DanRating | null>(200);
+const msds = new Asked<Msd | null>(200);
 
-/** The dan at a clock rate: 1× comes with the chart, other rates are asked for once each. */
-export function danAt(mapId: string, d: ChartData, rate: number): Promise<DanRating | null> {
-  if (Math.abs(rate - 1) < 1e-6) return Promise.resolve(d.dan ?? null);
-  const key = `${mapId}@${rate.toFixed(2)}`;
-  let p = danCache.get(key);
-  if (!p) {
-    p = api.getDan(mapId, rate);
-    p.catch(() => danCache.delete(key));
-    danCache.set(key, p);
-    if (danCache.size > 200) danCache.delete(danCache.keys().next().value!);
-  }
-  return p;
+/** `mods`: those that make another chart of it, such as Mirror. */
+export function loadChart(mapId: string, mods?: ChartMods): Promise<ChartData> {
+  const changed = mods && chartModsKey(mods);
+  return charts.get(`${mapId}+${changed ?? ""}`, () => api.getChart(mapId, changed ? mods : undefined));
 }
 
-const msdCache = new Map<string, Promise<Msd | null>>();
+const normalSpeed = (rate: number): boolean => Math.abs(rate - 1) < 0.001;
 
-/** Etterna's MSD at a rate: 1× comes with the chart, other rates are asked for (and kept). */
-export function msdAt(mapId: string, d: ChartData, rate: number): Promise<Msd | null> {
-  if (Math.abs(rate - 1) < 1e-6) return Promise.resolve(d.msd ?? null);
-  const key = `${mapId}@${rate.toFixed(2)}`;
-  let p = msdCache.get(key);
-  if (!p) {
-    p = api.getMsd(mapId, rate);
-    p.catch(() => msdCache.delete(key));
-    msdCache.set(key, p);
-    if (msdCache.size > 200) msdCache.delete(msdCache.keys().next().value!);
-  }
-  return p;
+/** Its dan at a speed. */
+export async function danAt(mapId: string, chart: ChartData, rate: number): Promise<DanRating | null> {
+  return normalSpeed(rate) ? (chart.dan ?? null) : dans.get(`${mapId}@${rate.toFixed(2)}`, () => api.getDan(mapId, rate));
 }
 
-/** The skillsets' names as Etterna shows them. */
-export const MSD_SKILLS: Record<MsdSkill, string> = {
+/** Its MSD, Etterna's difficulty, at a speed. */
+export async function msdAt(mapId: string, chart: ChartData, rate: number): Promise<Msd | null> {
+  return normalSpeed(rate) ? (chart.msd ?? null) : msds.get(`${mapId}@${rate.toFixed(2)}`, () => api.getMsd(mapId, rate));
+}
+
+// ── names ────────────────────────────────────────────────────────────────────
+
+export const MSD_SKILLS = {
   stream: "Stream",
   jumpstream: "Jumpstream",
   handstream: "Handstream",
@@ -63,13 +53,12 @@ export const MSD_SKILLS: Record<MsdSkill, string> = {
   jackspeed: "Jackspeed",
   chordjack: "Chordjack",
   technical: "Technical",
-};
+} as const satisfies Record<MsdSkill, string>;
 
-/** The skillset an MSD comes from most. */
-export function topSkill(m: Msd): MsdSkill {
-  let best: MsdSkill = "stream";
-  for (const k of Object.keys(MSD_SKILLS) as MsdSkill[]) if (m[k] > m[best]) best = k;
-  return best;
+/** What makes it hard most of all. */
+export function topSkill(msd: Msd): MsdSkill {
+  const skills = Object.keys(MSD_SKILLS) as MsdSkill[];
+  return skills.reduce((top, skill) => (msd[skill] > msd[top] ? skill : top));
 }
 
 export const PATTERNS: Record<PatternName, { label: string; hint: string }> = {
@@ -80,42 +69,3 @@ export const PATTERNS: Record<PatternName, { label: string; hint: string }> = {
   jacks: { label: "Jacks", hint: t("The same column hit repeatedly") },
   ln: { label: t("Long notes"), hint: t("Long notes held for most of the time") },
 };
-
-/** First index (multiple of 3) whose time is ≥ t in a flat [time, lane, length] array. */
-export function lowerBound(notes: number[], t: number): number {
-  let lo = 0;
-  let hi = notes.length / 3;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (notes[mid * 3] < t) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo * 3;
-}
-
-/** BPM of the timing section at `t` (song ms), from the flat [time, beat length, meter] array. */
-export function bpmAt(beats: number[], t: number): number {
-  let len = beats[1] ?? 0;
-  for (let i = 0; i < beats.length && beats[i] <= t; i += 3) len = beats[i + 1];
-  return len > 0 ? 60_000 / len : 0;
-}
-
-// ── scroll speed, as lazer has it ─────────────────────────────────────────
-
-export const SCROLL_SPEED_MIN = 1;
-export const SCROLL_SPEED_MAX = 40;
-/** lazer's default when it has never been changed */
-const LAZER_DEFAULT_SPEED = 8;
-
-/** lazer: at scroll speed `s`, a note takes 11485 / s ms (of real time) from the top of the
- * playfield to the judgement line; rate mods scale it with the music. */
-export const scrollTime = (speed: number): number => 11485 / speed;
-
-export function scrollSpeed(): { speed: number; lazer: number; fromLazer: boolean } {
-  const lazer = store.snap?.mania?.scrollSpeed ?? LAZER_DEFAULT_SPEED;
-  const own = store.prefs.scrollSpeed;
-  return own == null ? { speed: lazer, lazer, fromLazer: true } : { speed: own, lazer, fromLazer: false };
-}
-
-/** lazer's "Up" scroll direction: notes rise towards a judgement line at the top. */
-export const scrollUp = (): boolean => store.snap?.mania?.scrollDirection === "Up";

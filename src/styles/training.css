@@ -243,12 +243,6 @@ button.fr-play:hover { background: var(--tint-hover); }
 .skin-vs .ic-pause, .skin-vs.playing .ic-play { display: none; }
 .skin-vs.playing .ic-pause { display: block; }
 
-/* ---------- a second replay beside the first ---------- */
-.fs-ghost { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-size: var(--fs-12); }
-.fs-ghost[hidden] { display: none; }
-.fs-ghost > i { flex: none; width: 12px; height: 12px; border: 2.5px solid #ffb454; border-radius: 50%; }
-.fs-ghost .up { color: var(--success); }
-.fs-ghost .down { color: var(--danger); }
 
 /* ---------- scouting, club, chat ---------- */
 .scout-form { display: flex; gap: 10px; margin: 6px 0 18px; }

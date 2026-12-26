@@ -44,7 +44,7 @@ import { startConsent } from "./lib/consent";
 import { newSinceLastRun } from "./lib/changelog";
 import { openChangelog } from "./views/changelog";
 import { getVersion } from "@tauri-apps/api/app";
-import { mountPlayerBar } from "./player";
+import { mountPlayerBar } from "./views/player-bar";
 import { closeFullscreen, finaleLeft, fullscreenOpen, openFullscreen } from "./views/fullscreen";
 import { follow } from "./lib/tosu-follow";
 import { STATE, type TosuNow } from "./lib/tosu";

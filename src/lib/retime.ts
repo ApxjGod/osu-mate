@@ -1,29 +1,29 @@
-/* retime.ts — where a chart's hitsound goes while a replay plays (lib/hitsounds). */
+/* retime.ts: when a chart's sounds are heard in a replay: as its notes were hit, not when they should have
+ * been. */
+import { firstFrom } from "./sorted";
 
-/** how far a sound and a note may be apart and still belong together, ms */
-const SAME = 2;
+export interface Press {
+  /** when the note should have been hit */
+  note: number;
+  /** when it was; null if never */
+  at: number | null;
+}
 
-/** When a sound at `time` plays under a replay's `hits` (sorted [note time, hit]): when its note
- * was hit, null when the note was never pressed, its own time when no note is there (slider
- * ends, storyboard samples, …). */
-export function retimed(hits: readonly number[], time: number): number | null {
-  // the first note at or after time - SAME
-  let lo = 0;
-  let hi = hits.length / 2;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (hits[mid * 2] < time - SAME) lo = mid + 1;
-    else hi = mid;
-  }
-  // notes at the same time (chords) can't be told apart: the sound comes with the first of them
-  // pressed, and not at all when none was
-  let found = false;
-  let best = NaN;
-  for (let i = lo; i < hits.length / 2 && hits[i * 2] <= time + SAME; i++) {
-    found = true;
-    const at = hits[i * 2 + 1];
-    if (!Number.isNaN(at) && (Number.isNaN(best) || at < best)) best = at;
-  }
-  if (!found) return time;
-  return Number.isNaN(best) ? null : best;
+/** a sound this close to a note belongs to it, ms */
+const CLOSE = 2;
+
+/** Tells when a sound is heard: null for not at all. Those that belong to no note, such as a slider's end or
+ * a storyboard's, stay where they are. */
+export function heardAt(presses: readonly Press[]): (time: number) => number | null {
+  const sorted = [...presses].sort((a, b) => a.note - b.note);
+  const notes = sorted.map(({ note }) => note);
+  return (time) => {
+    const from = firstFrom(notes, time - CLOSE);
+    let to = from;
+    while (notes[to] <= time + CLOSE) to++;
+    if (from === to) return time;
+    // which of a chord's notes it belongs to can't be told: it comes with the first
+    const hit = sorted.slice(from, to).flatMap(({ at }) => (at === null ? [] : [at]));
+    return hit.length ? Math.min(...hit) : null;
+  };
 }

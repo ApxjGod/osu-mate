@@ -85,9 +85,14 @@ export const chart: Record<string, string> = {
   "round {n}": "Runde {n}",
   "{rate}× of {to}×": "{rate}× von {to}×",
   "stop looping": "Schleife beenden",
-  "Drag across the graph to loop a part": "Zieh über den Graphen, um einen Teil zu wiederholen",
 
   // replays
+  "About the playfield": "Über das Spielfeld",
+  "Panel (H)": "Seitenleiste (H)",
+  "Panel": "Seitenleiste",
+  "Cover behind it": "Cover dahinter",
+  "Drag across the timeline to loop a part": "Zieh über die Zeitleiste, um einen Teil zu wiederholen",
+  "{n} replay|{n} replays": "{n} Replay|{n} Replays",
   "Played by": "Gespielt von",
   "Who plays it": "Wer es spielt",
   "Judged the way osu!lazer judges it now. Scores from before mid-2025 were judged with older hit windows, so they can come out a little different here.":
@@ -115,8 +120,6 @@ export const chart: Record<string, string> = {
   "Couldn't ask osu!: {error}": "osu! ließ sich nicht fragen: {error}",
   "This replay is of another ruleset.": "Dieses Replay ist aus einem anderen Spielmodus.",
   "Couldn't read the replay: {error}": "Das Replay ließ sich nicht lesen: {error}",
-  "{n} replay in lazer|{n} replays in lazer": "{n} Replay in lazer|{n} Replays in lazer",
-  "no replays in lazer": "keine Replays in lazer",
   "{ms} ms on average": "{ms} ms im Schnitt",
 
   // goals

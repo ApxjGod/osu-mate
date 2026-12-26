@@ -13,7 +13,7 @@ import { back, canGoBack } from "../lib/router";
 import { patternAt } from "../lib/score-review";
 import { store } from "../lib/store";
 import type { ChartData, MapRow } from "../lib/types";
-import { claimContentArt } from "../player";
+import { claimContentArt } from "../ui/content-art";
 import { icon } from "../ui/icons";
 import { toast } from "../ui/controls";
 import { openSet } from "./actions";

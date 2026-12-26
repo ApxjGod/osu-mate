@@ -16,6 +16,7 @@ export const player: Record<string, string> = {
   Unmute: "Ton an",
   Volume: "Lautstärke",
   "Close player": "Player schließen",
+  "Next: {title}": "Als Nächstes: {title}",
 
   // fullscreen
   "osu!, osu!taiko, osu!catch and osu!mania": "osu!, osu!taiko, osu!catch und osu!mania",

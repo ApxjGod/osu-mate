@@ -34,6 +34,8 @@ export const DEFAULT_PREFS: UiPrefs = {
   playfieldSkin: null,
   modeSkins: {},
   hitsoundVolume: 0.6,
+  fieldCover: 0.26,
+  fieldSide: true,
   launchClient: "lazer",
   fullscreenMode: "visual",
   visualizer: {

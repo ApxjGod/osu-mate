@@ -19,7 +19,7 @@ import { back, canGoBack, go } from "../lib/router";
 import { judge, rateHint, review, type LossStretch, type Review } from "../lib/score-review";
 import { events, store } from "../lib/store";
 import type { ChartData, LivePlay, MapRow } from "../lib/types";
-import { claimContentArt } from "../player";
+import { claimContentArt } from "../ui/content-art";
 import { icon } from "../ui/icons";
 import { toast } from "../ui/controls";
 import { openSet } from "./actions";
