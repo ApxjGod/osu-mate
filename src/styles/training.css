@@ -301,14 +301,11 @@ button.fr-play:hover { background: var(--tint-hover); }
 .in-months b { flex: none; margin-bottom: 4px; color: var(--t2); font-size: var(--fs-10); font-weight: 600; }
 /* what the number above and the month below take is left out, or the tallest would be squeezed */
 .in-months.tall i { flex: none; height: calc((100% - 42px) * var(--h)); }
-.hist-activity .in-months.tall { margin: 10px 0 0; }
 .in-saved { margin-bottom: 14px; padding-top: 14px; border-top: 1px solid var(--stroke-dim); }
 .in-saved h3 { margin: 0 0 10px; color: var(--t3); font-size: var(--fs-12); font-weight: 600; }
 /* every month since the first: thin bars, years written where they start */
 .in-months.many { gap: 2px; }
 .in-months.many i { height: calc((100% - 24px) * var(--h)); border-radius: 3px 3px 1px 1px; }
 .in-months.many small { height: 14px; overflow: visible; white-space: nowrap; text-align: left; }
-.hist-activity .panel-head { gap: 12px; }
-.hist-activity .meta-line { margin-left: auto; }
 .br-skins .card-act { display: flex; gap: 6px; }
 .skin-try-get { display: flex; }

@@ -131,7 +131,7 @@ const PARTS: [selector: string, gesture: (el: Element, delay: number) => Animati
   [".view-title, .set-title, .bt-title, .section-title, .profile-who h2, .profile-panel-head h2", unmask],
   [".view-sub, .set-kicker, .set-artist, .bt .label-caps, .profile-stat > span", bar],
   [".bt-cover, .set-hero-art, .profile-hero, .card-art, .profile-fav-cover", uncover],
-  [".bt, .hist-tile, .profile-modes, .profile-stat, .profile-tabs, .profile-panel, .diff, .details-grid > .panel", lift],
+  [".bt, .figures, .calendar, .profile-modes, .profile-stat, .profile-tabs, .profile-panel, .diff, .details-grid > .panel", lift],
   [".shelf-track", fan],
 ];
 const ANY = PARTS.map(([s]) => s).join(",");
