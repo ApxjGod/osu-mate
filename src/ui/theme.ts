@@ -7,15 +7,16 @@ import { firstOut } from "./keep";
 import { softArt, softArtByHand } from "./soft-art";
 import { clamp } from "./tween";
 
+/** What there is to choose from: osu!mate's own first, then once around the wheel. */
 export const ACCENT_PRESETS = [
-  { label: t("Violet"), color: "#8b7cff" },
-  { label: t("Magenta"), color: "#e040fb" },
-  { label: t("Pink"), color: "#ff66aa" },
-  { label: t("Coral"), color: "#ff7a5c" },
-  { label: t("Amber"), color: "#f0a63a" },
-  { label: t("Lime"), color: "#8bd450" },
-  { label: t("Teal"), color: "#39c5bb" },
-  { label: t("Sky"), color: "#4fa8ff" },
+  { label: t("Violet"), color: DEFAULT_ACCENT },
+  { label: t("Berry"), color: "#d65cf0" },
+  { label: t("Rose"), color: "#ff6f9f" },
+  { label: t("Flame"), color: "#ff7648" },
+  { label: t("Honey"), color: "#f2b340" },
+  { label: t("Leaf"), color: "#7fcf5a" },
+  { label: t("Mint"), color: "#3fd0a4" },
+  { label: t("Ice"), color: "#55b4ff" },
 ];
 
 const hex = (colour: Rgb): string => `#${colour.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;

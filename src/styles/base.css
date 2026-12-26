@@ -21,8 +21,8 @@ a { color: var(--accent-ink); text-decoration: none; }
 hr { height: 1px; margin: 14px 0; border: 0; background: var(--stroke-dim); }
 img { -webkit-user-drag: none; }
 ::selection { background: color-mix(in srgb, var(--accent) 42%, transparent); color: #fff; }
-:focus { outline: none; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:where(:focus) { outline: none; }
+:where(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 button { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: default; -webkit-tap-highlight-color: transparent; }
 button:disabled { opacity: .4; pointer-events: none; }
@@ -40,7 +40,8 @@ button:disabled { opacity: .4; pointer-events: none; }
 ::-webkit-scrollbar-thumb:is(:hover, :active) { border-width: 1px; background-color: rgb(var(--ink) / .38); }
 
 /* ---------- Text ---------- */
-:is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, .field) {
+/* weak, so that any class can change them */
+:where(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, .field) {
   min-width: 0;
   height: 32px;
   padding: 0 11px;
@@ -56,8 +57,8 @@ button:disabled { opacity: .4; pointer-events: none; }
 }
 [contenteditable] { user-select: text; }
 textarea { height: auto; padding-block: 9px; line-height: 1.5; resize: vertical; }
-:is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea):hover { background: var(--fill-mod); }
-:is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, .field):focus { background: var(--fill-mod); box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 3px var(--accent-dim); }
+:where(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea):hover { background: var(--fill-mod); }
+:where(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, .field):focus { background: var(--fill-mod); box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 3px var(--accent-dim); }
 :is(input, textarea)::placeholder { color: var(--t3); opacity: 1; }
 :is(input, textarea):disabled { opacity: .45; }
 input[type="number"] { font-variant-numeric: tabular-nums; -moz-appearance: textfield; }

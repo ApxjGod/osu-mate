@@ -7,7 +7,8 @@ import { icon, type IconName } from "../ui/icons";
 import { launchHtml } from "../ui/osu-launch";
 import { softArtByHand } from "../ui/soft-art";
 
-const MARK = `<svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="15" width="4" height="2.6" rx="1.3"/><rect x="8" y="11" width="4" height="2.6" rx="1.3"/><rect x="13" y="7" width="4" height="2.6" rx="1.3"/><rect x="18" y="3" width="4" height="6.6" rx="1.6" opacity=".45"/><rect x="18" y="7" width="4" height="2.6" rx="1.3"/><rect x="2" y="20" width="21" height="1.2" rx=".6" opacity=".35"/></svg>`;
+/** Two hit circles that share a part, as in the app's icon. */
+const MARK = `<svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><circle class="mark-mate" cx="15.5" cy="12" r="7"/><circle cx="8.5" cy="12" r="7"/><path d="M12 5.94a7 7 0 0 1 0 12.12a7 7 0 0 1 0-12.12z"/></svg>`;
 
 /** The menu's entries: pages, and the one that opens a window. */
 export type Place = Extract<Route["name"], "library" | "training" | "insights" | "friends" | "history" | "skills" | "browse" | "pp-farm" | "pools" | "care" | "settings">;

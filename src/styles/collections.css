@@ -76,8 +76,8 @@ body.has-player .dock { bottom: calc(var(--player-h) + 14px); }
 @keyframes dock-catch { 40% { transform: scale(.9); background: var(--accent); } }
 
 /* ---------- several into one ---------- */
-.combine { display: flex; flex-direction: column; width: min(460px, calc(100vw - 40px)); max-height: min(640px, calc(100vh - 80px)); padding: 24px; }
-.combine h2 { margin: 0 0 4px; font-size: var(--fs-20); font-weight: 700; letter-spacing: -.025em; }
+.combine { display: flex; flex-direction: column; width: min(460px, 100%); max-height: min(640px, 100%); }
+.combine-body { display: flex; flex-direction: column; min-height: 0; }
 .combine p { margin: 0 0 14px; color: var(--t2); font-size: var(--fs-13); }
 .combine-list { flex: 1; min-height: 60px; margin: 0 -8px; overflow-y: auto; scrollbar-width: none; }
 .combine-row { display: flex; margin-bottom: 2px; align-items: center; gap: 14px; padding: 7px 12px 7px 10px; border-radius: 14px; cursor: pointer; transition: background .2s; animation: combine-row-in .4s var(--ease-out) backwards; animation-delay: calc(var(--i) * 22ms); }
@@ -89,7 +89,7 @@ body.has-player .dock { bottom: calc(var(--player-h) + 14px); }
 .combine-count, .combine-sum { color: var(--t2); font-size: var(--fs-12); }
 .combine-title { height: 40px; margin: 14px 0 16px; padding: 0 14px; border: 0; border-radius: 12px; outline: 0; background: var(--fill-mod); color: var(--t1); font: inherit; font-size: var(--fs-14); }
 .combine-title:focus { box-shadow: inset 0 0 0 1.5px var(--accent-line); }
-.combine footer { display: flex; align-items: center; gap: 8px; }
+.combine .dialog-actions { align-items: center; margin-top: 0; }
 .combine-sum { flex: 1; }
 
 @media (prefers-reduced-motion: reduce) { .dock, .dock-tile, .combine-row { animation: none; } }

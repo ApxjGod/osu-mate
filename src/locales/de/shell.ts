@@ -55,13 +55,6 @@ export const shell: Record<string, string> = {
 
   // accent colours
   Violet: "Violett",
-  Magenta: "Magenta",
-  Pink: "Pink",
-  Coral: "Koralle",
-  Amber: "Bernstein",
-  Lime: "Limette",
-  Teal: "Petrol",
-  Sky: "Himmelblau",
 
   // starting osu!, closing lazer (ui/osu-launch)
   "Pick which osu! to start": "Wähl, welches osu! starten soll",
@@ -72,4 +65,11 @@ export const shell: Record<string, string> = {
   "osu!stable didn't close, maybe it's asking you something.": "osu!stable ging nicht zu, vielleicht fragt es dich etwas.",
   "Closing…": "Wird geschlossen…",
   "osu!lazer didn't close. Maybe it's asking you something, for example because of downloads.": "osu!lazer ging nicht zu. Vielleicht fragt es dich etwas, zum Beispiel wegen Downloads.",
+  Berry: "Beere",
+  Rose: "Rose",
+  Flame: "Flamme",
+  Honey: "Honig",
+  Leaf: "Blatt",
+  Mint: "Minze",
+  Ice: "Eis",
 };

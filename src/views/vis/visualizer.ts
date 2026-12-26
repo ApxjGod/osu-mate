@@ -32,14 +32,14 @@ export const STYLES: { id: VisStyle; name: string; make: () => Draw }[] = [
 ];
 const styleOf = (id: VisStyle) => STYLES.find((style) => style.id === id) ?? STYLES[0];
 
-/** Pairs of colours to choose from. */
+/** Two colours that go together. They're remembered by their place here, so new ones go to the end. */
 export const PAIRS: { a: string; b: string; name: string }[] = [
-  { a: "#ff5f8f", b: "#ffb86b", name: t("Pink and orange") },
-  { a: "#4fe3c1", b: "#3d8bff", name: t("Teal and blue") },
-  { a: "#b8ff5c", b: "#2fd27a", name: t("Lime and green") },
-  { a: "#ff6b5b", b: "#ffd36b", name: t("Red and yellow") },
-  { a: "#a98bff", b: "#ff7ad9", name: t("Purple and pink") },
-  { a: "#e9e9ee", b: "#8a8a96", name: t("White and grey") },
+  { a: "#ff6a88", b: "#ffc163", name: t("Sunset") },
+  { a: "#45dcc8", b: "#4a86ff", name: t("Lagoon") },
+  { a: "#c6f04f", b: "#35c98a", name: t("Meadow") },
+  { a: "#ff5247", b: "#ffa63d", name: t("Ember") },
+  { a: "#9a86ff", b: "#ff82cf", name: t("Orchid") },
+  { a: "#f1f2ff", b: "#7f88a8", name: t("Moonlight") },
 ];
 
 /** seconds a finale takes before the score may cover it */

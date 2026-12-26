@@ -9,7 +9,7 @@ import { t, tn } from "../lib/i18n";
 import { go } from "../lib/router";
 import { store } from "../lib/store";
 import type { OwnCollection } from "../lib/types";
-import { closeAnimated, openMenu, toast, uiPrompt, type MenuEntry } from "../ui/controls";
+import { openDialog, openMenu, uiPrompt, type MenuEntry } from "../ui/controls";
 import { coverFan, dropBrokenCovers } from "../ui/cover-fan";
 import { checkCollector, collectorOf, copyCollectionCode } from "./shared-collection";
 
@@ -118,78 +118,50 @@ export function collectionsMenu(at: Anchor, made: (id: string) => void): void {
 // ── several into one ───────────────────────────────────────────────────────
 
 function combineWindow(ticked: string[], made: (id: string | null) => void): void {
-  const picked = new Set(ticked);
-  const back = document.createElement("div");
-  back.className = "modal-backdrop dialog-backdrop";
-  back.innerHTML = `
-    <form class="modal-panel combine" role="dialog" aria-modal="true" aria-label="${t("Combine collections")}">
-      <h2>${t("Combine collections")}</h2>
+  const all = ownCollections();
+  const rows = all.map((collection, i) => {
+    const maps = collectionMaps(collection);
+    return `
+      <label class="combine-row" style="--i:${Math.min(i, 12)}">
+        <input type="checkbox"${ticked.includes(collection.id) ? " checked" : ""}>
+        ${coverFan(maps)}<span class="combine-name">${esc(collection.name)}</span><span class="combine-count num">${num(maps.size)}</span>
+      </label>`;
+  });
+  const { body, panel, yes, close } = openDialog({
+    title: t("Combine collections"),
+    name: "combine",
+    html: `
       <p>${t("Tick the ones to put together. They stay as they are.")}</p>
-      <div class="combine-list">${ownCollections().map((c, i) => {
-        const maps = collectionMaps(c);
-        return `<label class="combine-row" style="--i:${Math.min(i, 12)}">
-          <input type="checkbox" value="${esc(c.id)}"${picked.has(c.id) ? " checked" : ""}>
-          ${coverFan(maps)}<span class="combine-name">${esc(c.name)}</span><span class="combine-count num">${num(maps.size)}</span>
-        </label>`;
-      }).join("")}</div>
-      <input class="combine-title" type="text" maxlength="100" spellcheck="false" autocomplete="off" placeholder="${t("Name")}" aria-label="${t("Name")}">
-      <footer>
-        <output class="combine-sum" aria-live="polite"></output>
-        <button class="btn btn-ghost" type="button">${t("Cancel")}</button>
-        <button class="btn btn-primary" type="submit">${t("Combine")}</button>
-      </footer>
-    </form>`;
-  const form = back.querySelector("form")!;
-  const title = back.querySelector<HTMLInputElement>(".combine-title")!;
-  const sum = back.querySelector("output")!;
-  const submit = back.querySelector<HTMLButtonElement>("[type=submit]")!;
-  let ownTitle = false;
+      <div class="combine-list">${rows.join("")}</div>
+      <input class="combine-title" type="text" maxlength="100" spellcheck="false" autocomplete="off" placeholder="${t("Name")}" aria-label="${t("Name")}">`,
+    more: `<output class="combine-sum" aria-live="polite"></output>`,
+    yes: { label: t("Combine"), run: () => void combine() },
+  });
+  const boxes = [...body.querySelectorAll<HTMLInputElement>("[type=checkbox]")];
+  const title = body.querySelector<HTMLInputElement>(".combine-title")!;
+  const sum = panel.querySelector("output")!;
+  /** as long as it isn't typed, the name is made of the others */
+  let typed = false;
 
-  // in the order they're listed, not ticked
-  const chosen = (): OwnCollection[] => ownCollections().filter((c) => picked.has(c.id));
-  const update = () => {
-    const from = chosen();
-    const maps = new Set(from.flatMap((c) => [...collectionMaps(c)]));
-    const twice = from.reduce((n, c) => n + collectionMaps(c).size, 0) - maps.size;
-    sum.textContent = from.length < 2 ? t("Tick at least two") : [tn(maps.size, "{n} difficulty", "{n} difficulties"), ...(twice ? [t("{n} in more than one", { n: num(twice) })] : [])].join(" · ");
-    if (!ownTitle) title.value = [...from.map((c) => c.name).join(" + ")].slice(0, 100).join("");
-    submit.disabled = from.length < 2 || !title.value.trim();
-  };
-  const close = () => {
-    document.removeEventListener("keydown", onKey, true);
-    closeAnimated(back);
-  };
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key !== "Escape") return;
-    e.preventDefault();
-    e.stopPropagation();
+  const chosen = (): OwnCollection[] => all.filter((_, i) => boxes[i].checked);
+  function show(): void {
+    const parts = chosen();
+    const maps = parts.flatMap((part) => [...collectionMaps(part)]);
+    const different = new Set(maps).size;
+    const twice = maps.length - different;
+    if (!typed) title.value = [...parts.map(({ name }) => name).join(" + ")].slice(0, 100).join("");
+    const counted = tn(different, "{n} difficulty", "{n} difficulties");
+    sum.textContent = parts.length < 2 ? t("Tick at least two") : twice ? `${counted} · ${t("{n} in more than one", { n: num(twice) })}` : counted;
+    yes!.disabled = parts.length < 2 || !title.value.trim();
+  }
+  async function combine(): Promise<void> {
+    const [parts, name] = [chosen(), title.value.trim()];
     close();
-  };
-
-  dropBrokenCovers(back);
-  form.addEventListener("change", (e) => {
-    const box = e.target as HTMLInputElement;
-    if (box.type !== "checkbox") return;
-    if (box.checked) picked.add(box.value);
-    else picked.delete(box.value);
-    update();
-  });
-  title.addEventListener("input", () => {
-    ownTitle = !!title.value;
-    submit.disabled = chosen().length < 2 || !title.value.trim();
-  });
-  form.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (submit.disabled) return;
-    const from = chosen();
-    if (from.length < 2) return void toast(t("Tick at least two"));
-    close();
-    void combineCollections(from, title.value.trim()).then(made);
-  });
-  back.querySelector("footer .btn-ghost")!.addEventListener("click", close);
-  back.addEventListener("pointerdown", (e) => e.target === back && close());
-  document.addEventListener("keydown", onKey, true);
-  document.body.append(back);
-  update();
-  back.querySelector<HTMLElement>("input:not(:checked)")?.focus();
+    made(await combineCollections(parts, name));
+  }
+  title.addEventListener("input", () => (typed = title.value !== ""));
+  panel.addEventListener("input", show);
+  dropBrokenCovers(body);
+  show();
+  boxes.find((box) => !box.checked)?.focus();
 }

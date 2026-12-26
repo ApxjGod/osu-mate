@@ -161,13 +161,13 @@
     "version": "1.5.14",
     "date": "2026-12-04",
     "en": [
-      "Changed: Rebranded the app as osu!mate. Sign-in uses the osu!mate Cloudflare OAuth Worker; osu! profile and score requests go directly to osu!. Updates are served from signed GitHub Releases.",
+      "Changed: Sign-in uses the osu!mate Cloudflare OAuth Worker; osu! profile and score requests go directly to osu!. Updates are served from signed GitHub Releases.",
       "Removed: old online services, cloud score and collection sync, remote mirror-control checks, and startup telemetry. Cached score history stays on this PC.",
       "New: Browse skins with previews and creator links, practice pp maps, use saved filters and recently viewed items, and share practice lists. Discord presence shows the current map, cover, pp, and play timer.",
       "Changed: History separates your osu! profile play total from the score records available on this PC and from osu!. Activity days are calculated from those available score records."
     ],
     "de": [
-      "Geändert: Die App heißt jetzt osu!mate. Die Anmeldung läuft über den Cloudflare-OAuth-Worker von osu!mate; Profil- und Score-Anfragen gehen direkt an osu!. Updates kommen aus signierten GitHub-Releases.",
+      "Geändert: Die Anmeldung läuft über den Cloudflare-OAuth-Worker von osu!mate; Profil- und Score-Anfragen gehen direkt an osu!. Updates kommen aus signierten GitHub-Releases.",
       "Entfernt: alte Online-Dienste, Cloud-Synchronisierung von Scores und Sammlungen, entfernte Mirror-Steuerung und Start-Telemetrie. Gespeicherte Score-Verläufe bleiben auf diesem PC.",
       "Neu: Skins mit Vorschau und Creator-Links durchstöbern, PP-Maps zum Üben finden, Filter und zuletzt angesehene Inhalte speichern und Übungslisten teilen. Discord zeigt Map, Cover, pp und Spieltimer.",
       "Geändert: Die History zeigt die Spielanzahl aus deinem osu!-Profil getrennt von den Scores auf diesem PC und von osu!. Aktivitätstage berechnen sich aus diesen verfügbaren Score-Einträgen."
