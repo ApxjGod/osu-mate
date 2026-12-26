@@ -1,5 +1,19 @@
 [
   {
+    "version": "1.8.3",
+    "date": "2026-12-26",
+    "en": [
+      "New: Try a skin you downloaded before you add it to osu!: \"Try a skin file\" in the menu of Browse, or \"Open a downloaded skin\" where a skin can't play.",
+      "Changed: Skins that can only be downloaded on their page say so, and what to do next.",
+      "Changed: No song plays while there's only a picture of a skin."
+    ],
+    "de": [
+      "Neu: Probiere einen heruntergeladenen Skin aus, bevor du ihn zu osu! hinzufügst: „Skin-Datei ausprobieren“ im Menü von Entdecken oder „Heruntergeladenen Skin öffnen“, wo ein Skin nicht spielen kann.",
+      "Geändert: Skins, die man nur auf ihrer Seite herunterladen kann, sagen das jetzt, und wie es weitergeht.",
+      "Geändert: Es läuft kein Song, solange es von einem Skin nur ein Bild gibt."
+    ]
+  },
+  {
     "version": "1.8.2",
     "date": "2026-12-26",
     "en": [
