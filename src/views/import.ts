@@ -83,12 +83,10 @@ async function findPlayed(): Promise<void> {
     played.read = read;
     open?.draw();
   });
-  try {
-    const found = await api.findPlayedSets();
-    played = { state: "found", read: found.read, found };
-  } catch (e) {
-    played = { state: "error", read: 0, error: asApiError(e).message };
-  }
+  played = await api.findPlayedSets().then(
+    (found): typeof played => ({ state: "found", read: found.read, found }),
+    (why): typeof played => ({ state: "error", read: 0, error: asApiError(why).message }),
+  );
   off();
   open?.draw();
 }
@@ -287,11 +285,8 @@ class AddWindow {
   // ── osu!lazer ────────────────────────────────────────────────────────────
 
   private async ask(): Promise<void> {
-    try {
-      this.status = await api.lazerImportStatus();
-    } catch (e) {
-      this.status = { ready: false, reason: null, message: asApiError(e).message, version: null, tested: false, running: false, testedVersions: [], unfinished: 0 };
-    }
+    this.status = await api.lazerImportStatus().catch((why): LazerImportStatus =>
+      ({ ready: false, running: false, tested: false, version: null, testedVersions: [], unfinished: 0, reason: null, message: asApiError(why).message }));
     if (open === this) this.draw();
   }
 

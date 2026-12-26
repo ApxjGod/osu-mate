@@ -47,11 +47,9 @@ function updates(): RowParts {
 
 /** Going online shows the terms first; going offline also logs out of osu!. */
 async function setOnline(on: boolean, input: HTMLInputElement): Promise<void> {
-  if (on) {
-    input.checked = false;
-    input.checked = await needOnline();
-    return;
-  }
+  // the switch stays off until the terms are agreed to
+  input.checked = false;
+  if (on) return void (input.checked = await needOnline());
   const sure = !loggedIn() || (await uiConfirm(t("Turn online features off? osu!mate will log out of osu! on this PC."), { title: t("Online features and downloads"), confirmLabel: t("Turn them off") }));
   input.checked = !sure;
   if (!sure) return;

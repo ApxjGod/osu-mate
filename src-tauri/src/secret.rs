@@ -5,8 +5,8 @@
 use std::io;
 
 const SEAL: &[u8] = b"osu-mate-sealed-1\n";
-/// Files sealed before 1.8 begin with this one.
-const OLDER_SEAL: &[u8] = b"fumen-sealed-1\n";
+/// How a sealed file's first line ends. Before 1.8 it began with another name.
+const SEALED: &[u8] = b"-sealed-1";
 
 pub fn seal(secret: &[u8]) -> io::Result<Vec<u8>> {
     let mut file = SEAL.to_vec();
@@ -16,9 +16,9 @@ pub fn seal(secret: &[u8]) -> io::Result<Vec<u8>> {
 
 /// What's in a file, and if it was sealed: the first versions didn't. None if it isn't this user's.
 pub fn open(file: &[u8]) -> Option<(Vec<u8>, bool)> {
-    let locked = [SEAL, OLDER_SEAL].iter().find_map(|seal| file.strip_prefix(*seal));
-    let Some(locked) = locked else { return Some((file.to_vec(), false)) };
-    system::unlock(locked).map(|secret| (secret, true)).ok()
+    let line = file.iter().take(40).position(|byte| *byte == b'\n').map(|end| file.split_at(end));
+    let Some((_, locked)) = line.filter(|(name, _)| name.ends_with(SEALED)) else { return Some((file.to_vec(), false)) };
+    system::unlock(&locked[1..]).map(|secret| (secret, true)).ok()
 }
 
 #[cfg(windows)]
@@ -78,7 +78,7 @@ mod tests {
     #[test]
     fn older_files_still_open() {
         assert_eq!(open(TOKEN), Some((TOKEN.to_vec(), false)));
-        let sealed = [OLDER_SEAL, &system::lock(TOKEN).unwrap()].concat();
+        let sealed = [&b"before-sealed-1\n"[..], &system::lock(TOKEN).unwrap()].concat();
         assert_eq!(open(&sealed), Some((TOKEN.to_vec(), true)));
     }
 

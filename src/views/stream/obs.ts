@@ -159,10 +159,8 @@ export function testClip(): void {
 const address = (): string | null => (wanted()?.connect ? `ws://127.0.0.1:${wanted().port || PORT}` : null);
 
 /** It's kept encrypted by Rust; "" for none. */
-export async function setObsPassword(password: string): Promise<void> {
-  await invoke("obs_password_set", { password: password || null });
-  obs.use(address());
-}
+export const setObsPassword = (password: string): Promise<void> =>
+  invoke<void>("obs_password_set", { password: password || null }).then(() => obs.use(address()));
 
 export function initObsControl(): void {
   let [linked, scenes] = [null as string | null, ""];

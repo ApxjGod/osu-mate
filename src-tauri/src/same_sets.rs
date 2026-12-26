@@ -141,10 +141,8 @@ fn describe(mut sets: Vec<&Known>) -> Group {
         "stable-copy"
     } else if repeated(sets.iter().filter_map(|set| set.info.online_id)) > 0 {
         "same-set"
-    } else if shared > 0 {
-        "shared"
     } else {
-        "reupload"
+        ["reupload", "shared"][usize::from(shared > 0)]
     };
     sets.sort_by_key(|set| std::cmp::Reverse(set.info.added));
     Group { kind, sets: sets.into_iter().map(|set| set.info.id.clone()).collect(), shared }

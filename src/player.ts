@@ -326,9 +326,8 @@ class Player {
   }
 
   setPitch(on: boolean): void {
-    if (on === this.pitch) return;
-    this.pitch = on;
-    this.audio.preservesPitch = !on;
+    if (this.pitch === on) return;
+    this.audio.preservesPitch = !(this.pitch = on);
     this.bus.emit("pitch", on);
     // the speed has another name with it
     this.bus.emit("rate", this.rate);

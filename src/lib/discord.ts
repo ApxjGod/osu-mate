@@ -23,24 +23,25 @@ class Presence {
 
   init(): void {
     if (!isTauri) return;
-    const update = (): void => (store.prefs.discord ? this.start() : this.stop());
+    const update = (): void => this.show(!!store.prefs.discord);
     update();
     events.on("prefs", (changed) => {
       if ("discord" in changed) update();
     });
   }
-  private start(): void {
-    if (this.timer) return;
+  private show(on: boolean): void {
+    if (on === !!this.timer) return on ? undefined : this.say(null);
+    if (!on) {
+      window.clearInterval(this.timer);
+      this.timer = 0;
+      tosu.close(this);
+      return this.say(null);
+    }
     // also when osu! isn't followed otherwise
     tosu.open(this);
-    this.timer = window.setInterval(() => void this.look(), EVERY);
-    void this.look();
-  }
-  private stop(): void {
-    clearInterval(this.timer);
-    this.timer = 0;
-    tosu.close(this);
-    this.say(null);
+    const look = (): void => void this.look();
+    this.timer = window.setInterval(look, EVERY);
+    look();
   }
 
   private async look(): Promise<void> {

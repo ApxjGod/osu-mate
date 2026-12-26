@@ -13,13 +13,12 @@ use std::sync::{Mutex, RwLock};
 const GAME: &str = "osu.Game.dll";
 
 /// For messages: where it's looked for.
-pub const INSTALL_HINT: &str = if cfg!(target_os = "macos") {
-    "Applications as osu!.app"
-} else if cfg!(target_os = "linux") {
-    "~/Applications, ~/Downloads, ~/.local/bin or ~ as osu.AppImage, or as the Flatpak sh.ppy.osu"
-} else {
-    "%LOCALAPPDATA%\\osulazer"
-};
+#[cfg(windows)]
+pub const INSTALL_HINT: &str = r"%LOCALAPPDATA%\osulazer";
+#[cfg(target_os = "macos")]
+pub const INSTALL_HINT: &str = "the Applications folder (osu!.app)";
+#[cfg(not(any(windows, target_os = "macos")))]
+pub const INSTALL_HINT: &str = "the usual places for osu.AppImage (~, ~/Applications, ~/Downloads, ~/.local/bin) or as the Flatpak sh.ppy.osu";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Installed {

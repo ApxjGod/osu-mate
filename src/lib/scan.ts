@@ -39,9 +39,7 @@ async function read(): Promise<Outcome> {
   const quiet = await onScanProgress(tell);
   tell({ stage: "copy", done: 0, total: 1 });
   try {
-    await api.scanLibrary();
-    await reloadLibrary();
-    await refreshStatus();
+    for (const step of [api.scanLibrary, reloadLibrary, refreshStatus]) await step();
     return { ok: true };
   } catch (error) {
     return { ok: false, error: asApiError(error) };

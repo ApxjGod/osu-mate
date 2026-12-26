@@ -1,6 +1,6 @@
-/* saved-names.ts: what the window keeps in localStorage had other names up to 1.7.1. Moved to the
- * new ones once, before anything reads them (lib/i18n imports this first). */
-const OLD = /^fumen(?=[.-])/;
+/* saved-names.ts: everything the window keeps in localStorage begins with "osu-mate". Up to 1.7.1 it began with
+ * another word: that's replaced once, before anything reads it (lib/i18n imports this first). */
+const OLD = /^(?!osu)[a-z]+(?=[.-])/;
 
 export function moveSaved(store: Storage): void {
   for (const key of Array.from({ length: store.length }, (_, i) => store.key(i)!)) {

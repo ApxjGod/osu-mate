@@ -87,8 +87,8 @@ export function isReached(goal: GoalSpec, now: number | null): boolean {
 /** Of 1. From where it was when the goal was set; for pp and ranks from a bit below the target, or one that was
  * set close to it would look as if there was nothing yet. */
 export function progress(goal: Goal, now: number | null): number {
-  if (goal.done || isReached(goal, now)) return 1;
-  if (now === null) return 0;
+  if (now === null || goal.done) return goal.done ? 1 : 0;
+  if (isReached(goal, now)) return 1;
   const target = targetOf(goal);
   if (isRank(goal)) {
     // from 20,000 to 10,000 it's as far as from 2,000 to 1,000, and it begins at twice the rank

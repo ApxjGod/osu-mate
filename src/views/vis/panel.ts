@@ -118,20 +118,15 @@ export const panelHtml = (): string => `
 
 const RANGES = SECTIONS.flatMap(({ rows }) => rows.filter((row): row is Range => "from" in row));
 
+const WITHOUT_SONG = {
+  off: t("Follows what you do in osu!, with the help of tosu"),
+  connecting: t("Waiting for tosu (tosu.app) to run"),
+  waiting: t("tosu is there, osu! has no song yet"),
+};
 function statusText(): string {
   const { status } = follow;
-  switch (status.kind) {
-    case "off":
-      return t("Follows what you do in osu!, with the help of tosu");
-    case "connecting":
-      return t("Waiting for tosu (tosu.app) to run");
-    case "waiting":
-      return t("tosu is there, osu! has no song yet");
-    case "following":
-      return esc(status.title);
-    case "missing":
-      return `${t("Not in your library")}: ${esc(status.title)}`;
-  }
+  if (!("title" in status)) return WITHOUT_SONG[status.kind];
+  return (status.kind === "missing" ? `${t("Not in your library")}: ` : "") + esc(status.title);
 }
 
 /** Makes the panel work. What comes back shows the settings as they are now. */

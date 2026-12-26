@@ -69,11 +69,9 @@ const windowHtml = (): string => `
     </footer>
   </div>`;
 
-let open = false;
-
 export function openHudEditor(): void {
-  if (open) return;
-  open = true;
+  // one at a time
+  if (document.querySelector(".arrange-backdrop:not(.closing)")) return;
   const backdrop = document.createElement("div");
   backdrop.className = "modal-backdrop arrange-backdrop";
   backdrop.innerHTML = windowHtml();
@@ -253,7 +251,6 @@ export function openHudEditor(): void {
   // ── buttons and keys ──
   const markMoment = (moment?: string): void => backdrop.querySelectorAll<HTMLElement>("[data-moment]").forEach((one) => one.classList.toggle("active", one.dataset.moment === moment));
   function close(): void {
-    open = false;
     if (waiting) save();
     over.abort();
     closeAnimated(backdrop);

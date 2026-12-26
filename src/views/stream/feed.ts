@@ -228,14 +228,15 @@ export async function cue(kind: ObsCue["kind"]): Promise<void> {
   tell("cue", { n: ++cues, kind });
 }
 
+const SEND = { map: sendMap, player: sendPlayer, session: sendSession };
+const send = (...parts: (keyof typeof SEND)[]): void => parts.forEach((part) => void SEND[part]());
+
 export function initObsFeed(): void {
   const all = (): void => {
     told.clear();
     if (!overlayPort()) return;
     tell("config", obsConfig());
-    void sendMap();
-    void sendPlayer();
-    void sendSession();
+    send("map", "player", "session");
   };
   let port = overlayPort();
   overlayEvents.on("change", () => {
@@ -243,21 +244,15 @@ export function initObsFeed(): void {
     port = overlayPort();
   });
   events.on("prefs", () => tell("config", obsConfig()));
-  events.on("library", () => {
-    void sendMap();
-    void sendPlayer();
-  });
+  events.on("library", () => send("map", "player"));
   follow.bus.on("map", (md5) => {
-    const now = follow.latest;
-    if (now?.title && now.md5 === md5) names.set(md5, { title: now.title, version: now.version });
-    void sendMap();
+    const { title, version, md5: latest } = follow.latest ?? {};
+    if (title && latest === md5) names.set(md5, { title, version: version! });
+    send("map");
   });
-  follow.bus.on("attempt", () => {
-    void sendMap();
-    void sendSession();
-  });
-  for (const what of ["track", "state", "rate"] as const) player.bus.on(what, () => void sendPlayer());
-  player.audio.addEventListener("seeked", () => void sendPlayer());
-  setInterval(() => player.playing && overlayPort() && void sendPlayer(), PLAYER_AGAIN);
-  setInterval(() => overlayPort() && void sendSession(), SESSION_AGAIN);
+  follow.bus.on("attempt", () => send("map", "session"));
+  for (const what of ["track", "state", "rate"] as const) player.bus.on(what, () => send("player"));
+  player.audio.addEventListener("seeked", () => send("player"));
+  setInterval(() => overlayPort() && player.playing && send("player"), PLAYER_AGAIN);
+  setInterval(() => overlayPort() && send("session"), SESSION_AGAIN);
 }
