@@ -1,31 +1,17 @@
-/* care-data.ts — the library care report (src-tauri/src/care.rs), measured once and shared: the
- * Library care page and the delete window both read sizes from it. A library update makes it
- * stale; the next one asking measures again (fast: lazer's sizes are kept by hash). */
+/* care-data.ts: what the library takes on disk (src-tauri/src/care.rs), asked for once and shared by
+ * Library care and the delete window. */
 import { api } from "./api";
 import { events } from "./store";
 import type { CareReport } from "./types";
 
-let report: CareReport | null = null;
-let inflight: Promise<CareReport> | null = null;
-let stale = false;
+let asked: Promise<CareReport> | null = null;
+events.on("library", () => (asked = null));
 
-events.on("library", () => {
-  stale = true;
-});
-
-/** The report: the one there is, or measured (`again`: measured anyway). */
-export function careReport(again = false): Promise<CareReport> {
-  if (inflight) return inflight;
-  if (report && !again && !stale) return Promise.resolve(report);
-  stale = false;
-  inflight = api
-    .libraryCare()
-    .then((r) => (report = r))
-    .finally(() => (inflight = null));
-  return inflight;
-}
-
-/** The report if it's been measured and is still current. */
-export function knownCare(): CareReport | null {
-  return stale ? null : report;
+/** The report; `anew` has it made again. */
+export function careReport(anew = false): Promise<CareReport> {
+  if (asked && !anew) return asked;
+  const asking = (asked = api.libraryCare());
+  // a failed one isn't kept
+  asking.catch(() => asked === asking && (asked = null));
+  return asking;
 }

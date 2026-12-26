@@ -3,6 +3,8 @@ mod attempts;
 mod add_sets;
 mod archive;
 mod care;
+mod file_type;
+mod same_sets;
 mod catch;
 mod chart;
 mod synced_scores;
@@ -905,7 +907,7 @@ struct CareProgress {
 /// What every set takes on disk (library care). Emits `care-progress` while it measures files it
 /// hasn't seen before.
 #[tauri::command]
-async fn library_care(app: AppHandle) -> Result<care::CareReport> {
+async fn library_care(app: AppHandle) -> Result<care::Report> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let lazer = state.install().map(|i| PathBuf::from(i.storage));
