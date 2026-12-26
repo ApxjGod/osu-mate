@@ -89,9 +89,9 @@ export const uiConfirm = (message: string, options: { title?: string; confirmLab
     refused: false,
   });
 
-/** A line of text, a name for example. Null if there's no answer; nothing at all isn't one. */
+/** A line of text, a name for example. Null if there's no answer; nothing at all is only one if it `canBeEmpty`. */
 export function uiPrompt(
-  message: string, options: { title?: string; value?: string; placeholder?: string; confirmLabel?: string; maxLength?: number } = {},
+  message: string, options: { title?: string; value?: string; placeholder?: string; confirmLabel?: string; maxLength?: number; canBeEmpty?: boolean } = {},
 ): Promise<string | null> {
   const field = document.createElement("input");
   Object.assign(field, {
@@ -105,7 +105,7 @@ export function uiPrompt(
     yes: options.confirmLabel ?? t("OK"),
     no: t("Cancel"),
     field,
-    answer: () => field.value.trim() || undefined,
+    answer: () => field.value.trim() || (options.canBeEmpty ? "" : undefined),
     refused: null,
   });
 }

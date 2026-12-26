@@ -16,7 +16,7 @@ import { HistoryView } from "../views/history";
 import { HomeView } from "../views/home";
 import { InsightsView } from "../views/insights";
 import { LibraryView } from "../views/library";
-import { MatchView } from "../views/match";
+import { MatchView } from "../views/pools/match";
 import { OnlineSetView } from "../views/set/online";
 import { PoolsView } from "../views/pools";
 import { PpFarmView } from "../views/pp-farm";

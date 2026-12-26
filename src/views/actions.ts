@@ -8,7 +8,7 @@ import { player } from "../player";
 import { openMenu, toast, type MenuEntry } from "../ui/controls";
 import type { PatternName } from "../lib/types";
 import { openDeleteWindow } from "./delete-window";
-import { poolPicker } from "./pool-picker";
+import { poolPicker } from "./pools/add";
 import { isLater, toggleLater } from "../lib/kept";
 import { challengeFriend } from "./challenge-friend";
 import { editNote } from "./note";

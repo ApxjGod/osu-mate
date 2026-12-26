@@ -31,7 +31,6 @@ export const rust: Record<string, string> = {
   "That doesn't look like a chart.": "Das sieht nicht nach einem Chart aus.",
   "There's nothing to save.": "Da ist nichts zum Speichern.",
   "That isn't a link to a multiplayer room on osu!, or its number.": "Das ist kein Link zu einem Multiplayer-Raum auf osu! und auch keine Nummer davon.",
-  "That match doesn't exist any more.": "Dieses Match gibt es nicht mehr.",
   "That ban or pick doesn't work.": "Dieser Bann oder Pick geht nicht.",
   "A match is best of an odd number, up to 21.": "Ein Match ist Best of einer ungeraden Zahl, bis 21.",
   "This match has no multiplayer room yet.": "Dieses Match hat noch keinen Multiplayer-Raum.",
@@ -150,4 +149,5 @@ export const rust: Record<string, string> = {
   "Discord said {s}.": "Discord sagt {s}.",
   "This skin's page wasn't found.": "Die Seite dieses Skins wurde nicht gefunden.",
   "That file isn't an osu! skin.": "Diese Datei ist kein osu!-Skin.",
+  "That match doesn't exist any more.": "Dieses Match gibt es nicht mehr.",
 };

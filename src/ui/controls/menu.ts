@@ -11,7 +11,7 @@ export interface MenuItem {
   danger?: boolean;
   disabled?: boolean;
   /** Something that's on or off returns what it is now. */
-  action?: () => void | boolean;
+  action?: () => void | boolean | Promise<void>;
   /** The menu stays open. */
   keepOpen?: boolean;
   /** Only one of those with the same name is on. */

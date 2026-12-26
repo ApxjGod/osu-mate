@@ -8,7 +8,7 @@ import { rowsOf } from "../lib/insights";
 import { mapIndexOf } from "../lib/history";
 import { kindInfo, kindOfSlot, slotChart, type Pool } from "../lib/pools";
 import { advise, kindOf, scout, type ScoutPlay } from "../lib/scout";
-import { chartStars } from "./pool-picker";
+import { chartStars } from "./pools/fit";
 import { store } from "../lib/store";
 import type { Friend } from "../lib/types";
 import { toast } from "../ui/controls";

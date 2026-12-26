@@ -12,7 +12,7 @@ import { kindInfo, kindOfSlot, modText, poolById, poolList, poolSlot, rateOf, sl
 import { Emitter, events, store } from "../lib/store";
 import { closeAnimated, toast } from "../ui/controls";
 import { icon } from "../ui/icons";
-import { chartStars } from "./pool-picker";
+import { chartStars } from "./pools/fit";
 
 const STREAM_KEY = "osu-mate.onStream";
 

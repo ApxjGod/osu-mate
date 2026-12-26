@@ -31,7 +31,6 @@ export const chart: Record<string, string> = {
   "Back to a perfect play": "Zurück zum perfekten Play",
   "osu! gives no pp on {status} maps; this is what a play would be worth if it were ranked.":
     "osu! gibt auf {status}-Maps keine pp; so viel wäre ein Play wert, wenn die Map ranked wäre.",
-  "No mods": "Keine Mods",
   "One more {judgement}: {pp} pp": "Ein {judgement} mehr: {pp} pp",
   "Hide this line": "Linie ausblenden",
   "Show this line": "Linie einblenden",

@@ -14,7 +14,7 @@ export interface Dialog {
 }
 
 /** `yes`: what the button says and does; without it there's only one to close it. */
-export function openDialog({ title, name, html = "", yes, no = yes ? t("Cancel") : t("Done"), more = "", closed }: {
+export function openDialog({ title, name, html = "", yes, no, more = "", closed }: {
   title: string; name: string; html?: string; yes?: { label: string; run(): void }; no?: string;
   /** beside the buttons, on the left */
   more?: string; closed?(): void;
@@ -27,14 +27,14 @@ export function openDialog({ title, name, html = "", yes, no = yes ? t("Cancel")
   shade.innerHTML = `
     <form class="modal-panel dialog ${name}" role="dialog" aria-modal="true" novalidate>
       <div class="dialog-title"></div><div class="${name}-body"></div>
-      <div class="dialog-actions">${more}<button class="btn ${yes ? "btn-ghost" : "btn-primary"}" type="button" data-dialog="no"></button>${yes ? `<button class="btn btn-primary" type="submit"></button>` : ""}</div>
+      <div class="dialog-actions">${more}<button class="btn ${yes || no ? "btn-ghost" : "btn-primary"}" type="button" data-dialog="no"></button>${yes ? `<button class="btn btn-primary" type="submit"></button>` : ""}</div>
     </form>`;
   const panel = shade.querySelector("form")!;
   const accept = panel.querySelector<HTMLButtonElement>("[type=submit]");
   const refuse = panel.querySelector("[data-dialog]")!;
   panel.setAttribute("aria-label", title);
   panel.querySelector(".dialog-title")!.textContent = title;
-  refuse.textContent = no;
+  refuse.textContent = no ?? (yes ? t("Cancel") : t("Done"));
   if (accept) accept.textContent = yes!.label;
 
   const close = (): void => {
