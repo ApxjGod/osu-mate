@@ -37,14 +37,18 @@
 .source-note { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; color: var(--t3); font-size: var(--fs-12); }
 
 /* what's new (views/changelog.ts) */
-.changelog { display: flex; flex-direction: column; width: 470px; max-height: min(620px, 100%); overflow: hidden; }
-.changelog .dialog-title { margin-bottom: 12px; padding-right: 32px; }
-.changelog-list { margin: 0 -8px; padding: 0 8px; overflow-y: auto; }
-.changelog-entry + .changelog-entry { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--stroke-dim); }
-.changelog-version { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; font-size: var(--fs-13); }
-.changelog-version span { color: var(--t3); font-size: var(--fs-12); }
-.changelog-entry ul { display: grid; gap: 5px; margin: 0; padding-left: 18px; color: var(--t2); font-size: var(--fs-13); line-height: 1.5; }
-.changelog-entry li::marker { color: var(--accent); }
+.changelog { display: flex; flex-direction: column; width: 500px; max-height: min(640px, 100%); overflow: hidden; }
+.changelog-body { margin: 0 -10px; padding: 2px 10px; overflow-y: auto; }
+.version { position: relative; padding: 0 0 14px 22px; }
+.version::before { content: ""; position: absolute; top: 9px; left: 4px; width: 9px; height: 9px; border-radius: 50%; background: var(--fill-mod); transition: background .25s, box-shadow .25s; }
+.version[open]::before { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+.version:not(:last-child)::after { content: ""; position: absolute; top: 25px; bottom: -4px; left: 8px; width: 1px; background: var(--stroke-dim); }
+.version summary { display: flex; align-items: baseline; gap: 10px; padding: 3px 0; list-style: none; color: var(--t3); font-size: var(--fs-12); cursor: pointer; }
+.version summary b { color: var(--t1); font-size: var(--fs-15, 15px); }
+.version summary small { margin-left: auto; font-size: var(--fs-11); }
+.version summary:hover b { color: var(--accent-ink); }
+.version ul { display: grid; gap: 6px; margin: 6px 0 4px; padding: 0; list-style: none; color: var(--t2); font-size: var(--fs-13); line-height: 1.5; }
+.version li { animation: rise-in .4s calc(var(--k) * 25ms) var(--ease-soft) backwards; }
 
 :root.compact .map-grid { grid-template-columns: repeat(auto-fill, minmax(min(168px, 100%), 1fr)); gap: 16px 14px; }
 :root.compact .setting-row { padding-block: 10px; }

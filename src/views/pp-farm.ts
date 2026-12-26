@@ -7,7 +7,7 @@ import { ghostCards, gridOf, onlineCard, previewButton, wireCovers } from "../ui
 import { type IconName, icon } from "../ui/icons";
 import { playPreview, previewEvents, stopPreview, syncPreviews } from "../ui/preview";
 import { attachSegIndicator, createSelect, openMenu, toast, type MenuEntry, type SelectHandle } from "../ui/controls";
-import { ppFilters, recentMaps, rememberMap, savePpFilters } from "../lib/browse-memory";
+import { keepSearch, lastSearch, recentMaps, rememberMap } from "../lib/browse-memory";
 import { go } from "../lib/router";
 import { historyNow, mapIndexOf } from "../lib/history";
 import { isLater, toggleLater } from "../lib/kept";
@@ -39,7 +39,7 @@ export class PpFarmView {
   private missing = false;
   private sortSelect!: SelectHandle<PpSort>;
   constructor() {
-    Object.assign(this, ppFilters({ mode: 0, mod: null, query: "", sort: "farm", filtersOpen: false, ranges: EMPTY_RANGES }));
+    Object.assign(this, { mode: 0, mod: null, query: "", sort: "farm", filtersOpen: false, ranges: EMPTY_RANGES, ...lastSearch("pp") });
     this.ranges = { ...EMPTY_RANGES, ...(this.ranges ?? {}) };
     this.el.className = "view pp-farm-view";
     this.build();
@@ -117,7 +117,7 @@ export class PpFarmView {
   hidden(): void { stopPreview(); }
   destroy(): void { this.hidden(); previewEvents.delete(this.onPreview); this.off(); }
   private readonly onPreview = () => syncPreviews(this.el);
-  private persist(): void { savePpFilters({ mode: this.mode, mod: this.mod, query: this.query, sort: this.sort, filtersOpen: this.filtersOpen, ranges: this.ranges }); }
+  private persist(): void { keepSearch("pp", { mode: this.mode, mod: this.mod, query: this.query, sort: this.sort, filtersOpen: this.filtersOpen, ranges: this.ranges }); }
   private filteredRows(): PpMap[] {
     return filterCatalog(this.rows, { mod: this.mod, query: this.query, ranges: this.ranges, sort: this.sort, keep: this.keeps() });
   }

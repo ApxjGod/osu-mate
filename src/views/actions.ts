@@ -1,109 +1,115 @@
-/* actions.ts — things you can do with a set or difficulty, shared by every view. */
+/* actions.ts: opening a set, and the menu a set or one of its difficulties has on every page. */
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { osuGameUrl, osuMapUrl, osuSetUrl } from "../lib/api";
 import { isSmart, ownCollection, removeFromCollection } from "../lib/collections";
+import { t } from "../lib/i18n";
+import { isLater, toggleLater } from "../lib/kept";
 import { go } from "../lib/router";
 import { store } from "../lib/store";
+import type { MapRow, PatternName, SetRow } from "../lib/types";
 import { player } from "../player";
 import { openMenu, toast, type MenuEntry } from "../ui/controls";
-import type { PatternName } from "../lib/types";
-import { openDeleteWindow } from "./delete-window";
-import { poolPicker } from "./pools/add";
-import { isLater, toggleLater } from "../lib/kept";
 import { challengeFriend } from "./challenge-friend";
-import { editNote } from "./note";
-import { practiceChart } from "./fullscreen";
 import { collectionPicker } from "./collection-menu";
-import { t } from "../lib/i18n";
+import { openDeleteWindow } from "./delete-window";
+import { practiceChart } from "./fullscreen";
+import { editNote } from "./note";
+import { poolPicker } from "./pools/add";
 
-export function openSet(setIdx: number, mapIdx?: number, opts: { similar?: boolean } = {}): void {
-  const snap = store.snap;
-  if (!snap) return;
-  const set = snap.sets[setIdx];
-  go({ name: "set", id: set.id, ...(mapIdx !== undefined ? { map: snap.maps[mapIdx].id, ...(opts.similar ? { similar: true } : {}) } : {}) });
+type Spot = Element | { x: number; y: number };
+interface MenuFor {
+  /** searches the page for something: "more by this artist" */
+  onSearch?: (query: string) => void;
+  /** it's the menu of the page that would be opened */
+  inSetPage?: boolean;
+  /** entries of the page's own */
+  extra?: MenuEntry[];
+  /** the collection it's looked at in */
+  collection?: string;
+  onSimilar?: () => void;
+  /** the rate and the pattern to practice at */
+  practice?: { rate?: number; pattern?: PatternName };
 }
 
-async function copy(text: string, what: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text);
-    toast(what, { kind: "success", timeout: 2000 });
-  } catch {
-    toast(t("Couldn't access the clipboard"), { kind: "danger" });
-  }
+/** Opens a set's page, at one of its difficulties if one is given. */
+export function openSet(at: number, map?: number, { similar }: { similar?: boolean } = {}): void {
+  const { sets, maps } = store.snap ?? {};
+  const set = sets?.[at];
+  if (!set || !maps) return;
+  if (map === undefined) return go({ name: "set", id: set.id });
+  go({ name: "set", id: set.id, map: maps[map].id, ...(similar && { similar }) });
 }
 
-/** Context menu for a set (and optionally one of its difficulties). */
-export function setMenu(
-  at: Element | { x: number; y: number },
-  setIdx: number,
-  mapIdx?: number,
-  opts: {
-    onSearch?: (q: string) => void;
-    inSetPage?: boolean;
-    extra?: MenuEntry[];
-    collection?: string;
-    onSimilar?: () => void;
-    /** how "Practice the hardest part" plays it: at a rate, the hardest part of a pattern */
-    practice?: { rate?: number; pattern?: PatternName };
-  } = {},
-): void {
-  const snap = store.snap;
+/** The menu of a set, or of a difficulty (`map`). Both are places in the library's lists. */
+export function setMenu(spot: Spot, at: number, map?: number, options: MenuFor = {}): void {
+  const { snap } = store;
   if (!snap) return;
-  const set = snap.sets[setIdx];
-  const map = mapIdx !== undefined ? snap.maps[mapIdx] : undefined;
-  const playing = player.isCurrent(setIdx) && player.playing;
-  const entries: MenuEntry[] = [
-    { label: playing ? t("Pause") : t("Play"), icon: playing ? "pause" : "play", action: () => player.playSet(setIdx, mapIdx) },
+  const set = snap.sets[at];
+  // of a set it's about all of them
+  const maps = map === undefined ? [...set.maps] : [map];
+  const groups: MenuEntry[][] = [
+    [...opening(at, map, options), ...(map === undefined ? [] : keeping(spot, set, snap.maps[map])), ...(options.extra ?? [])],
+    collecting(spot, maps, map !== undefined && snap.maps[map].mode <= 3, options.collection),
+    atOsu(set, map === undefined ? undefined : snap.maps[map]),
+    set.from === "stable" || set.protected ? [] : [{ label: t("Delete in osu!lazer…"), icon: "trash", danger: true, action: () => openDeleteWindow({ what: "sets", sets: [at] }) }],
+    options.onSearch ? alike(set, options.onSearch) : [],
   ];
-  if (!opts.inSetPage) entries.push({ label: t("Open beatmap set"), icon: "library", action: () => openSet(setIdx, mapIdx) });
-  if (mapIdx !== undefined) {
-    const similar = opts.onSimilar ?? (() => openSet(setIdx, mapIdx, { similar: true }));
-    entries.push({ label: t("Similar maps"), icon: "similar", action: similar });
-    entries.push({ label: t("Practice the hardest part"), icon: "repeat", action: () => practiceChart(mapIdx, opts.practice) });
-  }
-  if (mapIdx !== undefined && map) {
-    const later = { set: set.onlineId, beatmap: map.onlineId, map: map.id, title: set.title, artist: set.artist, version: map.version, sr: map.sr, mode: map.mode };
-    entries.push(
-      { label: t("Play later"), icon: "clock", checked: isLater(later), action: () => void toast(toggleLater(later) ? t("On your play-later list") : t("Off your play-later list")) },
-      { label: t("Note and tags…"), icon: "tag", action: () => editNote(map.id, `${set.title} [${map.version}]`) },
-      { label: t("Challenge a friend"), icon: "flag", action: () => challengeFriend(map.id, at) },
-    );
-  }
-  if (opts.extra?.length) entries.push(...opts.extra);
-  // a set: all its difficulties
-  const picked = mapIdx !== undefined ? [mapIdx] : [...set.maps];
-  entries.push("sep", { label: t("Add to collection…"), icon: "collection", action: () => collectionPicker(at, picked) });
-  if (mapIdx !== undefined && map && map.mode >= 0 && map.mode <= 3) entries.push({ label: t("Add to pool…"), icon: "flag", action: () => poolPicker(at, mapIdx) });
-  if (opts.collection && ownCollection(opts.collection) && !isSmart(ownCollection(opts.collection))) {
-    const id = opts.collection;
-    entries.push({ label: map ? t("Remove from collection") : t("Remove set from collection"), icon: "x", action: () => void removeFromCollection(id, picked) });
-  }
-  entries.push("sep");
-  if (set.onlineId) {
-    const url = map?.onlineId ? osuMapUrl(set.onlineId, map.onlineId, map.mode) : osuSetUrl(set.onlineId);
-    entries.push(
-      { label: t("Open in osu!"), icon: "play", action: () => void openUrl(osuGameUrl(set.onlineId!, map?.onlineId)) },
-      { label: t("View on osu! website"), icon: "external", action: () => void openUrl(url) },
-      { label: t("Copy link"), icon: "link", action: () => void copy(url, t("Link copied")) },
-    );
-  } else {
-    entries.push({ label: t("Not submitted to osu!"), icon: "external", disabled: true });
-  }
-  if (set.from !== "stable" && !set.protected) {
-    entries.push("sep", {
-      label: t("Delete in osu!lazer…"),
-      icon: "trash",
-      danger: true,
-      action: () => openDeleteWindow({ what: "sets", sets: [setIdx] }),
-    });
-  }
-  if (opts.onSearch) {
-    const search = opts.onSearch;
-    entries.push(
-      "sep",
-      { label: set.artist ? t("More by {artist}", { artist: set.artist }) : t("More by this artist"), icon: "music", action: () => search(`artist=="${set.artist.toLowerCase()}"`) },
-      { label: set.creator ? t("More from {mapper}", { mapper: set.creator }) : t("More from this mapper"), icon: "user", action: () => search(`creator=="${set.creator.toLowerCase()}"`) },
-    );
-  }
-  openMenu(at, entries, { minWidth: 220 });
+  const entries = groups.filter((group) => group.length).flatMap((group, i): MenuEntry[] => (i ? ["sep", ...group] : group));
+  openMenu(spot, entries, { minWidth: 220 });
+}
+
+function opening(at: number, map: number | undefined, { inSetPage, onSimilar, practice }: MenuFor): MenuEntry[] {
+  const plays = player.isCurrent(at) && player.playing;
+  const entries: MenuEntry[] = [{ label: plays ? t("Pause") : t("Play"), icon: plays ? "pause" : "play", action: () => player.playSet(at, map) }];
+  if (!inSetPage) entries.push({ label: t("Open beatmap set"), icon: "library", action: () => openSet(at, map) });
+  if (map === undefined) return entries;
+  return [
+    ...entries,
+    { label: t("Similar maps"), icon: "similar", action: onSimilar ?? (() => openSet(at, map, { similar: true })) },
+    { label: t("Practice the hardest part"), icon: "repeat", action: () => practiceChart(map, practice) },
+  ];
+}
+
+function keeping(spot: Spot, { onlineId, title, artist }: SetRow, { id, onlineId: beatmap, version, sr, mode }: MapRow): MenuEntry[] {
+  const later = { set: onlineId, beatmap, map: id, title, artist, version, sr, mode };
+  return [
+    {
+      label: t("Play later"), icon: "clock", checked: isLater(later),
+      action: () => void toast(toggleLater(later) ? t("On your play-later list") : t("Off your play-later list")),
+    },
+    { label: t("Note and tags…"), icon: "tag", action: () => editNote(id, `${title} [${version}]`) },
+    { label: t("Challenge a friend"), icon: "flag", action: () => challengeFriend(id, spot) },
+  ];
+}
+
+function collecting(spot: Spot, maps: number[], poolable: boolean, collection?: string): MenuEntry[] {
+  const entries: MenuEntry[] = [{ label: t("Add to collection…"), icon: "collection", action: () => collectionPicker(spot, maps) }];
+  if (poolable) entries.push({ label: t("Add to pool…"), icon: "flag", action: () => poolPicker(spot, maps[0]) });
+  const own = collection ? ownCollection(collection) : undefined;
+  // a smart one picks its maps itself
+  if (own && !isSmart(own)) entries.push({ label: t("Take out of this collection"), icon: "x", action: () => void removeFromCollection(collection!, maps) });
+  return entries;
+}
+
+function atOsu({ onlineId }: SetRow, map?: MapRow): MenuEntry[] {
+  if (!onlineId) return [{ label: t("Not submitted to osu!"), icon: "external", disabled: true }];
+  const page = map?.onlineId ? osuMapUrl(onlineId, map.onlineId, map.mode) : osuSetUrl(onlineId);
+  return [
+    { label: t("Open in osu!"), icon: "play", action: () => void openUrl(osuGameUrl(onlineId, map?.onlineId)) },
+    { label: t("View on osu! website"), icon: "external", action: () => void openUrl(page) },
+    {
+      label: t("Copy link"), icon: "link",
+      action: () => navigator.clipboard.writeText(page).then(
+        () => void toast(t("Link copied"), { kind: "success", timeout: 2000 }),
+        () => void toast(t("Couldn't access the clipboard"), { kind: "danger" }),
+      ),
+    },
+  ];
+}
+
+function alike({ artist, creator }: SetRow, search: (query: string) => void): MenuEntry[] {
+  const entries: MenuEntry[] = [];
+  if (artist) entries.push({ label: t("More by {artist}", { artist }), icon: "music", action: () => search(`artist=="${artist.toLowerCase()}"`) });
+  if (creator) entries.push({ label: t("More from {mapper}", { mapper: creator }), icon: "user", action: () => search(`creator=="${creator.toLowerCase()}"`) });
+  return entries;
 }

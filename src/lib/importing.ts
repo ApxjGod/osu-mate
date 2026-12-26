@@ -61,7 +61,7 @@ export const isImporting = (): boolean => batch !== null && batch.state !== "ove
 export const waitingSets = (): number => waiting.length;
 export const isOver = ({ stage }: { stage: string }): boolean => stage === "done" || stage === "skipped" || stage === "error";
 /** left out because it was stopped */
-export const wasCancelled = (set: Incoming): boolean => set.stage === "skipped" && set.message === "Cancelled";
+export const wasCancelled = ({ stage, message }: { stage: string; message?: string }): boolean => stage === "skipped" && message === "Cancelled";
 
 export function forgetBatch(): void {
   if (isImporting()) return;

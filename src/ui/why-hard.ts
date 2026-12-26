@@ -1,46 +1,53 @@
-/* why-hard.ts — "What makes it hard" on a map's chart: where it stands out among maps with its
- * stars, its hardest part, and where your own tries at it ended. */
+/* why-hard.ts: "What makes it hard", under a map's chart: what it has more of than others with its stars, its
+ * hardest part, and where one's own tries at it end. */
 import { stopSpot } from "../lib/attempts";
 import { coachNow, mapOfTry } from "../lib/coach";
 import { bpm, duration, esc, fixed, pct } from "../lib/format";
+import { t, tn } from "../lib/i18n";
+import type { MissKind } from "../lib/replay-stats";
 import { store } from "../lib/store";
 import type { ChartData } from "../lib/types";
 import { hardPart, reasons, type Reason } from "../lib/why-hard";
-import type { MissKind } from "../lib/replay-stats";
 import { icon } from "./icons";
-import { t, tn } from "../lib/i18n";
 
-const NAMES: Record<Reason["trait"], () => string> = {
-  bpm: () => t("Fast song"),
-  length: () => t("Long"),
-  density: () => t("Many notes a second"),
-  ar: () => t("High approach rate"),
-  cs: () => t("Small circles"),
-  od: () => t("Strict timing"),
-  holds: () => t("Many long notes"),
+const TRAITS: Record<Reason["trait"], [name: string, say: (value: number) => string]> = {
+  bpm: [t("Fast song"), (n) => `${bpm(n)} BPM`],
+  length: [t("Long"), duration],
+  density: [t("Many notes a second"), (n) => fixed(n, 1)],
+  ar: [t("High approach rate"), (n) => `AR ${fixed(n, 1)}`],
+  cs: [t("Small circles"), (n) => `CS ${fixed(n, 1)}`],
+  od: [t("Strict timing"), (n) => `OD ${fixed(n, 1)}`],
+  holds: [t("Many long notes"), (n) => pct(n, 0)],
 };
-const value = (r: Reason): string =>
-  r.trait === "bpm" ? `${bpm(r.value)} BPM` : r.trait === "length" ? duration(r.value) : r.trait === "density" ? fixed(r.value, 1) : r.trait === "holds" ? pct(r.value, 0) : `${r.trait.toUpperCase()} ${fixed(r.value, 1)}`;
+const KINDS: Record<MissKind, string> = {
+  stream: t("fast streams"), jump: t("jumps"), slider: t("sliders"), start: t("the first note after a break"), other: t("everything else"),
+};
+export const kindName = (kind: MissKind): string => KINDS[kind];
 
-export const kindName = (k: MissKind): string =>
-  ({ stream: t("fast streams"), jump: t("jumps"), slider: t("sliders"), start: t("the first note after a break"), other: t("everything else") })[k];
+/** `data-practise` of its buttons: "from-to" in ms of the song. */
+export function whyHardHtml(at: number, chart: ChartData): string {
+  const { maps } = store.snap!;
+  const map = maps[at];
+  const more = reasons(map, maps).map(({ trait, value, above }) => {
+    const [name, say] = TRAITS[trait];
+    return `<span data-tip="${esc(t("More than {n} of your maps with about these stars", { n: pct(above, 0) }))}" style="--above:${above}">${name} <b class="num">${say(value)}</b></span>`;
+  });
 
-/** The block's HTML; its button carries `data-practise="<from>-<to>"` (song ms). */
-export function whyHardHtml(mapIdx: number, d: ChartData): string {
-  const snap = store.snap!;
-  const m = snap.maps[mapIdx];
-  const why = reasons(m, snap.maps);
-  const hard = hardPart(d);
-  const tries = (coachNow()?.tries ?? []).filter((a) => mapOfTry(a.md5)?.id === m.id);
-  const spot = stopSpot(tries, Math.ceil(d.analysis.end / 1000));
-  const button = (a: number, b: number) => `<button class="btn btn-sm" type="button" data-practise="${Math.round(a)}-${Math.round(b)}">${icon("repeat")}${t("Practise it")}</button>`;
+  const lineHtml = (title: string, text: string, { a, b }: { a: number; b: number }): string => `<div class="why-line">
+    <div><b>${title}</b><span class="num">${text}</span></div>
+    <button class="btn btn-sm" type="button" data-practise="${Math.round(a)}-${Math.round(b)}">${icon("repeat")}${t("Practise it")}</button></div>`;
   const lines: string[] = [];
+  const hard = hardPart(chart);
   if (hard) {
-    const what = hard.kind ? t("mostly {what}", { what: kindName(hard.kind) }) : "";
-    lines.push(`<div class="why-line"><div><b>${t("Hardest part: {from} to {to}", { from: duration(hard.section.a), to: duration(hard.section.b) })}</b><span class="num">${[t("{n} notes a second, {avg} on average", { n: fixed(hard.dense, 1), avg: fixed(hard.usual, 1) }), what].filter(Boolean).join(" · ")}</span></div>${button(hard.section.a, hard.section.b)}</div>`);
+    const { section, dense, usual, kind } = hard;
+    const about = [t("{n} notes a second, {avg} on average", { n: fixed(dense, 1), avg: fixed(usual, 1) })];
+    if (kind) about.push(t("mostly {what}", { what: KINDS[kind] }));
+    lines.push(lineHtml(t("Hardest part: {from} to {to}", { from: duration(section.a), to: duration(section.b) }), about.join(" · "), section));
   }
-  if (spot) lines.push(`<div class="why-line"><div><b>${t("You usually stop at {at}", { at: duration(spot.section.a) })}</b><span class="num">${tn(spot.stops, "{n} of your tries ended there", "{n} of your tries ended there")}</span></div>${button(spot.section.a, spot.section.b)}</div>`);
-  if (!why.length && !lines.length) return "";
-  return `<div class="label-caps">${t("What makes it hard")}</div>
-    ${why.length ? `<div class="why-chips">${why.map((r) => `<span data-tip="${esc(t("Higher than {n} of the maps around these stars in your library", { n: pct(r.above, 0) }))}">${NAMES[r.trait]()} <b class="num">${value(r)}</b></span>`).join("")}</div>` : ""}${lines.join("")}`;
+  const tries = coachNow()?.tries.filter(({ md5 }) => mapOfTry(md5)?.id === map.id) ?? [];
+  const stop = stopSpot(tries, Math.ceil(chart.analysis.end / 1000));
+  if (stop) lines.push(lineHtml(t("You usually stop at {at}", { at: duration(stop.section.a) }), tn(stop.stops, "One of your tries ended there", "{n} of your tries ended there"), stop.section));
+
+  if (!more.length && !lines.length) return "";
+  return `<div class="label-caps">${t("What makes it hard")}</div>${more.length ? `<div class="why-chips">${more.join("")}</div>` : ""}${lines.join("")}`;
 }

@@ -75,6 +75,8 @@
 .diff-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 4px; color: var(--t2); font-size: var(--fs-11); overflow-wrap: anywhere; }
 .note-tag { padding: 1px 8px; border-radius: var(--r-full); background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
 .note-dialog textarea { height: auto; min-height: 96px; padding-block: 10px; resize: vertical; font: inherit; line-height: 1.45; }
+.note-offers { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.note-offers:empty { display: none; }
 
 .quiz { display: grid; gap: 12px; }
 .quiz > .btn { justify-self: start; }
@@ -206,7 +208,7 @@ button.fr-play:hover { background: var(--tint-hover); }
 .why-hard { display: grid; gap: 10px; }
 .why-hard[hidden] { display: none; }
 .why-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.why-chips > span { padding: 4px 11px; border-radius: var(--r-full); background: var(--accent-soft); color: var(--accent-ink); font-size: var(--fs-12); font-weight: 600; }
+.why-chips > span { position: relative; overflow: hidden; padding: 4px 11px; border-radius: var(--r-full); background: linear-gradient(90deg, var(--accent-dim-hover, var(--accent-soft)) calc(var(--above, 0) * 100%), var(--accent-soft) 0); color: var(--accent-ink); font-size: var(--fs-12); font-weight: 600; }
 .why-chips b { margin-left: 3px; color: var(--t1); }
 .why-line { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .why-line b, .why-line span { display: block; }

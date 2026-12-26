@@ -1,35 +1,72 @@
-export interface ViewedMap { id: number; title: string; artist: string; creator?: string; difficultyId?: number; at: number }
-export interface ViewedSkin { slug: string; name: string; creator: string; preview?: string; at: number }
-const MAPS = "osu-mate:browse:recent-maps:v1";
-const SKINS = "osu-mate:browse:recent-skins:v1";
-const SKIN_COLLECTION = "osu-mate:browse:skin-collection:v1";
-const FILTERS = "osu-mate:browse:filters:v1";
-const SKIN_FILTERS = "osu-mate:browse:skin-filters:v1";
-const PP_FILTERS = "osu-mate:pp:filters:v1";
-function read<T>(key: string, fallback: T): T {
-  try { const value = localStorage.getItem(key); return value ? JSON.parse(value) as T : fallback; } catch { return fallback; }
+/* browse-memory.ts: what Browse and PP Maps remember on this PC: how one searched, what was looked at, the skins
+ * that were put aside. */
+
+export interface ViewedMap {
+  id: number;
+  title: string;
+  artist: string;
+  creator?: string;
+  difficultyId?: number;
+  /** unix ms */
+  at: number;
 }
-function write(key: string, value: unknown): void { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* browser storage may be disabled or full */ } }
-export function recentMaps(): ViewedMap[] { return read<ViewedMap[]>(MAPS, []); }
-export function rememberMap(row: Omit<ViewedMap, "at">): void {
-  const rows = recentMaps().filter((x) => x.id !== row.id);
-  rows.unshift({ ...row, at: Date.now() }); write(MAPS, rows.slice(0, 20));
+export interface ViewedSkin {
+  slug: string;
+  name: string;
+  creator: string;
+  preview?: string;
+  at: number;
 }
-export function recentSkins(): ViewedSkin[] { return read<ViewedSkin[]>(SKINS, []); }
-export function rememberSkin(row: Omit<ViewedSkin, "at">): void {
-  const rows = recentSkins().filter((x) => x.slug !== row.slug);
-  rows.unshift({ ...row, at: Date.now() }); write(SKINS, rows.slice(0, 20));
+
+/** Something kept as JSON; whatever goes wrong with that, the page works without it. */
+function shelf<T>(name: string, empty: T) {
+  const key = `osu-mate:${name}:v1`;
+  return {
+    read(): T {
+      try {
+        return (JSON.parse(localStorage.getItem(key) ?? "null") as T | null) ?? empty;
+      } catch {
+        return empty;
+      }
+    },
+    write(value: T): void {
+      try {
+        localStorage.setItem(key, JSON.stringify(value));
+      } catch {
+        // there's no room, or it isn't allowed
+      }
+    },
+  };
 }
-export function skinCollection(): ViewedSkin[] { return read<ViewedSkin[]>(SKIN_COLLECTION, []); }
-export function toggleSkinCollection(row: Omit<ViewedSkin, "at">): boolean {
-  const rows = skinCollection();
-  const at = rows.findIndex((x) => x.slug === row.slug);
-  if (at >= 0) { rows.splice(at, 1); write(SKIN_COLLECTION, rows); return false; }
-  rows.unshift({ ...row, at: Date.now() }); write(SKIN_COLLECTION, rows.slice(0, 100)); return true;
+
+/** A list with the newest first, in which everything is once. */
+function trail<T extends { at: number }>(name: string, most: number, id: (thing: Omit<T, "at">) => unknown) {
+  const { read, write } = shelf<T[]>(name, []);
+  const without = (thing: Omit<T, "at">): T[] => read().filter((other) => id(other) !== id(thing));
+  return {
+    read,
+    has: (thing: Omit<T, "at">): boolean => read().some((other) => id(other) === id(thing)),
+    add: (thing: Omit<T, "at">): void => write([{ ...thing, at: Date.now() } as T, ...without(thing)].slice(0, most)),
+    drop: (thing: Omit<T, "at">): void => write(without(thing)),
+  };
 }
-export function browseFilters<T>(fallback: T): T { return read(FILTERS, fallback); }
-export function saveBrowseFilters(value: unknown): void { write(FILTERS, value); }
-export function skinFilters<T>(fallback: T): T { return read(SKIN_FILTERS, fallback); }
-export function saveSkinFilters(value: unknown): void { write(SKIN_FILTERS, value); }
-export function ppFilters<T>(fallback: T): T { return read(PP_FILTERS, fallback); }
-export function savePpFilters(value: unknown): void { write(PP_FILTERS, value); }
+
+const maps = trail<ViewedMap>("browse:recent-maps", 20, ({ id }) => id);
+const skins = trail<ViewedSkin>("browse:recent-skins", 20, ({ slug }) => slug);
+const aside = trail<ViewedSkin>("browse:skin-collection", 100, ({ slug }) => slug);
+
+export const recentMaps = maps.read;
+export const rememberMap = maps.add;
+export const recentSkins = skins.read;
+export const rememberSkin = skins.add;
+export const skinCollection = aside.read;
+/** True if it's in the collection now. */
+export function toggleSkinCollection(skin: Omit<ViewedSkin, "at">): boolean {
+  const add = !aside.has(skin);
+  (add ? aside.add : aside.drop)(skin);
+  return add;
+}
+
+const searches = { maps: shelf<unknown>("browse:filters", null), skins: shelf<unknown>("browse:skin-filters", null), pp: shelf<unknown>("pp:filters", null) };
+export const lastSearch = <T>(of: keyof typeof searches): Partial<T> => (searches[of].read() ?? {}) as Partial<T>;
+export const keepSearch = (of: keyof typeof searches, value: unknown): void => searches[of].write(value);

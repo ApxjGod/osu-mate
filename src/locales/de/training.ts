@@ -80,8 +80,6 @@ export const training: Record<string, string> = {
   "{n} notes a second, {avg} on average": "{n} Noten pro Sekunde, im Schnitt {avg}",
   "You usually stop at {at}": "Meistens hörst du bei {at} auf",
   "What makes it hard": "Was sie schwer macht",
-  "Higher than {n} of the maps around these stars in your library": "Höher als bei {n} der Maps mit ähnlich vielen Sternen in deiner Bibliothek",
-  "{n} of your tries ended there|{n} of your tries ended there": "{n} deiner Versuche endete dort|{n} deiner Versuche endeten dort",
   "On your play-later list": "Steht auf deiner Später-Liste",
   "Off your play-later list": "Von deiner Später-Liste genommen",
   "Note and tags…": "Notiz und Tags…",

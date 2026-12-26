@@ -1,52 +1,70 @@
-/* note.ts — your own words on a difficulty: a note and tags, kept in osu!mate only. */
+/* note.ts: one's own words about a difficulty. They stay in osu!mate. */
 import { esc } from "../lib/format";
-import { keep, kept, type Note } from "../lib/kept";
-import { closeAnimated } from "../ui/controls";
 import { t } from "../lib/i18n";
+import { keep, kept, type Note } from "../lib/kept";
 import { readTags } from "../lib/tags";
+import { openDialog } from "../ui/controls";
 
+/** how many of one's tags are offered */
+const OFFERED = 10;
 
-/** What a note looks like under a difficulty's name. */
-export const noteHtml = (n: Note | undefined): string =>
-  n ? `<div class="diff-note">${n.tags.map((x) => `<span class="note-tag">${esc(x)}</span>`).join("")}${n.text ? `<span>${esc(n.text)}</span>` : ""}</div>` : "";
+const tagHtml = (tag: string): string => `<span class="note-tag">${esc(tag)}</span>`;
+/** What stands under a difficulty's name. */
+export function noteHtml(note: Note | undefined): string {
+  if (!note) return "";
+  return `<div class="diff-note">${note.tags.map(tagHtml).join("")}${note.text ? `<span>${esc(note.text)}</span>` : ""}</div>`;
+}
 
-export function editNote(mapId: string, name: string): void {
-  const had = kept("notes")[mapId];
-  const bd = document.createElement("div");
-  bd.className = "modal-backdrop dialog-backdrop";
-  bd.innerHTML = `<form class="modal-panel dialog note-dialog" role="dialog" aria-modal="true" aria-label="${t("Note and tags")}">
-    <div class="dialog-title">${t("Note and tags")}</div><div class="dialog-msg">${esc(name)}</div>
-    <textarea class="dialog-input" rows="4" maxlength="1000" placeholder="${t("Slow start, then watch the stream at 1:20")}" aria-label="${t("Note")}">${esc(had?.text)}</textarea>
-    <input class="dialog-input" type="text" maxlength="200" spellcheck="false" autocomplete="off" placeholder="${t("Tags, separated by commas")}" aria-label="${t("Tags, separated by commas")}" value="${esc(had?.tags.join(", "))}" />
-    <div class="dialog-actions">${had ? `<button class="btn btn-ghost" type="button" data-act="drop">${t("Remove")}</button>` : ""}<button class="btn btn-ghost" type="button" data-act="cancel">${t("Cancel")}</button><button class="btn btn-primary" type="submit">${t("Save")}</button></div></form>`;
-  document.body.appendChild(bd);
-  const text = bd.querySelector("textarea")!;
-  const tags = bd.querySelector<HTMLInputElement>("input")!;
-  setTimeout(() => text.focus(), 30);
-  const close = () => {
-    document.removeEventListener("keydown", onKey, true);
-    closeAnimated(bd);
-  };
-  const put = (n: Note | null) => {
-    const all = { ...kept("notes") };
-    if (n) all[mapId] = n;
-    else delete all[mapId];
-    keep("notes", all);
-    close();
-  };
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key !== "Escape") return;
-    e.preventDefault();
-    e.stopPropagation();
-    close();
-  };
-  document.addEventListener("keydown", onKey, true);
-  bd.addEventListener("pointerdown", (e) => e.target === bd && close());
-  bd.querySelector("form")!.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const n = { text: text.value.trim(), tags: readTags(tags.value), at: Date.now() };
-    put(n.text || n.tags.length ? n : null);
+/** The tags used so far, the most used first. */
+function usedTags(): string[] {
+  const uses = new Map<string, number>();
+  for (const { tags } of Object.values(kept("notes"))) for (const tag of tags) uses.set(tag, (uses.get(tag) ?? 0) + 1);
+  return [...uses].sort((a, b) => b[1] - a[1]).map(([tag]) => tag);
+}
+
+function put(map: string, note: Note | null): void {
+  const { [map]: _, ...others } = kept("notes");
+  keep("notes", note ? { ...others, [map]: note } : others);
+}
+
+export function editNote(map: string, name: string): void {
+  const old = kept("notes")[map];
+  const offered = usedTags().slice(0, OFFERED);
+  const { body, panel, close } = openDialog({
+    name: "note-dialog", title: t("Note and tags"),
+    html: `<div class="dialog-msg">${esc(name)}</div>
+      <textarea class="dialog-input" rows="4" maxlength="1000" placeholder="${t("Slow start, then watch the stream at 1:20")}" aria-label="${t("Note")}">${esc(old?.text ?? "")}</textarea>
+      <input class="dialog-input" type="text" maxlength="200" spellcheck="false" autocomplete="off" placeholder="${t("Tags, separated by commas")}" aria-label="${t("Tags, separated by commas")}" value="${esc(old?.tags.join(", ") ?? "")}">
+      <div class="note-offers">${offered.map((tag) => `<button class="chip-toggle" type="button" data-tag="${esc(tag)}">${esc(tag)}</button>`).join("")}</div>`,
+    more: old ? `<button class="btn btn-ghost" type="button" data-drop>${t("Remove")}</button>` : "",
+    yes: {
+      label: t("Save"),
+      run: () => {
+        const note = { text: text.value.trim(), tags: readTags(tags.value), at: Date.now() };
+        put(map, note.text || note.tags.length ? note : null);
+        close();
+      },
+    },
   });
-  bd.querySelector('[data-act="cancel"]')!.addEventListener("click", close);
-  bd.querySelector('[data-act="drop"]')?.addEventListener("click", () => put(null));
+  const text = body.querySelector("textarea")!;
+  const tags = body.querySelector("input")!;
+  const mark = (): void => {
+    const now = readTags(tags.value);
+    for (const chip of body.querySelectorAll<HTMLElement>("[data-tag]")) chip.classList.toggle("active", now.includes(chip.dataset.tag!));
+  };
+  mark();
+  text.focus();
+  tags.addEventListener("input", mark);
+  panel.addEventListener("click", ({ target }) => {
+    const button = (target as Element).closest<HTMLElement>("button");
+    if (button?.dataset.drop !== undefined) {
+      put(map, null);
+      close();
+    } else if (button?.dataset.tag) {
+      const now = readTags(tags.value);
+      const tag = button.dataset.tag;
+      tags.value = (now.includes(tag) ? now.filter((other) => other !== tag) : [...now, tag]).join(", ");
+      mark();
+    }
+  });
 }

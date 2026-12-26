@@ -117,28 +117,17 @@ export const manage: Record<string, string> = {
   "Recently updated": "Zuletzt aktualisiert",
   "Most favourited": "Meiste Favoriten",
   "Easiest first": "Leichteste zuerst",
-  "osu!'s beatmaps, found through the mirrors. What you add goes into osu!lazer.":
-    "Die Beatmaps von osu!, gefunden über die Mirrors. Was du hinzufügst, geht in osu!lazer.",
-  "osu!'s beatmaps, found through the mirrors. What you add goes into osu!stable.":
-    "Die Beatmaps von osu!, gefunden über die Mirrors. Was du hinzufügst, geht in osu!stable.",
   "Title, artist, mapper or tags": "Titel, Artist, Mapper oder Tags",
   "Search the mirrors": "Die Mirrors durchsuchen",
   "Sort the sets by": "Sets sortieren nach",
   "Stop the preview": "Vorschau stoppen",
   "Play the preview": "Vorschau abspielen",
-  "osu.direct couldn't answer, so catboy.best did: its order, filtered here":
-    "osu.direct konnte nicht antworten, also hat catboy.best geantwortet: dessen Reihenfolge, hier gefiltert",
   "from {mirror}, in its own order": "von {mirror}, in dessen Reihenfolge",
   "from {mirror}": "von {mirror}",
   "{n} set so far|{n} sets so far": "bisher {n} Set|bisher {n} Sets",
-  "Add the new set": "Das neue Set hinzufügen",
-  "Add all {n} new": "Alle {n} neuen hinzufügen",
   "osu!mate couldn't check osu!lazer": "osu!mate konnte osu!lazer nicht prüfen",
   "Close osu!lazer to add sets": "Schließ osu!lazer, um Sets hinzuzufügen",
   "osu!lazer can't take sets right now": "osu!lazer kann gerade keine Sets aufnehmen",
-  "osu!lazer is open. osu!mate adds sets with lazer's own code while it's closed, so close it to add these.":
-    "osu!lazer ist offen. osu!mate fügt Sets mit lazers eigenem Code hinzu, während es geschlossen ist, also schließ es, um diese hinzuzufügen.",
-  "osu!lazer can't take sets right now.": "osu!lazer kann gerade keine Sets aufnehmen.",
   "The mirrors couldn't search": "Die Mirrors konnten nicht suchen",
   "Nothing on the mirrors matches": "Nichts auf den Mirrors passt",
   "Fewer filters, or other words, find more.": "Weniger Filter oder andere Wörter finden mehr.",
@@ -149,8 +138,6 @@ export const manage: Record<string, string> = {
   Again: "Nochmal",
   Add: "Hinzufügen",
   "Added after the import that's running": "Wird nach dem laufenden Import hinzugefügt",
-  "They download from the mirrors a few at a time and go into osu!lazer, which stays closed until they're in.":
-    "Sie werden nach und nach von den Mirrors geladen und gehen in osu!lazer, das geschlossen bleibt, bis sie drin sind.",
   "Add {n} set?|Add {n} sets?": "{n} Set hinzufügen?|{n} Sets hinzufügen?",
   "Add them": "Hinzufügen",
   "Open in library": "In der Bibliothek öffnen",
