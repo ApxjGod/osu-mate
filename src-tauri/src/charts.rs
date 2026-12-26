@@ -13,7 +13,7 @@ use crate::analysis::{self, Analysis};
 use crate::beatmap::Beatmap;
 use crate::chart::{self, Chart};
 use crate::error::{Error, Result};
-use crate::mma::{dan, patterns};
+use crate::mania::{dan, patterns};
 use crate::mods::Mods;
 use crate::msd::{self, Msd};
 use crate::paths::Files;

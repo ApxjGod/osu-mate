@@ -63,8 +63,8 @@ chart counts with its two best rates (`ScoresForChart::SetTopScores`).
 ## ManiaMapAnalyser (Leo_Black, MIT)
 
 [github.com/LeoBlackMT/osumania_map_analyser](https://github.com/LeoBlackMT/osumania_map_analyser),
-licence in [src-tauri/src/mma/LICENSE](../src-tauri/src/mma/LICENSE). The pattern report and the dan
-estimators in `src-tauri/src/mma` are ported from it; it builds on
+licence in [src-tauri/src/mania/LICENSE](../src-tauri/src/mania/LICENSE). The pattern report and the dan
+estimators in `src-tauri/src/mania` are ported from it; it builds on
 [Interlude](https://github.com/YAVSRG/YAVSRG)'s pattern analysis,
 [Star-Rating-Rebirth](https://github.com/sunnyxxy/Star-Rating-Rebirth) (Sunny) and
 [Daniel](https://thebagelofman.github.io/Daniel/).

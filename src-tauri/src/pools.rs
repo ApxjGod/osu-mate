@@ -395,7 +395,7 @@ pub fn describe(beatmap: i64, text: &str) -> Result<(String, Online)> {
     let points: Vec<(f64, f64)> = chart.timing.iter().filter(|p| p.red).map(|p| (p.beat, p.time)).collect();
     let stars = crate::pp::sheet_with(|| Ok(text.as_bytes().to_vec()), &md5, &[], 1.0, &[])?.stars;
     // the pattern analysis on a chart from anywhere: one that breaks it just has no category
-    let category = std::panic::catch_unwind(|| crate::mma::patterns::report(&chart))
+    let category = std::panic::catch_unwind(|| crate::mania::patterns::report(&chart))
         .ok()
         .flatten()
         .map(|r| if r.sv() { format!("{} SV", r.category) } else { r.category });

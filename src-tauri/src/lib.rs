@@ -39,7 +39,7 @@ mod remux;
 mod matches;
 mod mirror_search;
 mod mirrors;
-mod mma;
+mod mania;
 mod mods;
 mod msd;
 mod osu_skills;
@@ -1100,8 +1100,8 @@ async fn osu_standard(app: AppHandle, plays: Vec<osu_skills::StdPlay>) -> Result
 
 /// An osu!mania difficulty's dan at a clock rate (the chart comes with the one at 1×).
 #[tauri::command]
-async fn get_dan(app: AppHandle, id: String, rate: f64) -> Result<Option<mma::dan::Dan>> {
-    tauri::async_runtime::spawn_blocking(move || Ok(mma::dan::rate(&load_chart(&app, &id)?, rate.clamp(0.25, 4.0))))
+async fn get_dan(app: AppHandle, id: String, rate: f64) -> Result<Option<mania::dan::Dan>> {
+    tauri::async_runtime::spawn_blocking(move || Ok(mania::dan::rate(&load_chart(&app, &id)?, rate.clamp(0.25, 4.0))))
         .await
         .map_err(|e| Error::known("internal", e.to_string()))?
 }
