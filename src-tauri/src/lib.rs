@@ -80,6 +80,7 @@ mod tosu;
 mod heart;
 mod discord;
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, RwLock};
@@ -363,119 +364,59 @@ fn watch_plays(app: &AppHandle) {
     }
 }
 
+/// For what takes a while: commands that aren't in the background stop the whole window.
+async fn in_background<T: Send + 'static>(app: AppHandle, work: impl FnOnce(&AppState) -> Result<T> + Send + 'static) -> Result<T> {
+    let done = tauri::async_runtime::spawn_blocking(move || work(&app.state::<AppState>()));
+    done.await.map_err(|error| Error::known("internal", error.to_string()))?
+}
+
 // ── tosu (tosu.rs): what osu! plays, for following it ───────────────────────
 
-/// The saved tosu path, when it still is tosu.
-fn saved_tosu(state: &AppState) -> Option<std::path::PathBuf> {
-    let s = state.settings.lock().unwrap_or_else(|e| e.into_inner());
-    s.tosu_path.as_deref().map(std::path::PathBuf::from).filter(|p| tosu::is_tosu(p))
+fn find_tosu(state: &AppState) -> tosu::Tosu {
+    let picked = state.settings.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).tosu_path.clone();
+    tosu::Tosu::find(picked.map(Into::into))
 }
 
-/// Whether tosu runs and where it is. A running tosu's place is remembered for starting it later.
+fn save_tosu(state: &AppState, path: String) -> Result<Settings> {
+    let mut settings = state.settings.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if settings.tosu_path.as_ref() != Some(&path) {
+        settings.tosu_path = Some(path);
+        settings.save(&state.settings_path)?;
+    }
+    Ok(settings.clone())
+}
+
+/// Where tosu is and if it's open. If it is, osu!mate remembers where, to start it another time.
 #[tauri::command]
-async fn tosu_status(app: AppHandle) -> Result<tosu::TosuStatus> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<AppState>();
-        let running = tosu::running();
-        let seen = running.clone().filter(|p| tosu::is_tosu(p));
-        let saved = saved_tosu(&state);
-        if let Some(seen) = &seen {
-            if saved.as_ref() != Some(seen) {
-                let mut s = state.settings.lock().unwrap_or_else(|e| e.into_inner());
-                s.tosu_path = Some(seen.to_string_lossy().into_owned());
-                s.save(&state.settings_path)?;
-            }
+async fn tosu_status(app: AppHandle) -> Result<tosu::Tosu> {
+    in_background(app, |state| {
+        let found = find_tosu(state);
+        if let Some(path) = found.path.as_ref().filter(|_| found.running) {
+            save_tosu(state, path.to_string_lossy().into())?;
         }
-        let path = seen.or(saved).or_else(tosu::guess);
-        Ok(tosu::TosuStatus { running: running.is_some(), path: path.map(|p| p.to_string_lossy().into_owned()) })
+        Ok(found)
     })
     .await
-    .map_err(|e| Error::known("internal", e.to_string()))?
 }
 
-/// Remembers the tosu the user picked.
+/// The one that's picked in Settings.
 #[tauri::command]
-fn set_tosu_path(state: State<'_, AppState>, path: String) -> Result<Settings> {
-    if !tosu::is_tosu(std::path::Path::new(&path)) {
-        return Err(Error::known("tosu-not-found", "That file isn't tosu."));
-    }
-    let mut s = state.settings.lock().unwrap_or_else(|e| e.into_inner());
-    s.tosu_path = Some(path);
-    s.save(&state.settings_path)?;
-    Ok(s.clone())
+fn set_tosu_path(state: State<AppState>, path: String) -> Result<Settings> {
+    if tosu::is_tosu(path.as_ref()) { save_tosu(&state, path) } else { Err(tosu::not_tosu()) }
 }
 
-/// Starts tosu (the remembered one, else the one found), unless it runs already.
 #[tauri::command]
 async fn start_tosu(app: AppHandle) -> Result<()> {
-    tauri::async_runtime::spawn_blocking(move || {
-        if tosu::running().is_some() {
-            return Ok(());
-        }
-        let state = app.state::<AppState>();
-        let path = saved_tosu(&state)
-            .or_else(tosu::guess)
-            .ok_or_else(|| Error::known("tosu-not-found", "tosu wasn't found. Pick tosu.exe in Settings."))?;
-        tosu::start(&path)
+    in_background(app, |state| match find_tosu(state) {
+        tosu::Tosu { running: true, .. } => Ok(()),
+        tosu::Tosu { path, .. } => tosu::start(&path.ok_or_else(|| Error::known("tosu-not-found", "tosu wasn't found. Pick tosu.exe in Settings."))?),
     })
     .await
-    .map_err(|e| Error::known("internal", e.to_string()))?
 }
 
-/// What letting osu!mate's window into tosu took.
-#[derive(serde::Serialize, Default)]
-#[serde(rename_all = "camelCase")]
-struct TosuAccess {
-    /// osu!mate's window put on tosu's ALLOWED_IPS
-    changed: bool,
-    /// tosu started again to read it
-    restarted: bool,
-}
-
-/// tosu is started again for osu!mate's window at most once per run of osu!mate.
-static TOSU_RESTARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Lets osu!mate's window into tosu (Windows: it's on tosu's ALLOWED_IPS, `tosu.rs`). A running tosu
-/// reads its settings again by itself; when it still turns the window away, it's started again.
 #[tauri::command]
-async fn tosu_let_in(app: AppHandle) -> Result<TosuAccess> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut out = TosuAccess::default();
-        if !cfg!(windows) {
-            return Ok(out);
-        }
-        let state = app.state::<AppState>();
-        let running = tosu::running().filter(|p| tosu::is_tosu(p));
-        let Some(exe) = running.clone().or_else(|| saved_tosu(&state)).or_else(tosu::guess) else { return Ok(out) };
-        out.changed = tosu::allow_window(&exe)?;
-        if running.is_none() {
-            return Ok(out);
-        }
-        let listed = tosu::env_path(&exe).and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|t| tosu::add_window(&t).is_none());
-        // a moment for tosu to see its settings changed
-        let tries = if out.changed { 8 } else { 1 };
-        for i in 0..tries {
-            match tosu::lets_window_in() {
-                Some(false) => {}
-                // in, or tosu doesn't answer here: nothing to do about it
-                _ => return Ok(out),
-            }
-            if i + 1 < tries {
-                std::thread::sleep(std::time::Duration::from_millis(500));
-            }
-        }
-        if !listed || TOSU_RESTARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
-            return Ok(out);
-        }
-        if tosu::stop() {
-            std::thread::sleep(std::time::Duration::from_millis(1500));
-            tosu::start(&exe)?;
-            out.restarted = true;
-        }
-        Ok(out)
-    })
-    .await
-    .map_err(|e| Error::known("internal", e.to_string()))?
+async fn tosu_let_in(app: AppHandle) -> Result<tosu::LetIn> {
+    in_background(app, |state| find_tosu(state).let_in()).await
 }
 
 /// Keeps a try at a map (src/lib/attempts.ts); its id.
@@ -1622,23 +1563,21 @@ fn heart_disconnect() {
     let _ = overlay::set_obs("heart", &serde_json::Value::Null, vec![], vec![]);
 }
 
-/// The live overlay's key part (keys.rs): reads the keys lazer binds to play while osu! is in
-/// front, and hands them to the OBS pages (parts `keymap` and `keys`). Whether it runs.
+/// Shows on a stream which of osu!'s keys are held, or doesn't any more. Whether it does.
 #[tauri::command]
-fn obs_keys(state: State<'_, AppState>, on: bool) -> Result<bool> {
+fn obs_keys(state: State<AppState>, on: bool) -> Result<bool> {
+    let show = |down: &BTreeSet<keys::Code>, count: &BTreeMap<keys::Code, u64>| overlay::set_obs("keys", &serde_json::json!({ "down": down, "count": count }), vec![], vec![]);
     if !on {
         keys::stop();
-        overlay::set_obs("keys", &serde_json::json!({ "down": [], "count": {} }), vec![], vec![])?;
+        show(&BTreeSet::new(), &BTreeMap::new())?;
         return Ok(false);
     }
-    let raw = db::get_meta(&state.db(), "lazer.keyBindings")?.unwrap_or_default();
-    let map = keys::keymap(&serde_json::from_str(&raw).unwrap_or_default());
-    let keys = keys::watched(&map);
-    let names: std::collections::BTreeMap<String, String> = keys.iter().map(|k| (k.to_string(), keys::name_of(*k))).collect();
+    let bindings = db::get_meta(&state.db(), "lazer.keyBindings")?.and_then(|bindings| serde_json::from_str(&bindings).ok()).unwrap_or_default();
+    let map = keys::keymap(&bindings);
+    let keys: BTreeSet<keys::Code> = map.values().flatten().flatten().copied().collect();
+    let names: BTreeMap<keys::Code, String> = keys.iter().map(|key| (*key, keys::name_of(*key))).collect();
     overlay::set_obs("keymap", &serde_json::json!({ "map": map, "names": names }), vec![], vec![])?;
-    Ok(keys::start(keys, |down, count| {
-        let _ = overlay::set_obs("keys", &serde_json::json!({ "down": down, "count": count }), vec![], vec![]);
-    }))
+    Ok(keys::start(keys, move |down, count| drop(show(down, count))))
 }
 
 #[tauri::command]

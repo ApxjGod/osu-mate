@@ -101,16 +101,6 @@ impl Api<'_> {
     }
 }
 
-/// A name as one piece of a URL path.
-fn encode(name: &str) -> String {
-    name.bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
-}
-
 /// The player called `name` and their osu!mania plays.
 pub fn fetch(ep: &Endpoints, token: &str, name: &str, mode: i64, ruleset: &str, cancel: &AtomicBool, mut progress: impl FnMut(Progress)) -> Result<Fetched> {
     let name = name.trim();
@@ -119,7 +109,7 @@ pub fn fetch(ep: &Endpoints, token: &str, name: &str, mode: i64, ruleset: &str, 
     }
     let mut api = Api { ep, token, cancel, calls: 0 };
     progress(Progress { stage: "player", done: 0, total: 0 });
-    let user = match api.get(&format!("users/{}/{ruleset}?key=username", encode(name))) {
+    let user = match api.get(&format!("users/{}/{ruleset}?key=username", crate::local_http::encoded(name))) {
         Err(e) if e.code() == "osu-not-found" => return Err(Error::known("player-not-found", format!("osu! has no player called {name}."))),
         r => r?,
     };
@@ -983,9 +973,9 @@ mod tests {
 
     #[test]
     fn names_in_urls() {
-        assert_eq!(encode("Some One"), "Some%20One");
-        assert_eq!(encode("[Ryuk]"), "%5BRyuk%5D");
-        assert_eq!(encode("abc-_.~9"), "abc-_.~9");
+        assert_eq!(crate::local_http::encoded("Some One"), "Some%20One");
+        assert_eq!(crate::local_http::encoded("[Ryuk]"), "%5BRyuk%5D");
+        assert_eq!(crate::local_http::encoded("abc-_.~9"), "abc-_.~9");
     }
 
     /// Single chart files from the mirrors (needs the internet).

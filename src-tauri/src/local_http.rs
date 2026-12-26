@@ -51,6 +51,10 @@ impl Asked {
         Some(Asked { method: method.into(), path: path.into(), query: query.into(), headers: headers.collect() })
     }
 
+    /// What the query says about a name.
+    pub fn value(&self, name: &str) -> Option<String> {
+        self.query.split('&').filter_map(|pair| pair.split_once('=')).find(|(known, _)| *known == name).map(|(_, value)| decoded(value))
+    }
     /// By its name in small letters.
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers.iter().find(|(known, _)| known == name).map(|(_, value)| value.as_str())
@@ -62,6 +66,24 @@ impl Asked {
     pub fn reads(&self) -> bool {
         self.method == "GET" || self.only_head()
     }
+}
+
+/// Text as a part of an address, with nothing in it that means something there.
+pub fn encoded(text: &str) -> String {
+    let safe = |byte: u8| byte.is_ascii_alphanumeric() || b"-._~".contains(&byte);
+    text.bytes().map(|byte| if safe(byte) { char::from(byte).to_string() } else { format!("%{byte:02X}") }).collect()
+}
+
+/// And back. In what a browser sends a space can be a plus, too.
+pub fn decoded(text: &str) -> String {
+    let mut bytes = Vec::new();
+    let mut rest = text.as_bytes();
+    while let [byte, after @ ..] = rest {
+        let code = after.get(..2).filter(|two| *byte == b'%' && two.iter().all(u8::is_ascii_hexdigit)).and_then(|two| u8::from_str_radix(std::str::from_utf8(two).ok()?, 16).ok());
+        rest = if code.is_some() { &after[2..] } else { after };
+        bytes.push(code.unwrap_or(if *byte == b'+' { b' ' } else { *byte }));
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 fn words(status: u16) -> &'static str {
@@ -136,7 +158,14 @@ mod tests {
         let asked = Asked::parse("GET /a/b?x=1&y HTTP/1.1\r\nHost: here:80\r\nRange:bytes=1-2").unwrap();
         assert_eq!((asked.path.as_str(), asked.query.as_str(), asked.reads()), ("/a/b", "x=1&y", true));
         assert_eq!((asked.header("host"), asked.header("range"), asked.header("origin")), (Some("here:80"), Some("bytes=1-2"), None));
+        assert_eq!([asked.value("x"), asked.value("y")], [Some("1".into()), None]);
         assert!(!Asked::parse("POST / HTTP/1.1").unwrap().reads());
         assert!(Asked::parse("nonsense").is_none());
+    }
+
+    #[test]
+    fn text_in_addresses() {
+        assert_eq!([encoded("https://a.b/c d"), encoded("ü&+-_~")], ["https%3A%2F%2Fa.b%2Fc%20d", "%C3%BC%26%2B-_~"]);
+        assert_eq!([decoded("a%20b+c%2fd%zz%4"), decoded("%+1%"), decoded(&encoded("Ünï & 100%"))], ["a b c/d%zz%4", "% 1%", "Ünï & 100%"]);
     }
 }

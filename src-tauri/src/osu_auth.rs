@@ -1,673 +1,446 @@
-//! "Log in with osu!" (osu! API v2, OAuth authorization code).
+//! Logging in with osu!, and asking its API.
 //!
-//! osu! OAuth authorization-code flow. The shared app secret stays on osu!mate's OAuth service.
-//! osu! sends the browser to that service, which redirects the authorization code to this app's
-//! temporary loopback listener. Token exchange and refresh go through the service; osu! API calls
-//! use the user's access token directly with osu! (`osu.ppy.sh`).
+//! osu! only gives logins to apps with a secret, and an app that's on everyone's computer can't have one. So a small
+//! service of osu!mate's has it. The browser goes to osu!, which sends it to the service, and that sends it on to
+//! a port here with a code. The service makes a login of the code, and later a new one when it runs out. All other
+//! questions go from here to osu! directly.
 
-use std::io::{Read, Write};
+use std::fs;
+use std::io;
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use ureq::http::Response;
+use ureq::Body;
 
 use crate::error::{Error, Result};
+use crate::lazer::now_ms;
+use crate::local_http::{encoded, Answer, Asked};
+use crate::{entry, online, secret};
 
-const SCOPES: &str = "identify public";
-const FILE: &str = "osu-account.json";
-const LEGACY_CLIENT_FILE: &str = "osu-oauth-client.json";
-/// how long the browser has to come back
-const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
-/// tokens are renewed when they have less left than this
-const RENEW_BEFORE_MS: i64 = 5 * 60 * 1000;
-/// the API's score format with solo score ids (the ids lazer keeps as a score's online id)
-const API_VERSION: &str = "20240529";
-
-/// Where the login and osu! live (tests point these at local servers).
-#[derive(Debug, Clone)]
+/// Where osu! is and the service for logins. In tests they're here.
+#[derive(Clone, Debug)]
 pub struct Endpoints {
-    pub site: String,
     pub osu: String,
+    pub site: String,
 }
 
 impl Default for Endpoints {
     fn default() -> Self {
-        Endpoints {
-            site: option_env!("OSU_MATE_OAUTH_API_URL").unwrap_or("").trim_end_matches('/').into(),
-            osu: "https://osu.ppy.sh".into(),
-        }
+        // a build without a service has no logins
+        let site = option_env!("OSU_MATE_OAUTH_API_URL").unwrap_or_default().trim_end_matches('/');
+        Self { osu: "https://osu.ppy.sh".into(), site: site.into() }
     }
 }
 
-#[derive(Deserialize)]
-struct OAuthConfig {
-    client_id: u32,
-    callback_url: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Account {
     pub id: u64,
     pub username: String,
     pub avatar: Option<String>,
     pub country: Option<String>,
-    /// the player's main ruleset on osu! ("osu", "taiko", "fruits", "mania"); rank and pp are in it
+    /// what they mostly play, as osu! calls it ("fruits" is osu!catch). The rest is for that.
     pub mode: Option<String>,
     pub rank: Option<u64>,
     pub country_rank: Option<u64>,
     pub pp: Option<f64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Tokens {
-    access: String,
-    refresh: String,
-    /// unix ms
-    expires_at: i64,
-}
+// ── the login on this computer ─────────────────────────────────────────────
 
-#[derive(Serialize, Deserialize)]
-struct Stored {
+#[derive(Deserialize, Serialize)]
+struct Login {
     tokens: Tokens,
     account: Account,
 }
 
-// ── stored login ────────────────────────────────────────────────────────
+#[derive(Clone, Deserialize, Serialize)]
+struct Tokens {
+    /// for questions
+    access: String,
+    /// for new ones
+    refresh: String,
+    /// when the first one runs out, in ms since 1970
+    expires_at: i64,
+}
 
-fn read(data_dir: &Path) -> Option<Stored> {
-    let (plain, sealed) = crate::secret::open(&std::fs::read(data_dir.join(FILE)).ok()?)?;
-    let stored: Stored = serde_json::from_slice(&plain).ok()?;
-    if !sealed {
-        // a login from before 1.0.2 gets sealed now
-        let _ = write(data_dir, &stored);
+const FILE: &str = "osu-account.json";
+
+impl Login {
+    fn read(folder: &Path) -> Option<Self> {
+        let (login, sealed) = secret::open(&fs::read(folder.join(FILE)).ok()?)?;
+        let login: Self = serde_json::from_slice(&login).ok()?;
+        if !sealed {
+            // the first versions didn't
+            let _ = login.keep(folder);
+        }
+        Some(login)
     }
-    Some(stored)
+
+    fn keep(&self, folder: &Path) -> Result<()> {
+        fs::create_dir_all(folder)?;
+        // the old one is there until the new one is whole
+        let new = folder.join(format!("{FILE}.tmp"));
+        fs::write(&new, secret::seal(&serde_json::to_vec(self)?)?)?;
+        Ok(fs::rename(new, folder.join(FILE))?)
+    }
+
+    fn forget(folder: &Path) -> io::Result<()> {
+        fs::remove_file(folder.join(FILE)).or_else(|error| if error.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(error) })
+    }
 }
 
-fn write(data_dir: &Path, stored: &Stored) -> Result<()> {
-    std::fs::create_dir_all(data_dir)?;
-    let tmp = data_dir.join(format!("{FILE}.tmp"));
-    std::fs::write(&tmp, crate::secret::seal(&serde_json::to_vec(stored)?)?)?;
-    std::fs::rename(&tmp, data_dir.join(FILE))?;
-    Ok(())
+/// Who's logged in, as osu! last said it.
+pub fn account(folder: &Path) -> Option<Account> {
+    Login::read(folder).map(|login| login.account)
 }
 
-/// The logged-in account as last seen (no network).
-pub fn account(data_dir: &Path) -> Option<Account> {
-    read(data_dir).map(|s| s.account)
+fn ran_out() -> Error {
+    Error::known("osu-logged-out", "Your osu! login has run out. Log in again.")
 }
 
-/// Remove the old per-user OAuth secret after switching to osu!mate's shared login service.
-pub fn remove_legacy_client_secret(data_dir: &Path) {
-    let _ = std::fs::remove_file(data_dir.join(LEGACY_CLIENT_FILE));
-}
-
-// ── logging in ──────────────────────────────────────────────────────────
-
-/// Logs in through the browser: `open` gets osu!'s login page to show. Waits until the browser
-/// comes back, `cancel` is set or five minutes have passed.
-pub fn login(data_dir: &Path, ep: &Endpoints, cancel: &AtomicBool, open: impl FnOnce(&str) -> Result<()>) -> Result<Account> {
-    remove_legacy_client_secret(data_dir);
-    let config = oauth_config(ep)?;
-    let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| Error::known("login-listener", format!("Couldn't open the osu! login callback ({e}).")))?;
-    let state = format!("{}-{}", listener.local_addr()?.port(), nonce()?);
-    open(&authorize_url(ep, config.client_id, &config.callback_url, &state))?;
-    let (mut browser, code) = wait_for_code(&listener, &state, cancel)?;
-    let result = token_request(ep, "token", &serde_json::json!({ "code": code })).and_then(|tokens| {
-        let account = fetch_account(ep, &tokens.access)?;
-        write(data_dir, &Stored { tokens, account: account.clone() })?;
-        Ok(account)
-    });
-    // the browser tab says how it went
-    let page = match &result {
-        Ok(a) => page("Logged in", &format!("Hi {}! You can close this tab and go back to osu!mate.", esc(&a.username))),
-        Err(e) => page("That didn't work", &format!("{} Go back to osu!mate and try again.", esc(&e.to_string()))),
+/// Does something with a login that's still good. One that osu! doesn't take any more is forgotten.
+pub fn with_token<T>(folder: &Path, osu: &Endpoints, ask: impl FnOnce(&str) -> Result<T>) -> Result<T> {
+    online::ensure()?;
+    let mut login = Login::read(folder).ok_or_else(|| Error::known("osu-logged-out", "You're not logged in to osu!."))?;
+    let current = || {
+        const SOON: i64 = 5 * 60 * 1000;
+        if login.tokens.expires_at <= now_ms() + SOON {
+            login.tokens = new_tokens(osu, "refresh", &json!({ "refresh_token": login.tokens.refresh }))?;
+            login.keep(folder)?;
+        }
+        Ok(login.tokens.access)
     };
-    respond(&mut browser, 200, &page);
-    result
-}
-
-/// osu!'s login page for this attempt.
-fn authorize_url(ep: &Endpoints, client_id: u32, callback_url: &str, state: &str) -> String {
-    format!(
-        "{}/oauth/authorize?client_id={client_id}&redirect_uri={}&response_type=code&scope={}&state={}",
-        ep.osu,
-        enc(callback_url),
-        enc(SCOPES),
-        enc(state)
-    )
-}
-
-fn nonce() -> Result<String> {
-    let mut bytes = [0u8; 24];
-    getrandom::fill(&mut bytes).map_err(|e| Error::known("internal", format!("No random numbers: {e}")))?;
-    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
-}
-
-/// Accepts connections until the browser arrives with this attempt's state; returns the code and
-/// the browser's connection (still to be answered).
-fn wait_for_code(listener: &TcpListener, state: &str, cancel: &AtomicBool) -> Result<(TcpStream, String)> {
-    listener.set_nonblocking(true)?;
-    let deadline = Instant::now() + LOGIN_TIMEOUT;
-    loop {
-        if cancel.load(Ordering::SeqCst) {
-            return Err(Error::known("login-cancelled", "The login was cancelled."));
-        }
-        if Instant::now() > deadline {
-            return Err(Error::known("login-timeout", "The browser didn't come back from osu! in time."));
-        }
-        let mut stream = match listener.accept() {
-            Ok((s, _)) => s,
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(100));
-                continue;
-            }
-            Err(e) => return Err(e.into()),
-        };
-        stream.set_nonblocking(false)?;
-        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-        let Some(target) = read_request_target(&mut stream) else { continue };
-        let (path, query) = target.split_once('?').unwrap_or((&target, ""));
-        if path != "/callback" {
-            respond(&mut stream, 404, &page("Not here", "osu!mate is waiting for osu! on another address."));
-            continue;
-        }
-        let param = |name: &str| query.split('&').find_map(|kv| kv.strip_prefix(name)?.strip_prefix('=')).map(dec);
-        if param("state").as_deref() != Some(state) {
-            // a tab from an earlier attempt: this one keeps waiting
-            respond(&mut stream, 400, &page("That didn't work", "This login is from an earlier try. Use the newest tab, or start again from osu!mate."));
-            continue;
-        }
-        if let Some(code) = param("code").filter(|c| !c.is_empty()) {
-            return Ok((stream, code));
-        }
-        respond(&mut stream, 200, &page("Not logged in", "The login was cancelled. You can close this tab."));
-        return Err(Error::known("login-cancelled", "The login was cancelled on osu!."));
-    }
-}
-
-/// "/callback?…" from an HTTP request's first line.
-fn read_request_target(stream: &mut TcpStream) -> Option<String> {
-    let mut buf = Vec::new();
-    let mut chunk = [0u8; 2048];
-    while !buf.windows(4).any(|w| w == b"\r\n\r\n") && buf.len() < 16 * 1024 {
-        let n = stream.read(&mut chunk).ok()?;
-        if n == 0 {
-            break;
-        }
-        buf.extend_from_slice(&chunk[..n]);
-    }
-    let head = String::from_utf8_lossy(&buf);
-    let mut first = head.lines().next()?.split(' ');
-    match (first.next(), first.next()) {
-        (Some("GET"), Some(target)) => Some(target.to_string()),
-        _ => None,
-    }
-}
-
-fn respond(stream: &mut TcpStream, status: u16, html: &str) {
-    let reason = match status {
-        200 => "OK",
-        400 => "Bad Request",
-        _ => "Not Found",
-    };
-    let head = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n",
-        html.len()
-    );
-    let _ = stream.write_all(head.as_bytes()).and_then(|_| stream.write_all(html.as_bytes()));
-}
-
-/// A small osu!mate page for the browser tab after the login callback.
-fn page(title: &str, text: &str) -> String {
-    format!(
-        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{title} · osu!mate</title><style>html,body{{height:100%;margin:0}}body{{display:grid;place-items:center;background:#0d0d0d;color:#fff;font:15px/1.5 system-ui,sans-serif}}main{{padding:24px;text-align:center}}h1{{margin:0 0 6px;font-size:24px;letter-spacing:-.02em}}p{{margin:0;color:rgba(255,255,255,.5)}}</style></head><body><main><h1>{title}</h1><p>{text}</p></main></body></html>"#
-    )
-}
-
-fn esc(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
-}
-
-/// percent-encoding for a query value
-fn enc(s: &str) -> String {
-    s.bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => (b as char).to_string(),
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
-}
-
-fn dec(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let hex = |j: usize| b.get(j).and_then(|&c| (c as char).to_digit(16));
-    let mut i = 0;
-    while i < b.len() {
-        match b[i] {
-            b'+' => out.push(b' '),
-            b'%' => match (hex(i + 1), hex(i + 2)) {
-                (Some(h), Some(l)) => {
-                    out.push((h * 16 + l) as u8);
-                    i += 2;
-                }
-                _ => out.push(b'%'),
-            },
-            c => out.push(c),
-        }
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-// ── tokens and the API ──────────────────────────────────────────────────
-
-fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .user_agent(crate::mirrors::USER_AGENT)
-        .timeout_global(Some(Duration::from_secs(20)))
-        .https_only(cfg!(not(test)))
-        .http_status_as_error(false)
-        .build()
-        .into()
-}
-
-/// A request that didn't get through, in words: a name that can't be looked up is usually the
-/// network's DNS (or no internet), not the server.
-fn unreachable(code: &'static str, who: &str, url: &str, e: &ureq::Error) -> Error {
-    let text = e.to_string();
-    let host = url.split("://").nth(1).unwrap_or(url).split('/').next().unwrap_or(url);
-    let lookup = text.contains("11001") || text.contains("No such host") || text.contains("failed to lookup") || text.contains("Name or service not known");
-    Error::known(
-        code,
-        if lookup {
-            format!("Your network couldn't find {host}. Check the internet connection, or try again in a few minutes.")
-        } else {
-            format!("{who} didn't answer ({text}).")
-        },
-    )
-}
-
-/// The stored access token while it's still good, without renewing it (None: not logged in, or
-/// it ran out).
-pub fn current_token(data_dir: &Path) -> Option<String> {
-    let stored = read(data_dir)?;
-    (stored.tokens.expires_at > crate::lazer::now_ms()).then_some(stored.tokens.access)
-}
-
-/// Fetch osu!mate's public OAuth app settings.
-fn oauth_config(ep: &Endpoints) -> Result<OAuthConfig> {
-    crate::online::ensure()?;
-    if ep.site.is_empty() {
-        return Err(Error::known("oauth-config", "osu!mate's login service isn't configured for this build yet."));
-    }
-    let url = format!("{}/oauth/config", ep.site);
-    let mut res = agent().get(&url)
-        .header("Accept", "application/json")
-        .call()
-        .map_err(|e| unreachable("oauth-config", "osu!mate's login service", &ep.site, &e))?;
-    if res.status().as_u16() != 200 {
-        return Err(Error::known("oauth-config", format!("osu!mate's login service said {}.", res.status().as_u16())));
-    }
-    let raw = res.body_mut().read_to_string()
-        .map_err(|e| Error::known("oauth-config", format!("osu!mate's login settings weren't readable ({e}).")))?;
-    let config: OAuthConfig = serde_json::from_str(&raw)
-        .map_err(|e| Error::known("oauth-config", format!("osu!mate's login settings weren't readable ({e}).")))?;
-    let secure = config.callback_url.starts_with("https://") || (cfg!(test) && config.callback_url.starts_with("http://"));
-    if config.client_id == 0 || !secure || !config.callback_url.ends_with("/oauth/callback") {
-        return Err(Error::known("oauth-config", "osu!mate's login service returned invalid OAuth settings."));
-    }
-    Ok(config)
-}
-
-/// Exchange the authorization code or refresh token through osu!mate's login service.
-fn token_request(ep: &Endpoints, kind: &str, body: &serde_json::Value) -> Result<Tokens> {
-    crate::online::ensure()?;
-    if ep.site.is_empty() {
-        return Err(Error::known("oauth-config", "osu!mate's login service isn't configured for this build yet."));
-    }
-    let path = if kind == "refresh" { "refresh" } else { "token" };
-    let url = format!("{}/oauth/{path}", ep.site);
-    let mut res = agent().post(&url)
-        .header("Content-Type", "application/json")
-        .header("Accept", "application/json")
-        .send(body.to_string())
-        .map_err(|e| unreachable("login-failed", "osu!mate's login service", &ep.site, &e))?;
-    let status = res.status().as_u16();
-    let data: serde_json::Value = res.body_mut().read_to_string().ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-    let text = |k: &str| data.get(k).and_then(|v| v.as_str()).map(str::to_string);
-    if status != 200 {
-        let message = text("message").unwrap_or_else(|| format!("osu!mate's login service failed ({status})."));
-        return Err(match (status, kind) {
-            (400 | 401, "refresh") => Error::known("osu-logged-out", "Your osu! login has run out. Log in again."),
-            _ => Error::known("login-failed", message),
-        });
-    }
-    let (Some(access), Some(refresh)) = (text("access_token"), text("refresh_token")) else {
-        return Err(Error::known("login-failed", "osu!mate's login service returned no login tokens."));
-    };
-    let expires_in = data.get("expires_in").and_then(|v| v.as_i64()).unwrap_or(3600);
-    Ok(Tokens { access, refresh, expires_at: crate::lazer::now_ms() + expires_in * 1000 })
-}
-
-#[derive(Deserialize)]
-struct MeStats {
-    global_rank: Option<u64>,
-    country_rank: Option<u64>,
-    pp: Option<f64>,
-}
-
-#[derive(Deserialize)]
-struct Me {
-    id: u64,
-    username: String,
-    avatar_url: Option<String>,
-    country_code: Option<String>,
-    playmode: Option<String>,
-    statistics: Option<MeStats>,
-}
-
-/// GET on osu!'s API v2 (`path` after /api/v2/), as JSON.
-pub fn api_get(ep: &Endpoints, access: &str, path: &str) -> Result<serde_json::Value> {
-    let mut res = agent()
-        .get(&format!("{}/api/v2/{path}", ep.osu))
-        .header("Authorization", &format!("Bearer {access}"))
-        .header("Accept", "application/json")
-        .header("x-api-version", API_VERSION)
-        .call()
-        .map_err(|e| unreachable("osu-unreachable", "osu!", &ep.osu, &e))?;
-    match res.status().as_u16() {
-        200 => {}
-        401 => return Err(Error::known("osu-logged-out", "Your osu! login has run out. Log in again.")),
-        404 => return Err(Error::known("osu-not-found", "osu! doesn't have this.")),
-        429 => return Err(Error::known("osu-busy", "osu! asked osu!mate to slow down. Try again in a minute.")),
-        s => return Err(Error::known("osu-unreachable", format!("osu! said {s}."))),
-    }
-    let text = res.body_mut().read_to_string().map_err(|e| Error::known("osu-unreachable", format!("osu! didn't answer fully ({e}).")))?;
-    serde_json::from_str(&text).map_err(|e| Error::known("osu-unreachable", format!("osu!'s answer wasn't readable ({e}).")))
-}
-
-/// A public osu! website page as HTML (used for the website's medal catalog and artwork URLs).
-pub fn page_get(ep: &Endpoints, path: &str) -> Result<String> {
-    let mut res = agent()
-        .get(&format!("{}/{path}", ep.osu))
-        .header("Accept", "text/html")
-        .call()
-        .map_err(|e| unreachable("osu-unreachable", "osu!", &ep.osu, &e))?;
-    match res.status().as_u16() {
-        200 => {}
-        404 => return Err(Error::known("osu-not-found", "osu! doesn't have this profile.")),
-        429 => return Err(Error::known("osu-busy", "osu! asked osu!mate to slow down. Try again in a minute.")),
-        s => return Err(Error::known("osu-unreachable", format!("osu! said {s}."))),
-    }
-    res.body_mut().read_to_string().map_err(|e| Error::known("osu-unreachable", format!("osu! didn't answer fully ({e}).")))
-}
-
-/// A file from osu!'s API (a replay), as bytes; the same answers as `api_get`.
-pub fn api_get_bytes(ep: &Endpoints, access: &str, path: &str) -> Result<Vec<u8>> {
-    let mut res = agent()
-        .get(&format!("{}/api/v2/{path}", ep.osu))
-        .header("Authorization", &format!("Bearer {access}"))
-        .header("x-api-version", API_VERSION)
-        .call()
-        .map_err(|e| unreachable("osu-unreachable", "osu!", &ep.osu, &e))?;
-    match res.status().as_u16() {
-        200 => {}
-        401 => return Err(Error::known("osu-logged-out", "Your osu! login has run out. Log in again.")),
-        403 => return Err(Error::known("osu-forbidden", "osu! doesn't let osu!mate download this replay.")),
-        404 => return Err(Error::known("osu-not-found", "osu! doesn't have this replay.")),
-        429 => return Err(Error::known("osu-busy", "osu! asked osu!mate to slow down. Try again in a minute.")),
-        s => return Err(Error::known("osu-unreachable", format!("osu! said {s}."))),
-    }
-    res.body_mut()
-        .with_config()
-        .limit(32 * 1024 * 1024)
-        .read_to_vec()
-        .map_err(|e| Error::known("osu-unreachable", format!("osu! didn't answer fully ({e}).")))
-}
-
-fn fetch_account(ep: &Endpoints, access: &str) -> Result<Account> {
-    let me: Me = serde_json::from_value(api_get(ep, access, "me")?)
-        .map_err(|e| Error::known("osu-unreachable", format!("osu!'s answer wasn't readable ({e}).")))?;
-    let stats = me.statistics;
-    Ok(Account {
-        id: me.id,
-        username: me.username,
-        avatar: me.avatar_url,
-        country: me.country_code,
-        mode: me.playmode,
-        rank: stats.as_ref().and_then(|s| s.global_rank),
-        country_rank: stats.as_ref().and_then(|s| s.country_rank),
-        pp: stats.as_ref().and_then(|s| s.pp),
-    })
-}
-
-/// A usable access token, renewed through the site when it's about to run out. A login osu! no
-/// longer accepts is forgotten.
-pub fn access_token(data_dir: &Path, ep: &Endpoints) -> Result<String> {
-    // everything that uses the login is one of the online features
-    crate::online::ensure()?;
-    let mut stored = read(data_dir).ok_or_else(|| Error::known("osu-logged-out", "You're not logged in to osu!."))?;
-    if stored.tokens.expires_at - crate::lazer::now_ms() > RENEW_BEFORE_MS {
-        return Ok(stored.tokens.access);
-    }
-    match token_request(ep, "refresh", &serde_json::json!({ "refresh_token": stored.tokens.refresh })) {
-        Ok(tokens) => {
-            stored.tokens = tokens;
-            write(data_dir, &stored)?;
-            Ok(stored.tokens.access)
-        }
-        Err(e) => {
-            if e.code() == "osu-logged-out" {
-                let _ = std::fs::remove_file(data_dir.join(FILE));
-            }
-            Err(e)
-        }
-    }
-}
-
-/// Runs `f` with a usable access token. A login osu! turns down on the way is forgotten.
-pub fn with_token<T>(data_dir: &Path, ep: &Endpoints, f: impl FnOnce(&str) -> Result<T>) -> Result<T> {
-    let token = access_token(data_dir, ep)?;
-    f(&token).inspect_err(|e| {
-        if e.code() == "osu-logged-out" {
-            let _ = std::fs::remove_file(data_dir.join(FILE));
+    current().and_then(|token| ask(&token)).inspect_err(|error| {
+        if error.code() == "osu-logged-out" {
+            let _ = Login::forget(folder);
         }
     })
 }
 
-/// The account as osu! has it now (rank, pp, …), saved for next time.
-pub fn refresh_account(data_dir: &Path, ep: &Endpoints) -> Result<Account> {
-    let account = with_token(data_dir, ep, |token| fetch_account(ep, token))?;
-    if let Some(mut stored) = read(data_dir) {
-        stored.account = account.clone();
-        write(data_dir, &stored)?;
+/// Asks osu! who's logged in, as their pp and rank change.
+pub fn refresh_account(folder: &Path, osu: &Endpoints) -> Result<Account> {
+    let account = with_token(folder, osu, |token| who_is(osu, token))?;
+    if let Some(login) = Login::read(folder) {
+        Login { account: account.clone(), ..login }.keep(folder)?;
     }
     Ok(account)
 }
 
-/// Forgets the login; osu! is asked to revoke the token too (if it can't be reached, the token
-/// just runs out).
-pub fn logout(data_dir: &Path, ep: &Endpoints) -> Result<()> {
-    if let Some(stored) = read(data_dir) {
-        let _ = agent()
-            .delete(&format!("{}/api/v2/oauth/tokens/current", ep.osu))
-            .header("Authorization", &format!("Bearer {}", stored.tokens.access))
-            .call();
+/// Forgets the login. osu! is told to do that, too, but if it doesn't hear it that's no problem: it runs out.
+pub fn logout(folder: &Path, osu: &Endpoints) -> Result<()> {
+    if let Some(login) = Login::read(folder) {
+        let _ = agent().delete(format!("{}/api/v2/oauth/tokens/current", osu.osu)).header("Authorization", format!("Bearer {}", login.tokens.access)).call();
     }
-    match std::fs::remove_file(data_dir.join(FILE)) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
-        _ => Ok(()),
+    Ok(Login::forget(folder)?)
+}
+
+// ── logging in ─────────────────────────────────────────────────────────────
+
+/// `open` shows an address in the browser, and then it's up to the player. It waits until they're back, `cancel`
+/// is set or it takes too long.
+pub fn login(folder: &Path, osu: &Endpoints, cancel: &AtomicBool, open: impl FnOnce(&str) -> Result<()>) -> Result<Account> {
+    // from when everyone had to make an app of their own at osu!
+    let _ = fs::remove_file(folder.join("osu-oauth-client.json"));
+    let (app, back) = our_app(osu)?;
+    let door = TcpListener::bind(("127.0.0.1", 0)).map_err(|error| Error::known("login-listener", format!("Couldn't wait for your browser here: {error}")))?;
+    // the service (oauth-worker/) finds the port in it, and only takes it with 48 digits after that. They're so that
+    // nobody else can say they're the browser.
+    let state = format!("{}-{}{}", door.local_addr()?.port(), entry::id(), &entry::id()[..16]);
+    open(&format!("{}/oauth/authorize?client_id={app}&redirect_uri={}&response_type=code&scope=identify%20public&state={state}", osu.osu, encoded(&back)))?;
+
+    let (asked, mut browser, code) = wait_for_browser(&door, &state, cancel)?;
+    let done = new_tokens(osu, "token", &json!({ "code": code })).and_then(|tokens| {
+        let account = who_is(osu, &tokens.access)?;
+        Login { tokens, account: account.clone() }.keep(folder)?;
+        Ok(account)
+    });
+    match &done {
+        Ok(account) => say(&asked, &mut browser, 200, "Logged in", &format!("Hi {}! You can close this tab and go back to osu!mate.", account.username)),
+        Err(error) => say(&asked, &mut browser, 200, "That didn't work", &format!("{error} Go back to osu!mate and try again.")),
     }
+    done
+}
+
+/// The browser with the code from osu!. It's still waiting for an answer then.
+fn wait_for_browser(door: &TcpListener, state: &str, cancel: &AtomicBool) -> Result<(Asked, TcpStream, String)> {
+    const PATIENCE: Duration = Duration::from_secs(5 * 60);
+    let began = Instant::now();
+    door.set_nonblocking(true)?;
+    while began.elapsed() < PATIENCE {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Error::known("login-cancelled", "The login was cancelled."));
+        }
+        let mut browser = match door.accept() {
+            Ok((browser, _)) => browser,
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(100));
+                continue;
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let Ok(Some(asked)) = Asked::read(&mut browser, Duration::from_secs(5)) else { continue };
+        if asked.method != "GET" || asked.path != "/callback" {
+            // browsers want an icon, for one
+            say(&asked, &mut browser, 404, "Nothing here", "osu!mate waits for osu! at another address.");
+        } else if asked.value("state").as_deref() != Some(state) {
+            say(&asked, &mut browser, 400, "That didn't work", "This tab is from an earlier try. Use the newest one, or start again in osu!mate.");
+        } else if let Some(code) = asked.value("code").filter(|code| !code.is_empty()) {
+            return Ok((asked, browser, code));
+        } else {
+            say(&asked, &mut browser, 200, "Not logged in", "The login was cancelled. You can close this tab.");
+            return Err(Error::known("login-cancelled", "The login was cancelled on osu!."));
+        }
+    }
+    Err(Error::known("login-timeout", "The browser didn't come back from osu! in time."))
+}
+
+/// Answers the browser with a page. If it's gone already nobody misses it.
+fn say(asked: &Asked, browser: &mut TcpStream, status: u16, title: &str, text: &str) {
+    const PAGE: &str = include_str!("login.html");
+    let plain = |text: &str| text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let kind = if title == "Logged in" { "good" } else { "bad" };
+    let page = PAGE.replace("{kind}", kind).replace("{title}", &plain(title)).replace("{text}", &plain(text));
+    let _ = Answer::to(asked, browser).header("Referrer-Policy", "no-referrer").send(status, "text/html; charset=utf-8", page.as_bytes());
+}
+
+// ── osu!mate's service ─────────────────────────────────────────────────────
+
+/// Which app osu!mate is at osu!, and where osu! sends the browser after the login.
+fn our_app(osu: &Endpoints) -> Result<(u64, String)> {
+    let (status, about) = ask_service(osu, "config", None)?;
+    let back = about["callback_url"].as_str().filter(|back| back.ends_with("/oauth/callback") && back.starts_with(if cfg!(test) { "http" } else { "https://" }));
+    match (about["client_id"].as_u64().filter(|id| *id > 0), back) {
+        (Some(id), Some(back)) if status == 200 => Ok((id, back.into())),
+        _ => Err(Error::known("oauth-config", format!("osu!mate's login service isn't working right now ({status}). Try again later."))),
+    }
+}
+
+/// A login for a code from osu! ("token"), or for one that runs out ("refresh").
+fn new_tokens(osu: &Endpoints, way: &str, with: &Value) -> Result<Tokens> {
+    let (status, answer) = ask_service(osu, way, Some(with))?;
+    let text = |name: &str| answer[name].as_str().map(String::from);
+    match (status, text("access_token"), text("refresh_token")) {
+        (200, Some(access), Some(refresh)) => Ok(Tokens { access, refresh, expires_at: now_ms() + answer["expires_in"].as_i64().unwrap_or(3600) * 1000 }),
+        (400 | 401, ..) if way == "refresh" => Err(ran_out()),
+        _ => Err(Error::known("login-failed", text("message").unwrap_or_else(|| format!("osu!mate's login service isn't working right now ({status}). Try again later.")))),
+    }
+}
+
+/// Its status and answer, null if it's not JSON.
+fn ask_service(osu: &Endpoints, way: &str, with: Option<&Value>) -> Result<(u16, Value)> {
+    online::ensure()?;
+    if osu.site.is_empty() {
+        return Err(Error::known("oauth-config", "This build of osu!mate has no login service."));
+    }
+    let address = format!("{}/oauth/{way}", osu.site);
+    let answer = match with {
+        None => agent().get(address).header("Accept", "application/json").call(),
+        Some(with) => agent().post(address).header("Accept", "application/json").header("Content-Type", "application/json").send(with.to_string()),
+    };
+    let mut answer = answer.map_err(|error| no_answer("login-failed", "osu!mate's login service", &osu.site, &error))?;
+    let text = answer.body_mut().read_to_string().unwrap_or_default();
+    Ok((answer.status().as_u16(), serde_json::from_str(&text).unwrap_or_default()))
+}
+
+// ── osu! ───────────────────────────────────────────────────────────────────
+
+fn agent() -> ureq::Agent {
+    crate::mirrors::agent(Duration::from_secs(20))
+}
+
+/// What to say if nothing came back. Mostly it's that the name of the server isn't known, which is the network's fault
+/// and not the server's.
+fn no_answer(code: &'static str, who: &str, address: &str, error: &ureq::Error) -> Error {
+    let error = error.to_string();
+    let unknown = ["11001", "No such host", "failed to lookup", "Name or service not known"].iter().any(|sign| error.contains(sign));
+    let host = address.trim_start_matches("https://");
+    Error::known(code, if unknown { format!("Your network couldn't find {host}. Check the internet connection, or try again in a few minutes.") } else { format!("{who} didn't answer ({error}).") })
+}
+
+fn half_an_answer(error: impl std::fmt::Display) -> Error {
+    Error::known("osu-unreachable", format!("osu!'s answer wasn't readable ({error})."))
+}
+
+/// Gets something from osu!, with a login or without one.
+fn from_osu(osu: &Endpoints, path: &str, token: Option<&str>, kind: &str) -> Result<Response<Body>> {
+    let mut question = agent().get(format!("{}/{path}", osu.osu)).header("Accept", kind);
+    if let Some(token) = token {
+        // from that version on scores have the numbers that lazer knows them by
+        question = question.header("Authorization", format!("Bearer {token}")).header("x-api-version", "20240529");
+    }
+    let answer = question.call().map_err(|error| no_answer("osu-unreachable", "osu!", &osu.osu, &error))?;
+    match answer.status().as_u16() {
+        200 => Ok(answer),
+        401 => Err(ran_out()),
+        403 => Err(Error::known("osu-forbidden", "osu! doesn't let osu!mate have this.")),
+        404 => Err(Error::known("osu-not-found", "osu! doesn't have this.")),
+        429 => Err(Error::known("osu-busy", "osu! asked osu!mate to slow down. Try again in a minute.")),
+        status => Err(Error::known("osu-unreachable", format!("osu! said {status}."))),
+    }
+}
+
+/// Asks osu!'s API. The path is what comes after "/api/v2/".
+pub fn api_get(osu: &Endpoints, token: &str, path: &str) -> Result<Value> {
+    let answer = from_osu(osu, &format!("api/v2/{path}"), Some(token), "application/json")?.body_mut().read_to_string().map_err(half_an_answer)?;
+    serde_json::from_str(&answer).map_err(half_an_answer)
+}
+
+/// The same for files, like replays.
+pub fn api_get_bytes(osu: &Endpoints, token: &str, path: &str) -> Result<Vec<u8>> {
+    const MOST: u64 = 32 << 20;
+    from_osu(osu, &format!("api/v2/{path}"), Some(token), "*/*")?.body_mut().with_config().limit(MOST).read_to_vec().map_err(half_an_answer)
+}
+
+/// A page of osu!'s website, as HTML. Some things the API doesn't tell.
+pub fn page_get(osu: &Endpoints, path: &str) -> Result<String> {
+    from_osu(osu, path, None, "text/html")?.body_mut().read_to_string().map_err(half_an_answer)
+}
+
+fn who_is(osu: &Endpoints, token: &str) -> Result<Account> {
+    let me = api_get(osu, token, "me")?;
+    let (Some(id), Some(username)) = (me["id"].as_u64(), me["username"].as_str()) else { return Err(half_an_answer("no player")) };
+    let text = |name: &str| me[name].as_str().map(String::from);
+    let numbers = &me["statistics"];
+    Ok(Account {
+        id,
+        username: username.into(),
+        avatar: text("avatar_url"),
+        country: text("country_code"),
+        mode: text("playmode"),
+        rank: numbers["global_rank"].as_u64(),
+        country_rank: numbers["country_rank"].as_u64(),
+        pp: numbers["pp"].as_f64(),
+    })
 }
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+    use std::sync::Arc;
+    use std::thread::{sleep, spawn, JoinHandle};
+
     use super::*;
+    use crate::local_http::ask;
     use crate::test_http::mock;
-    use std::sync::{Arc, Mutex};
 
-    fn servers() -> (Endpoints, Arc<Mutex<Vec<String>>>) {
-        let calls = Arc::new(Mutex::new(Vec::new()));
-        let c = calls.clone();
-        let site = mock(Box::new(move |method, path, _, body| {
-            c.lock().unwrap().push(format!("{method} {path} {body}"));
-            match (method, path) {
-                ("GET", "/oauth/config") => (200, r#"{"client_id":71003,"callback_url":"http://127.0.0.1:12345/oauth/callback"}"#.into()),
-                ("POST", "/oauth/token") if body.contains(r#""code":"good""#) => {
-                    (200, r#"{"token_type":"Bearer","expires_in":86400,"access_token":"a1","refresh_token":"r1"}"#.into())
-                }
-                ("POST", "/oauth/refresh") if body.contains(r#""refresh_token":"r1""#) => {
-                    (200, r#"{"token_type":"Bearer","expires_in":86400,"access_token":"a2","refresh_token":"r2"}"#.into())
-                }
-                ("POST", "/oauth/refresh") => (400, r#"{"error":"invalid_grant","message":"The refresh token is invalid."}"#.into()),
-                _ => (400, r#"{"error":"invalid_grant","message":"The provided authorization grant is invalid."}"#.into()),
+    /// A service that takes the code "good" and the token "refresh1", and an osu! that knows both logins it gives.
+    fn servers() -> Endpoints {
+        let login = |n: u8| (200, json!({ "access_token": format!("access{n}"), "refresh_token": format!("refresh{n}"), "expires_in": 86_400 }).to_string());
+        let site = mock(Box::new(move |method, path, _, body| match (method, path, serde_json::from_str(body).unwrap_or(Value::Null)) {
+            ("GET", "/oauth/config", _) => (200, json!({ "client_id": 71003, "callback_url": "http://service/oauth/callback" }).to_string()),
+            ("POST", "/oauth/token", with) if with["code"] == "good" => login(1),
+            ("POST", "/oauth/refresh", with) if with["refresh_token"] == "refresh1" => login(2),
+            _ => (400, json!({ "message": "osu! doesn't know this code." }).to_string()),
+        }));
+        let osu = mock(Box::new(|method, path, token, _| match (method, path, token) {
+            ("GET", "/api/v2/me", "Bearer access1" | "Bearer access2") => {
+                let numbers = json!({ "global_rank": 1234, "country_rank": 56, "pp": 7890.5 });
+                (200, json!({ "id": 2, "username": "peppy <3", "avatar_url": "https://a.ppy.sh/2", "country_code": "AU", "playmode": "mania", "statistics": numbers }).to_string())
             }
+            ("GET", "/api/v2/odd", _) => (200, "<html>".into()),
+            ("GET", "/users/2", "") => (200, "<html>".into()),
+            ("GET", "/api/v2/busy", _) => (429, String::new()),
+            ("GET", "/api/v2/nothing", _) => (404, String::new()),
+            _ => (401, String::new()),
         }));
-        let osu = mock(Box::new(|method, path, auth, _| match (method, path) {
-            ("GET", "/api/v2/me") if auth == "Bearer a1" || auth == "Bearer a2" => (
-                200,
-                r#"{"id":2,"username":"peppy <3","avatar_url":"https://a.ppy.sh/2","country_code":"AU","playmode":"mania","statistics":{"global_rank":1234,"country_rank":56,"pp":7890.5}}"#.into(),
-            ),
-            ("GET", "/api/v2/me") => (401, "{}".into()),
-            ("DELETE", "/api/v2/oauth/tokens/current") => (204, String::new()),
-            _ => (404, "{}".into()),
-        }));
-        (Endpoints { site, osu }, calls)
+        Endpoints { osu, site }
+    }
+    fn peppy() -> Account {
+        let text = |text: &str| Some(text.to_string());
+        Account { id: 2, username: "peppy <3".into(), avatar: text("https://a.ppy.sh/2"), country: text("AU"), mode: text("mania"), rank: Some(1234), country_rank: Some(56), pp: Some(7890.5) }
+    }
+    fn folder() -> PathBuf {
+        std::env::temp_dir().join(format!("osu-mate-login-{}", entry::id()))
     }
 
-    fn temp(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("osu-mate-osu-auth-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        dir
-    }
-
-    /// The browser coming back to osu!mate with these queries, one after another.
-    fn browser(url: &str, queries: impl Fn(&str) -> Vec<String> + Send + 'static) -> std::thread::JoinHandle<Vec<(u16, String)>> {
-        let state = dec(url.split("state=").nth(1).unwrap());
-        let port: u16 = state.split('-').next().unwrap().parse().unwrap();
-        std::thread::spawn(move || {
-            queries(&state)
-                .iter()
-                .map(|q| {
-                    let mut r = agent().get(&format!("http://127.0.0.1:{port}{q}")).call().unwrap();
-                    (r.status().as_u16(), r.body_mut().read_to_string().unwrap())
-                })
-                .collect()
-        })
-    }
-
-    #[test]
-    fn login_renew_logout() {
-        let (ep, calls) = servers();
-        let dir = temp("flow");
-        let cancel = AtomicBool::new(false);
-        let mut tab = None;
-        let account = login(&dir, &ep, &cancel, |url| {
-            let back = enc("http://127.0.0.1:12345/oauth/callback");
-            assert!(url.starts_with(&format!("{}/oauth/authorize?client_id=71003&redirect_uri={back}", ep.osu)), "{url}");
-            assert!(url.contains("&scope=identify%20public&"), "{url}");
-            tab = Some(browser(url, |state| {
-                let port = state.split('-').next().unwrap().to_string();
-                vec!["/favicon.ico".into(), format!("/callback?state={port}-earliertry&code=old"), format!("/callback?state={}&code=good", enc(state))]
+    /// Logs in with a browser that asks for these, one after the other ({} is the state). What it saw is given back, too.
+    fn log_in(folder: &Path, osu: &Endpoints, asks: &'static [&'static str]) -> (Result<Account>, Vec<(String, String)>) {
+        let mut browser: Option<JoinHandle<Vec<(String, String)>>> = None;
+        let done = login(folder, osu, &AtomicBool::new(false), |address| {
+            let (page, state) = address.split_once("&state=").unwrap();
+            assert_eq!(page, format!("{}/oauth/authorize?client_id=71003&redirect_uri=http%3A%2F%2Fservice%2Foauth%2Fcallback&response_type=code&scope=identify%20public", osu.osu));
+            let state = state.to_string();
+            let (port, digits) = state.split_once('-').unwrap();
+            assert!(digits.len() == 48 && digits.bytes().all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f')));
+            let port = port.parse().unwrap();
+            browser = Some(spawn(move || {
+                let see = |path: &&str| {
+                    let (first, _, page) = ask(port, &format!("GET {}", path.replace("{}", &state)), &[]);
+                    (first, String::from_utf8(page).unwrap())
+                };
+                asks.iter().map(see).collect()
             }));
             Ok(())
-        })
-        .unwrap();
-        let pages = tab.unwrap().join().unwrap();
-        assert_eq!(pages[0].0, 404);
-        assert!(pages[1].0 == 400 && pages[1].1.contains("earlier try"), "{:?}", pages[1]);
-        assert!(pages[2].0 == 200 && pages[2].1.contains("Hi peppy &lt;3!"), "{:?}", pages[2]);
-        let want = Account {
-            id: 2,
-            username: "peppy <3".into(),
-            avatar: Some("https://a.ppy.sh/2".into()),
-            country: Some("AU".into()),
-            mode: Some("mania".into()),
-            rank: Some(1234),
-            country_rank: Some(56),
-            pp: Some(7890.5),
-        };
-        assert_eq!(account, want);
-        assert_eq!(super::account(&dir), Some(want.clone()));
-        assert!(calls.lock().unwrap().iter().any(|c| c == r#"POST /oauth/token {"code":"good"}"#));
-
-        // still fresh: no renewal
-        assert_eq!(access_token(&dir, &ep).unwrap(), "a1");
-        // running out: renewed through the site
-        let expire = |dir: &Path| {
-            let mut s = read(dir).unwrap();
-            s.tokens.expires_at = 0;
-            write(dir, &s).unwrap();
-        };
-        expire(&dir);
-        assert_eq!(access_token(&dir, &ep).unwrap(), "a2");
-        assert_eq!(refresh_account(&dir, &ep).unwrap(), want);
-        // a refresh token osu! doesn't take anymore: logged out
-        expire(&dir);
-        assert_eq!(access_token(&dir, &ep).unwrap_err().code(), "osu-logged-out");
-        assert_eq!(super::account(&dir), None);
-
-        // logging out forgets it
-        let tokens = Tokens { access: "a1".into(), refresh: "r1".into(), expires_at: i64::MAX };
-        write(&dir, &Stored { tokens, account: want }).unwrap();
-        logout(&dir, &ep).unwrap();
-        assert_eq!(super::account(&dir), None);
-        logout(&dir, &ep).unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn declined_and_cancelled() {
-        let (ep, _) = servers();
-        let dir = temp("declined");
-        let cancel = AtomicBool::new(false);
-        let mut tab = None;
-        let err = login(&dir, &ep, &cancel, |url| {
-            tab = Some(browser(url, |state| vec![format!("/callback?state={}&error=access_denied", enc(state))]));
-            Ok(())
-        })
-        .unwrap_err();
-        assert_eq!(err.code(), "login-cancelled");
-        assert!(tab.unwrap().join().unwrap()[0].1.contains("Not logged in"));
-
-        // a code osu! didn't issue: the tab says so
-        let mut tab = None;
-        let err = login(&dir, &ep, &cancel, |url| {
-            tab = Some(browser(url, |state| vec![format!("/callback?state={}&code=forged", enc(state))]));
-            Ok(())
-        })
-        .unwrap_err();
-        assert_eq!(err.code(), "login-failed");
-        assert!(tab.unwrap().join().unwrap()[0].1.contains("authorization grant is invalid"));
-        assert_eq!(super::account(&dir), None);
-
-        // cancelled in osu!mate while the browser is still out
-        let cancel = Arc::new(AtomicBool::new(false));
-        let c = cancel.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(300));
-            c.store(true, Ordering::SeqCst);
         });
-        assert_eq!(login(&dir, &ep, &cancel, |_| Ok(())).unwrap_err().code(), "login-cancelled");
+        (done, browser.unwrap().join().unwrap())
     }
 
     #[test]
-    fn unknown_host_in_words() {
-        let ep = Endpoints { site: "https://no-such-host.invalid".into(), osu: "https://no-such-host.invalid".into() };
-        let e = token_request(&ep, "token", &serde_json::json!({ "code": "x" })).unwrap_err();
-        assert_eq!(e.to_string(), "Your network couldn't find no-such-host.invalid. Check the internet connection, or try again in a few minutes.");
+    fn in_and_out() {
+        let (osu, folder) = (servers(), folder());
+        let (done, saw) = log_in(&folder, &osu, &["/favicon.ico", "/callback?state=1-old&code=good", "/callback?code=good&state={}"]);
+        assert_eq!((done.unwrap(), account(&folder)), (peppy(), Some(peppy())));
+        for ((status, page), (its, says)) in saw.iter().zip([("404 Not Found", "Nothing here"), ("400 Bad Request", "an earlier try"), ("200 OK", "Hi peppy &lt;3! You")]) {
+            assert!(status == its && page.contains(says) && !page.contains("{t"), "{status} {page}");
+        }
+
+        let token = || with_token(&folder, &osu, |token| Ok(token.to_string()));
+        let run_out = || {
+            let mut login = Login::read(&folder).unwrap();
+            login.tokens.expires_at = 0;
+            login.keep(&folder).unwrap();
+        };
+        assert_eq!(token().unwrap(), "access1");
+        run_out();
+        assert_eq!((token().unwrap(), refresh_account(&folder, &osu).unwrap()), ("access2".into(), peppy()));
+        // there's only one new one to be had
+        run_out();
+        assert_eq!((token().unwrap_err().code(), account(&folder), token().unwrap_err().code()), ("osu-logged-out", None, "osu-logged-out"));
+
+        log_in(&folder, &osu, &["/callback?code=good&state={}"]).0.unwrap();
+        assert!(with_token(&folder, &osu, |_| Err::<(), _>(Error::known("osu-busy", "x"))).is_err() && account(&folder).is_some());
+        assert!(with_token(&folder, &osu, |_| Err::<(), _>(ran_out())).is_err() && account(&folder).is_none());
+        log_in(&folder, &osu, &["/callback?code=good&state={}"]).0.unwrap();
+        logout(&folder, &osu).unwrap();
+        logout(&folder, &osu).unwrap();
+        assert!(account(&folder).is_none());
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
-    fn encoding() {
-        assert_eq!(enc("https://login.osu-mate.example/oauth/callback"), "https%3A%2F%2Flogin.osu-mate.example%2Foauth%2Fcallback");
-        assert_eq!(enc("identify public"), "identify%20public");
-        assert_eq!(dec("a%20b+c%2Fd%zz%4"), "a b c/d%zz%4");
-        assert_eq!(dec(&enc("Ünïcode & co")), "Ünïcode & co");
+    fn not_in() {
+        let (osu, folder) = (servers(), folder());
+        let (done, saw) = log_in(&folder, &osu, &["/callback?state={}&error=access_denied"]);
+        assert!(done.unwrap_err().code() == "login-cancelled" && saw[0].1.contains("Not logged in"));
+        let (done, saw) = log_in(&folder, &osu, &["/callback?state={}&code=made+up"]);
+        assert!(done.unwrap_err().code() == "login-failed" && saw[0].1.contains("osu! doesn't know this code."));
+
+        let cancel = Arc::new(AtomicBool::new(false));
+        let later = cancel.clone();
+        spawn(move || {
+            sleep(Duration::from_millis(200));
+            later.store(true, Ordering::Relaxed);
+        });
+        assert_eq!(login(&folder, &osu, &cancel, |_| Ok(())).unwrap_err().code(), "login-cancelled");
+        let nowhere = Endpoints { site: String::new(), ..osu };
+        assert_eq!(login(&folder, &nowhere, &cancel, |_| Ok(())).unwrap_err().code(), "oauth-config");
+        assert!(account(&folder).is_none());
+    }
+
+    #[test]
+    fn what_osu_says() {
+        let osu = servers();
+        assert_eq!(["odd", "busy", "nothing", "else"].map(|path| api_get(&osu, "x", path).unwrap_err().code()), ["osu-unreachable", "osu-busy", "osu-not-found", "osu-logged-out"]);
+        assert_eq!((page_get(&osu, "users/2").unwrap(), api_get_bytes(&osu, "x", "odd").unwrap()), ("<html>".into(), b"<html>".to_vec()));
+        let error = no_answer("x", "osu!", "https://osu.ppy.sh", &ureq::Error::HostNotFound);
+        assert!(error.to_string().starts_with("osu! didn't answer"), "{error}");
+        let offline = Endpoints { osu: "https://no-such-host.invalid".into(), ..osu };
+        assert!(api_get(&offline, "x", "me").unwrap_err().to_string().starts_with("Your network couldn't find no-such-host.invalid."));
     }
 }

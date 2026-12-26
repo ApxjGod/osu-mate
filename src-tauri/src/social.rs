@@ -5,6 +5,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::error::{Error, Result};
+use crate::local_http::encoded;
 use crate::osu_auth::{api_get, Endpoints};
 
 const RULESETS: [&str; 4] = ["osu", "taiko", "fruits", "mania"];
@@ -26,8 +27,7 @@ fn who_part(who: &str) -> Result<String> {
     if who.is_empty() || who.chars().count() > 40 || who.chars().any(|c| !(c.is_ascii_alphanumeric() || " _-[]".contains(c))) {
         return Err(Error::known("osu-not-found", "That isn't an osu! name."));
     }
-    let safe: String = who.bytes().map(|b| if b.is_ascii_alphanumeric() || b == b'_' || b == b'-' { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
-    Ok(format!("@{safe}"))
+    Ok(format!("@{}", encoded(who)))
 }
 
 #[derive(Debug, Clone, Serialize)]

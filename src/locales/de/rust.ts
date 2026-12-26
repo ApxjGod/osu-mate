@@ -3,7 +3,6 @@
  * looked up too, so "{what} failed: {msg}" finds "Importing into lazer". `fromRust()` in
  * src/lib/i18n.ts reads this; `i18n.test.ts` checks it against src-tauri/src. */
 export const rust: Record<string, string> = {
-  "Couldn't open the osu! login callback ({e}).": "Der osu!-Anmeldeaufruf ließ sich nicht öffnen ({e}).",
   "Heart rate monitor": "Pulsmesser",
   "The skin catalog format changed.": "Das Format des Skin-Katalogs hat sich geändert.",
   "This skin has no playable preview.": "Zu diesem Skin gibt es keine spielbare Vorschau.",
@@ -11,7 +10,6 @@ export const rust: Record<string, string> = {
   "Unknown osu! ruleset.": "Unbekannter osu!-Modus.",
   "osu-pps returned HTTP {} for {} data.": "osu-pps hat HTTP {} für {}-Daten zurückgegeben.",
   "Turn on online features in Settings to use this.": "Schalte diese Funktion in den Einstellungen unter Online-Funktionen ein.",
-  "osu!mate's login service returned invalid OAuth settings.": "Der osu!mate-Anmeldedienst hat ungültige OAuth-Einstellungen zurückgegeben.",
   "osuskins.org returned HTTP {status}": "osuskins.org antwortete mit HTTP {status}.",
   "Another osu! fetch is still stopping; try again in a moment.": "Eine andere osu!-Abfrage wird noch beendet. Versuche es gleich erneut.",
   // charts, skins, the library
@@ -109,7 +107,6 @@ export const rust: Record<string, string> = {
   "Dropped for newer thumbnails": "Für neuere Vorschaubilder verworfen",
 
   // starting osu! (launch.rs)
-  "That isn't tosu.": "Das ist nicht tosu.",
   "That file isn't tosu.": "Diese Datei ist nicht tosu.",
   "tosu wasn't found. Pick tosu.exe in Settings.": "tosu wurde nicht gefunden. Wähle tosu.exe in den Einstellungen.",
   "osu!stable can only be started from osu!mate on Windows.": "osu!stable lässt sich nur unter Windows aus osu!mate starten.",
@@ -148,4 +145,7 @@ export const rust: Record<string, string> = {
   "This skin's page wasn't found.": "Die Seite dieses Skins wurde nicht gefunden.",
   "That file isn't an osu! skin.": "Diese Datei ist kein osu!-Skin.",
   "That match doesn't exist any more.": "Dieses Match gibt es nicht mehr.",
+  "Couldn't wait for your browser here: {error}": "Hier ließ sich nicht auf deinen Browser warten: {error}",
+  "osu!mate's login service isn't working right now ({status}). Try again later.": "Der Anmeldedienst von osu!mate geht gerade nicht ({status}). Versuch es später nochmal.",
+  "This build of osu!mate has no login service.": "Dieses osu!mate hat keinen Anmeldedienst.",
 };

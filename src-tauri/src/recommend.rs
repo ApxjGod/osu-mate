@@ -204,13 +204,6 @@ fn rate_of(mods: &[&str]) -> f64 {
     }
 }
 
-/// Percent-encodes a cursor for the query string (osu! cursors can hold `+`, `/`, `=` …).
-fn enc(s: &str) -> String {
-    s.bytes()
-        .map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
-        .collect()
-}
-
 fn round2(v: f64) -> f64 {
     (v * 100.0).round() / 100.0
 }
@@ -410,7 +403,7 @@ fn discover(
                 return Err(Error::known("cancelled", "Cancelled"));
             }
             let path = match &cursor {
-                Some(c) => format!("beatmapsets/search?m=0&s=ranked&sort={sort}&cursor_string={}", enc(c)),
+                Some(c) => format!("beatmapsets/search?m=0&s=ranked&sort={sort}&cursor_string={}", crate::local_http::encoded(c)),
                 None => format!("beatmapsets/search?m=0&s=ranked&sort={sort}"),
             };
             let res = api_get(ep, token, &path)?;

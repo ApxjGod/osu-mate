@@ -558,13 +558,13 @@ fn counts(core: Core, specific: Option<&str>, mode: Mode) -> f64 {
         return if mode == Mode::LN { in_core * 0.3 } else { in_core };
     }
     // in charts of long notes, and of both
-    let (all_long, some) = match specific {
-        Some("Column Lock") => (1.5, 1.5),
-        Some("Shield") => (0.8, 0.8),
-        Some("Release") => (1.0, 0.3),
-        Some("Inverse") => (1.5, 0.0),
-        Some("Jacky WC") => (0.55, if mode == Mode::HB { 0.65 } else { 0.45 }),
-        Some("Speedy WC") => (0.8, 0.45),
+    let (all_long, some) = match specific.unwrap_or_default() {
+        "Column Lock" => (1.5, 1.5),
+        "Shield" => (0.8, 0.8),
+        "Release" => (1.0, 0.3),
+        "Inverse" => (1.5, 0.0),
+        "Jacky WC" => (0.55, if mode == Mode::HB { 0.65 } else { 0.45 }),
+        "Speedy WC" => (0.8, 0.45),
         _ => (in_core, in_core),
     };
     if mode == Mode::LN { all_long } else { some }

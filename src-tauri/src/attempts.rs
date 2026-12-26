@@ -1,76 +1,88 @@
-//! Every try at a map (1.4): passes, fails, quits and restarts, as src/lib/attempts.ts makes them
-//! out of what tosu shows. lazer only keeps a replay when you pass (live.rs), so this is the one
-//! place fails and quits are seen at all: how far a try got, and where it failed.
+//! Every try at a map, and how it ended. src/lib/attempts.ts makes them from what tosu shows while it's played.
+//! osu! itself only remembers what was passed.
 
-use rusqlite::{params, Connection};
+use rusqlite::types::FromSql;
+use rusqlite::{params, Connection, Row};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::db::Rows;
 use crate::error::{Error, Result};
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Attempt {
+    /// it gets one when it's kept
     #[serde(default)]
     pub id: i64,
     pub md5: String,
-    /// 0 osu!, 1 taiko, 2 catch, 3 mania
+    /// 0 is osu!, 1 osu!taiko, 2 osu!catch and 3 osu!mania
     pub mode: u8,
     /// "lazer" or "stable"
     pub client: String,
-    /// unix ms
+    /// in ms since 1970
     pub started: i64,
     pub ended: i64,
-    /// "pass", "fail", "quit" or "retry" (restarted before the end)
+    /// "pass", "fail", "quit" or "retry"
     pub outcome: String,
-    /// the furthest place in the song, ms
+    /// how far it got, in ms of the song, like all the other places
     pub reached: i64,
-    /// where the health ran out, ms
+    /// where there was no health left. Without failing it goes on.
     pub failed_at: Option<i64>,
     pub first_object: Option<i64>,
     pub last_object: Option<i64>,
-    /// 0–1
+    #[serde(default)]
+    pub misses_at: Vec<i64>,
+    pub misses: i64,
+    /// from 0 to 1
     pub accuracy: f64,
     pub score: i64,
     pub max_combo: i64,
-    pub misses: i64,
-    /// when each miss came, song ms (up to the fail)
-    #[serde(default)]
-    pub misses_at: Vec<i64>,
-    /// "HDDT", as tosu names them
+    /// one after the other: "HDDT"
     pub mods: String,
     pub rate: f64,
     pub pp: Option<f64>,
-    /// osu!'s score id, for a pass
-    pub score_id: Option<i64>,
     pub rank: Option<String>,
-    /// the pulse during the try, from a heart rate monitor (heart.rs)
+    /// osu!'s number for a score that was sent
+    pub score_id: Option<i64>,
     #[serde(default)]
     pub heart: Option<Heart>,
 }
 
-/// The pulse during a try: about a reading a second, and what it came to.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+/// What a heart rate monitor said during a try (see heart.rs), in beats a minute.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Heart {
-    /// [song ms, beats per minute]
+    /// where in the song, and how fast
     pub samples: Vec<[i64; 2]>,
     pub avg: f64,
     pub max: i64,
     pub min: i64,
-    /// the average in the map's fastest part (none without its chart)
+    /// on average where the map is the fastest
     pub fast: Option<f64>,
-    /// the beats' spacing (RR intervals): [song ms, ms between this beat and the one before];
-    /// empty when the strap doesn't send them (and for tries from before 1.5)
+    /// where in the song, and how many ms since the last beat. Not every monitor tells that.
     #[serde(default)]
     pub rr: Vec<[i64; 2]>,
-    /// RMSSD over the whole try, ms (none without enough RR intervals)
+    /// how much those differ from beat to beat (RMSSD), in ms
     #[serde(default)]
     pub hrv: Option<f64>,
 }
 
-/// A try's pulse in short, for the totals (History's heart rate).
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+/// What's needed of tries to see when someone played.
+#[derive(Clone, Debug, Serialize)]
+pub struct TryTime {
+    pub md5: String,
+    pub mode: u8,
+    pub started: i64,
+    pub ended: i64,
+    pub outcome: String,
+    pub rate: f64,
+    /// the library's id for the difficulty, if it's there
+    pub map: Option<String>,
+}
+
+/// What's needed of tries to compare heart rates.
+#[derive(Clone, Debug, Serialize)]
 pub struct HeartTry {
     pub id: i64,
     pub md5: String,
@@ -85,285 +97,205 @@ pub struct HeartTry {
     pub hrv: Option<f64>,
 }
 
-/// A try in short, for History's sittings: when, at what and how it ended.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TryTime {
-    pub md5: String,
-    pub mode: u8,
-    pub started: i64,
-    pub ended: i64,
-    pub outcome: String,
-    pub rate: f64,
-    /// the library difficulty with its MD5 (lazer's before stable's)
-    pub map: Option<String>,
+/// Whether it can be a try at all, as it comes from another program.
+fn makes_sense(attempt: &Attempt) -> bool {
+    let in_song = |time: &i64| (0..=86_400_000).contains(time);
+    let known = attempt.md5.len() == 32 && attempt.md5.bytes().all(|digit| digit.is_ascii_hexdigit()) && attempt.mode < 4 && matches!(&*attempt.outcome, "pass" | "fail" | "quit" | "retry");
+    let short = attempt.client.len() <= 16 && attempt.mods.len() <= 64 && attempt.misses_at.len() <= 5000;
+    let numbers = attempt.started <= attempt.ended && (0.0..=1.0).contains(&attempt.accuracy) && attempt.rate > 0.0 && attempt.rate <= 4.0 && attempt.misses_at.iter().all(in_song);
+    known && short && numbers && attempt.heart.as_ref().is_none_or(heart_makes_sense)
 }
 
-const OUTCOMES: [&str; 4] = ["pass", "fail", "quit", "retry"];
+fn heart_makes_sense(heart: &Heart) -> bool {
+    let all = |list: &[[i64; 2]], most: usize, values: std::ops::RangeInclusive<i64>| {
+        // it can begin before the song does
+        list.len() <= most && list.iter().all(|[time, value]| (-60_000..=86_400_000).contains(time) && values.contains(value))
+    };
+    let rates = [Some(heart.avg), Some(heart.min as f64), Some(heart.max as f64), heart.fast];
+    all(&heart.samples, 20_000, 0..=300) && all(&heart.rr, 60_000, 1..=5000) && rates.iter().flatten().all(|rate| (0.0..=300.0).contains(rate)) && heart.hrv.is_none_or(|ms| (0.0..=1000.0).contains(&ms))
+}
 
-fn check(a: &Attempt) -> Result<()> {
-    let md5_ok = a.md5.len() == 32 && a.md5.bytes().all(|b| b.is_ascii_hexdigit());
-    let ok = md5_ok
-        && a.mode <= 3
-        && OUTCOMES.contains(&a.outcome.as_str())
-        && a.ended >= a.started
-        && (0.0..=1.0).contains(&a.accuracy)
-        && a.rate > 0.0
-        && a.rate <= 4.0
-        && a.mods.len() <= 64
-        && a.misses_at.len() <= 5000
-        && a.misses_at.iter().all(|&t| (0..=86_400_000).contains(&t))
-        && a.client.len() <= 16
-        && a.heart.as_ref().map_or(true, |h| {
-            let bpm = |v: f64| (0.0..=300.0).contains(&v);
-            h.samples.len() <= 20_000
-                && h.samples.iter().all(|[t, b]| (-60_000..=86_400_000).contains(t) && (0..=300).contains(b))
-                && bpm(h.avg)
-                && bpm(h.max as f64)
-                && bpm(h.min as f64)
-                && h.fast.map_or(true, bpm)
-                && h.rr.len() <= 60_000
-                && h.rr.iter().all(|[t, ms]| (-60_000..=86_400_000).contains(t) && (1..=5_000).contains(ms))
-                && h.hrv.map_or(true, |v| (0.0..=1_000.0).contains(&v))
-        });
-    if ok {
-        Ok(())
-    } else {
-        Err(Error::known("bad-attempt", "That try doesn't look right."))
+/// Says its id.
+pub fn store(db: &Connection, attempt: &Attempt) -> Result<i64> {
+    if !makes_sense(attempt) {
+        return Err(Error::known("bad-attempt", "That try doesn't look right."));
     }
+    #[rustfmt::skip]
+    const COLUMNS: [&str; 27] = [
+        "md5", "mode", "client", "started", "ended", "outcome", "reached", "failed_at", "first_object", "last_object", "misses_at", "misses", "accuracy", "score",
+        "max_combo", "mods", "rate", "pp", "rank", "score_id", "heart", "heart_rr", "hr_avg", "hr_max", "hr_min", "hr_fast", "hr_hrv",
+    ];
+    let Attempt { mode, client, started, ended, outcome, reached, failed_at, first_object, last_object, misses, accuracy, score, max_combo, mods, rate, pp, rank, score_id, .. } = attempt;
+    let heart = attempt.heart.as_ref();
+    let samples = heart.map(|heart| serde_json::to_string(&heart.samples)).transpose()?;
+    let rr = heart.filter(|heart| !heart.rr.is_empty()).map(|heart| serde_json::to_string(&heart.rr)).transpose()?;
+    Rows::into(db, "ABORT", "attempts", &COLUMNS)?.put(params![
+        attempt.md5.to_ascii_lowercase(),
+        mode,
+        client,
+        started,
+        ended,
+        outcome,
+        reached,
+        failed_at,
+        first_object,
+        last_object,
+        serde_json::to_string(&attempt.misses_at)?,
+        misses,
+        accuracy,
+        score,
+        max_combo,
+        mods,
+        rate,
+        pp,
+        rank,
+        score_id,
+        samples,
+        rr,
+        heart.map(|heart| heart.avg),
+        heart.map(|heart| heart.max),
+        heart.map(|heart| heart.min),
+        heart.and_then(|heart| heart.fast),
+        heart.and_then(|heart| heart.hrv),
+    ])?;
+    Ok(db.last_insert_rowid())
 }
 
-/// Keeps a try; its id.
-pub fn store(conn: &Connection, a: &Attempt) -> Result<i64> {
-    check(a)?;
-    conn.execute(
-        "INSERT INTO attempts (md5, mode, client, started, ended, outcome, reached, failed_at, first_object, last_object,
-            accuracy, score, max_combo, misses, misses_at, mods, rate, pp, score_id, rank, heart, hr_avg, hr_max, hr_min, hr_fast,
-            heart_rr, hr_hrv)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25,
-            ?26, ?27)",
-        params![
-            a.md5.to_ascii_lowercase(),
-            a.mode,
-            a.client,
-            a.started,
-            a.ended,
-            a.outcome,
-            a.reached,
-            a.failed_at,
-            a.first_object,
-            a.last_object,
-            a.accuracy,
-            a.score,
-            a.max_combo,
-            a.misses,
-            serde_json::to_string(&a.misses_at)?,
-            a.mods,
-            a.rate,
-            a.pp,
-            a.score_id,
-            a.rank,
-            a.heart.as_ref().map(|h| serde_json::to_string(&h.samples)).transpose()?,
-            a.heart.as_ref().map(|h| h.avg),
-            a.heart.as_ref().map(|h| h.max),
-            a.heart.as_ref().map(|h| h.min),
-            a.heart.as_ref().and_then(|h| h.fast),
-            a.heart.as_ref().filter(|h| !h.rr.is_empty()).map(|h| serde_json::to_string(&h.rr)).transpose()?,
-            a.heart.as_ref().and_then(|h| h.hrv),
-        ],
-    )?;
-    Ok(conn.last_insert_rowid())
-}
-
-const COLUMNS: &str = "id, md5, mode, client, started, ended, outcome, reached, failed_at, first_object, last_object,
-    accuracy, score, max_combo, misses, misses_at, mods, rate, pp, score_id, rank, heart, hr_avg, hr_max, hr_min, hr_fast,
-    heart_rr, hr_hrv";
-
-fn row(r: &rusqlite::Row) -> rusqlite::Result<Attempt> {
+fn read(row: &Row) -> rusqlite::Result<Attempt> {
+    fn list<T: DeserializeOwned>(row: &Row, column: &str) -> rusqlite::Result<Vec<T>> {
+        let list: Option<String> = row.get(column)?;
+        Ok(list.and_then(|list| serde_json::from_str(&list).ok()).unwrap_or_default())
+    }
+    let heart = match row.get("hr_avg")? {
+        None => None,
+        Some(avg) => Some(Heart { samples: list(row, "heart")?, avg, max: or_0(row, "hr_max")?, min: or_0(row, "hr_min")?, fast: row.get("hr_fast")?, rr: list(row, "heart_rr")?, hrv: row.get("hr_hrv")? }),
+    };
     Ok(Attempt {
-        id: r.get(0)?,
-        md5: r.get(1)?,
-        mode: r.get(2)?,
-        client: r.get(3)?,
-        started: r.get(4)?,
-        ended: r.get(5)?,
-        outcome: r.get(6)?,
-        reached: r.get(7)?,
-        failed_at: r.get(8)?,
-        first_object: r.get(9)?,
-        last_object: r.get(10)?,
-        accuracy: r.get(11)?,
-        score: r.get(12)?,
-        max_combo: r.get(13)?,
-        misses: r.get(14)?,
-        misses_at: serde_json::from_str(&r.get::<_, String>(15)?).unwrap_or_default(),
-        mods: r.get(16)?,
-        rate: r.get(17)?,
-        pp: r.get(18)?,
-        score_id: r.get(19)?,
-        rank: r.get(20)?,
-        heart: match r.get::<_, Option<f64>>(22)? {
-            Some(avg) => Some(Heart {
-                samples: r.get::<_, Option<String>>(21)?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(),
-                avg,
-                max: r.get::<_, Option<i64>>(23)?.unwrap_or(0),
-                min: r.get::<_, Option<i64>>(24)?.unwrap_or(0),
-                fast: r.get(25)?,
-                rr: r.get::<_, Option<String>>(26)?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(),
-                hrv: r.get(27)?,
-            }),
-            None => None,
-        },
+        id: row.get("id")?,
+        md5: row.get("md5")?,
+        mode: row.get("mode")?,
+        client: row.get("client")?,
+        started: row.get("started")?,
+        ended: row.get("ended")?,
+        outcome: row.get("outcome")?,
+        reached: row.get("reached")?,
+        failed_at: row.get("failed_at")?,
+        first_object: row.get("first_object")?,
+        last_object: row.get("last_object")?,
+        misses_at: list(row, "misses_at")?,
+        misses: row.get("misses")?,
+        accuracy: row.get("accuracy")?,
+        score: row.get("score")?,
+        max_combo: row.get("max_combo")?,
+        mods: row.get("mods")?,
+        rate: row.get("rate")?,
+        pp: row.get("pp")?,
+        rank: row.get("rank")?,
+        score_id: row.get("score_id")?,
+        heart,
     })
 }
 
-/// Every try with its pulse, in short, newest first.
-pub fn heart_tries(conn: &Connection) -> Result<Vec<HeartTry>> {
-    let mut st = conn.prepare(
-        "SELECT id, md5, mode, started, outcome, mods, hr_avg, hr_max, hr_min, hr_fast, hr_hrv FROM attempts
-         WHERE hr_avg IS NOT NULL ORDER BY started DESC LIMIT 50000",
-    )?;
-    let rows = st.query_map([], |r| {
+fn or_0<T: Default + FromSql>(row: &Row, column: &str) -> rusqlite::Result<T> {
+    Ok(row.get::<_, Option<T>>(column)?.unwrap_or_default())
+}
+
+fn all<T>(db: &Connection, question: &str, with: impl rusqlite::Params, read: impl FnMut(&Row) -> rusqlite::Result<T>) -> Result<Vec<T>> {
+    let mut question = db.prepare(question)?;
+    let all = question.query_map(with, read)?.collect::<rusqlite::Result<_>>()?;
+    Ok(all)
+}
+
+/// The latest ones at a difficulty, the last one first.
+pub fn for_map(db: &Connection, md5: &str, most: u32) -> Result<Vec<Attempt>> {
+    all(db, "SELECT * FROM attempts WHERE md5 = ?1 ORDER BY started DESC LIMIT ?2", params![md5.to_ascii_lowercase(), most], read)
+}
+
+/// Those that began since then, the last one first.
+pub fn since(db: &Connection, time: i64) -> Result<Vec<Attempt>> {
+    all(db, "SELECT * FROM attempts WHERE started >= ?1 ORDER BY started DESC", [time], read)
+}
+
+/// Those that began from one time up to another, in order.
+pub fn between(db: &Connection, from: i64, to: i64) -> Result<Vec<TryTime>> {
+    let question = "SELECT *, (SELECT maps.id FROM maps JOIN sets ON sets.id = maps.set_id WHERE maps.md5 = attempts.md5 ORDER BY sets.source = 'stable' LIMIT 1) AS map
+         FROM attempts WHERE started >= ?1 AND started < ?2 ORDER BY started LIMIT 100000";
+    all(db, question, [from, to], |row| {
+        Ok(TryTime { md5: row.get("md5")?, mode: row.get("mode")?, started: row.get("started")?, ended: row.get("ended")?, outcome: row.get("outcome")?, rate: row.get("rate")?, map: row.get("map")? })
+    })
+}
+
+/// Those with a heart rate, the last one first.
+pub fn heart_tries(db: &Connection) -> Result<Vec<HeartTry>> {
+    all(db, "SELECT * FROM attempts WHERE hr_avg IS NOT NULL ORDER BY started DESC LIMIT 50000", [], |row| {
         Ok(HeartTry {
-            id: r.get(0)?,
-            md5: r.get(1)?,
-            mode: r.get(2)?,
-            started: r.get(3)?,
-            outcome: r.get(4)?,
-            mods: r.get(5)?,
-            avg: r.get(6)?,
-            max: r.get::<_, Option<i64>>(7)?.unwrap_or(0),
-            min: r.get::<_, Option<i64>>(8)?.unwrap_or(0),
-            fast: r.get(9)?,
-            hrv: r.get(10)?,
+            id: row.get("id")?,
+            md5: row.get("md5")?,
+            mode: row.get("mode")?,
+            started: row.get("started")?,
+            outcome: row.get("outcome")?,
+            mods: row.get("mods")?,
+            avg: row.get("hr_avg")?,
+            max: or_0(row, "hr_max")?,
+            min: or_0(row, "hr_min")?,
+            fast: row.get("hr_fast")?,
+            hrv: row.get("hr_hrv")?,
         })
-    })?;
-    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
-}
-
-/// The tries at a difficulty, newest first.
-pub fn for_map(conn: &Connection, md5: &str, limit: u32) -> Result<Vec<Attempt>> {
-    let mut st = conn.prepare(&format!("SELECT {COLUMNS} FROM attempts WHERE md5 = ?1 ORDER BY started DESC LIMIT ?2"))?;
-    let rows = st.query_map(params![md5.to_ascii_lowercase(), limit], row)?;
-    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
-}
-
-/// The tries since `since` (unix ms), newest first.
-pub fn since(conn: &Connection, since: i64) -> Result<Vec<Attempt>> {
-    let mut st = conn.prepare(&format!("SELECT {COLUMNS} FROM attempts WHERE started >= ?1 ORDER BY started DESC"))?;
-    let rows = st.query_map([since], row)?;
-    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
-}
-
-/// The tries that began between `from` and `to` (unix ms) in short, oldest first.
-pub fn between(conn: &Connection, from: i64, to: i64) -> Result<Vec<TryTime>> {
-    let mut st = conn.prepare(
-        "SELECT a.md5, a.mode, a.started, a.ended, a.outcome, a.rate,
-           (SELECT m.id FROM maps m JOIN sets s ON s.id = m.set_id WHERE m.md5 = a.md5 ORDER BY s.source = 'stable' LIMIT 1)
-         FROM attempts a WHERE a.started >= ?1 AND a.started < ?2 ORDER BY a.started LIMIT 100000",
-    )?;
-    let rows = st.query_map([from, to], |r| {
-        Ok(TryTime {
-            md5: r.get(0)?,
-            mode: r.get(1)?,
-            started: r.get(2)?,
-            ended: r.get(3)?,
-            outcome: r.get(4)?,
-            rate: r.get(5)?,
-            map: r.get(6)?,
-        })
-    })?;
-    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    })
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
+    const MD5: &str = "0123456789abcdef0123456789abcdef";
+
+    fn database() -> Connection {
+        crate::db::open(&std::env::temp_dir().join(format!("osu-mate-attempts-{}.db", crate::entry::id()))).unwrap()
+    }
+    /// As the window sends it.
     fn attempt(outcome: &str, started: i64) -> Attempt {
-        Attempt {
-            id: 0,
-            md5: "0123456789ABCDEF0123456789abcdef".into(),
-            mode: 3,
-            client: "lazer".into(),
-            started,
-            ended: started + 30_000,
-            outcome: outcome.into(),
-            reached: 33_656,
-            failed_at: (outcome == "fail").then_some(33_656),
-            first_object: Some(4_802),
-            last_object: Some(120_000),
-            accuracy: 0.8709,
-            score: 120_000,
-            max_combo: 242,
-            misses: 12,
-            misses_at: vec![30_100, 31_900, 33_400],
-            mods: "DT".into(),
-            rate: 1.5,
-            pp: Some(15.4),
-            score_id: None,
-            rank: None,
-            heart: None,
+        serde_json::from_value(json!({
+            "md5": MD5.to_uppercase(), "mode": 3, "client": "lazer", "started": started, "ended": started + 30_000, "outcome": outcome, "reached": 33_656, "failedAt": 33_656,
+            "firstObject": 4802, "lastObject": 120_000, "missesAt": [30_100, 31_900], "misses": 2, "accuracy": 0.8709, "score": 120_000, "maxCombo": 242, "mods": "DT", "rate": 1.5, "pp": 15.4,
+        }))
+        .unwrap()
+    }
+    fn heart() -> Heart {
+        Heart { samples: vec![[-1000, 88], [1000, 131]], avg: 103.0, max: 131, min: 88, fast: Some(131.0), rr: vec![[0, 660], [650, 650]], hrv: Some(10.0) }
+    }
+
+    #[test]
+    fn kept_and_found() {
+        let db = database();
+        let with_heart = Attempt { heart: Some(heart()), ..attempt("pass", 9000) };
+        let kept: Vec<Attempt> = [attempt("fail", 1000), attempt("retry", 5000), with_heart].into_iter().map(|attempt| Attempt { id: store(&db, &attempt).unwrap(), md5: MD5.into(), ..attempt }).collect();
+        assert_eq!(for_map(&db, &MD5.to_uppercase(), 2).unwrap(), [kept[2].clone(), kept[1].clone()]);
+        assert_eq!((for_map(&db, "another", 9).unwrap(), since(&db, 5000).unwrap()), (vec![], vec![kept[2].clone(), kept[1].clone()]));
+
+        db.execute_batch(&format!("INSERT INTO sets (id) VALUES ('set'); INSERT INTO maps (id, set_id, md5) VALUES ('map', 'set', '{MD5}')")).unwrap();
+        let times = between(&db, 1000, 9000).unwrap();
+        assert_eq!(times.iter().map(|time| (&*time.outcome, time.ended, time.map.as_deref())).collect::<Vec<_>>(), [("fail", 31_000, Some("map")), ("retry", 35_000, Some("map"))]);
+        let hearts = heart_tries(&db).unwrap();
+        assert_eq!(hearts.iter().map(|heart| (heart.id, heart.max, heart.fast, heart.hrv)).collect::<Vec<_>>(), [(kept[2].id, 131, Some(131.0), Some(10.0))]);
+    }
+
+    #[test]
+    fn nonsense_is_not_kept() {
+        let db = database();
+        let is_kept = |change: &dyn Fn(&mut Attempt)| {
+            let mut attempt = Attempt { heart: Some(heart()), ..attempt("fail", 1000) };
+            change(&mut attempt);
+            store(&db, &attempt).is_ok()
+        };
+        fn of(attempt: &mut Attempt) -> &mut Heart {
+            attempt.heart.as_mut().unwrap()
         }
-    }
-
-    #[test]
-    fn keeps_and_finds_tries() {
-        let dir = std::env::temp_dir().join(format!("osu-mate-attempts-{}", std::process::id()));
-        let conn = crate::db::open(&dir.join("t.db")).unwrap();
-        let a = store(&conn, &attempt("fail", 1000)).unwrap();
-        let b = store(&conn, &attempt("pass", 5000)).unwrap();
-        assert!(b > a);
-        let got = for_map(&conn, "0123456789abcdef0123456789ABCDEF", 10).unwrap();
-        assert_eq!(got.len(), 2);
-        assert_eq!(got[0].outcome, "pass");
-        assert_eq!(got[1].failed_at, Some(33_656));
-        assert_eq!(got[1].md5, "0123456789abcdef0123456789abcdef");
-        assert_eq!(got[1].misses_at, vec![30_100, 31_900, 33_400]);
-        assert_eq!(since(&conn, 2000).unwrap().len(), 1);
-        let short = between(&conn, 0, 5000).unwrap();
-        assert_eq!((short.len(), short[0].outcome.as_str(), short[0].ended, short[0].map.clone()), (1, "fail", 31_000, None));
-        assert_eq!(between(&conn, 0, 5001).unwrap()[1].outcome, "pass");
-        assert!(got[0].heart.is_none() && heart_tries(&conn).unwrap().is_empty());
-        // with the pulse during it
-        let mut h = attempt("pass", 9000);
-        h.heart = Some(Heart {
-            samples: vec![[-1000, 88], [0, 90], [1000, 131]],
-            avg: 103.0,
-            max: 131,
-            min: 88,
-            fast: Some(131.0),
-            rr: vec![[0, 660], [650, 650], [1290, 640]],
-            hrv: Some(10.0),
-        });
-        let id = store(&conn, &h).unwrap();
-        let back = for_map(&conn, &h.md5, 1).unwrap().remove(0);
-        assert_eq!((back.id, back.heart.clone()), (id, h.heart.clone()));
-        let short = heart_tries(&conn).unwrap();
-        assert_eq!((short.len(), short[0].max, short[0].fast, short[0].hrv), (1, 131, Some(131.0), Some(10.0)));
-        h.heart.as_mut().unwrap().max = 900;
-        assert!(store(&conn, &h).is_err());
-        h.heart.as_mut().unwrap().max = 131;
-        h.heart.as_mut().unwrap().rr.push([2000, 0]);
-        assert!(store(&conn, &h).is_err());
-        drop(conn);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn odd_tries_are_turned_away() {
-        let dir = std::env::temp_dir().join(format!("osu-mate-attempts-bad-{}", std::process::id()));
-        let conn = crate::db::open(&dir.join("t.db")).unwrap();
-        let mut a = attempt("fail", 1000);
-        a.outcome = "drop table".into();
-        assert!(store(&conn, &a).is_err());
-        let mut a = attempt("fail", 1000);
-        a.md5 = "nope".into();
-        assert!(store(&conn, &a).is_err());
-        let mut a = attempt("fail", 1000);
-        a.accuracy = 87.0;
-        assert!(store(&conn, &a).is_err());
-        drop(conn);
-        let _ = std::fs::remove_dir_all(&dir);
+        assert!(is_kept(&|_| {}) && is_kept(&|it| of(it).fast = None));
+        assert!(!is_kept(&|it| it.outcome = "won".into()) && !is_kept(&|it| it.md5 = "nope".into()) && !is_kept(&|it| it.accuracy = 87.0) && !is_kept(&|it| it.ended = 0));
+        assert!(!is_kept(&|it| it.rate = 0.0) && !is_kept(&|it| it.misses_at.push(-1)) && !is_kept(&|it| of(it).max = 900) && !is_kept(&|it| of(it).rr.push([2000, 0])));
+        assert_eq!(heart_tries(&db).unwrap().len(), 2);
     }
 }

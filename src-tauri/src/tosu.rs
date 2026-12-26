@@ -1,260 +1,150 @@
-//! tosu (tosu.app): a separate app that reads osu! while it runs and tells what it sees on
-//! ws://127.0.0.1:24050 (the frontend listens there, src/lib/tosu-follow.ts). osu!mate only finds it,
-//! remembers where it is and starts it when asked; it never reads the game itself.
+//! tosu (<https://tosu.app>) is another program, which reads what osu! is doing out of its memory. The window
+//! listens to it (src/lib/tosu-line.ts). What's here finds it, starts it and sees to it that it talks to osu!mate.
 //!
-//! On Windows tosu turns osu!mate's window away until it's on tosu's ALLOWED_IPS (see `WINDOW_HOST`),
-//! so osu!mate puts it there in tosu.env, and starts tosu again once if a running one doesn't take it.
+//! That last one is only for Windows. There the window's address is `http://tauri.localhost`, and tosu refuses all
+//! that aren't on a list in its settings, tosu.env.
 
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::sleep;
+use std::time::Duration;
 
 use serde::Serialize;
 
 use crate::error::{Error, Result};
+use crate::launch::processes_named;
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TosuStatus {
+const PROGRAM: &str = if cfg!(windows) { "tosu.exe" } else { "tosu" };
+
+#[derive(Debug, Serialize)]
+pub struct Tosu {
     pub running: bool,
-    /// where tosu is: the one picked or seen running, else a guess; None when it wasn't found
-    pub path: Option<String>,
+    /// its program: the one that's running, the one that was picked, or one that was found
+    pub path: Option<PathBuf>,
 }
 
-/// Only an app called tosu is ever started (`tosu.exe`, or `tosu` on Linux).
+/// Nothing else is ever started, whatever the settings say.
 pub fn is_tosu(path: &Path) -> bool {
-    let stem_ok = path.file_stem().is_some_and(|s| s.eq_ignore_ascii_case("tosu"));
-    let ext_ok = match path.extension() {
-        Some(e) => cfg!(windows) && e.eq_ignore_ascii_case("exe"),
-        None => !cfg!(windows),
-    };
-    stem_ok && ext_ok && path.is_file()
+    path.file_name().is_some_and(|name| name.eq_ignore_ascii_case(PROGRAM)) && path.is_file()
 }
 
-/// The running tosu's program file, if it runs.
-pub fn running() -> Option<PathBuf> {
-    #[cfg(windows)]
-    {
-        windows_running()
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let procs = std::fs::read_dir("/proc").ok()?;
-        procs
-            .flatten()
-            .filter(|e| e.file_name().to_string_lossy().bytes().all(|b| b.is_ascii_digit()))
-            .filter(|e| std::fs::read_to_string(e.path().join("comm")).is_ok_and(|c| c.trim() == "tosu"))
-            .find_map(|e| std::fs::read_link(e.path().join("exe")).ok())
-    }
-    #[cfg(not(any(windows, target_os = "linux")))]
-    {
-        None
-    }
+pub fn not_tosu() -> Error {
+    Error::known("tosu-not-found", "That file isn't tosu.")
 }
 
-#[cfg(windows)]
-fn windows_running() -> Option<PathBuf> {
-    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
-    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
-    };
-    use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
+impl Tosu {
+    pub fn find(picked: Option<PathBuf>) -> Self {
+        let open = processes_named("tosu").unwrap_or_default();
+        let running = !open.is_empty();
+        let its = open.into_iter().filter_map(|process| process.program).chain(picked).find(|path| is_tosu(path));
+        Self { running, path: its.or_else(|| newest_in(&places())) }
+    }
 
-    let mut found = None;
-    // SAFETY: plain Win32 calls on handles opened and closed here; buffers sized as documented
-    unsafe {
-        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if snap == INVALID_HANDLE_VALUE {
-            return None;
+    /// Makes tosu talk to osu!mate, if it's there. It should notice that its settings have changed. If it
+    /// doesn't it's started again, but not more than once.
+    pub fn let_in(&self) -> Result<LetIn> {
+        static STARTED_AGAIN: AtomicBool = AtomicBool::new(false);
+        let mut done = LetIn::default();
+        let Some(path) = self.path.as_deref().filter(|_| cfg!(windows)) else { return Ok(done) };
+        // it makes its settings when it's started the first time
+        let settings = path.with_file_name("tosu.env");
+        let Ok(text) = fs::read_to_string(&settings) else { return Ok(done) };
+        if let Some(text) = with_window(&text) {
+            fs::write(settings, text)?;
+            done.changed = true;
         }
-        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
-        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
-        let mut ok = Process32FirstW(snap, &mut entry) != 0;
-        while ok && found.is_none() {
-            let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
-            if String::from_utf16_lossy(&entry.szExeFile[..len]).eq_ignore_ascii_case("tosu.exe") {
-                let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, entry.th32ProcessID);
-                if !proc.is_null() {
-                    let mut buf = [0u16; 1024];
-                    let mut size = buf.len() as u32;
-                    if QueryFullProcessImageNameW(proc, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut size) != 0 {
-                        found = Some(PathBuf::from(String::from_utf16_lossy(&buf[..size as usize])));
-                    }
-                    CloseHandle(proc);
-                }
-            }
-            ok = Process32NextW(snap, &mut entry) != 0;
+        if !self.running || (0..if done.changed { 8 } else { 1 }).any(|time| talks(time > 0)) || STARTED_AGAIN.swap(true, Ordering::Relaxed) {
+            return Ok(done);
         }
-        CloseHandle(snap);
-    }
-    found
-}
-
-/// Where people tend to leave tosu: unzipped into Downloads, on the desktop, in Documents, or in
-/// a tosu folder of its own. The newest of those found.
-pub fn guess() -> Option<PathBuf> {
-    let home = dirs_home()?;
-    let mut roots = vec![home.join("Downloads"), home.join("Desktop"), home.join("Documents"), home.join("tosu")];
-    if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
-        roots.push(local.join("tosu"));
-        roots.push(local.join("Programs").join("tosu"));
-    }
-    let name = if cfg!(windows) { "tosu.exe" } else { "tosu" };
-    let mut found: Vec<PathBuf> = Vec::new();
-    for root in roots {
-        found.push(root.join(name));
-        // one level down: "tosu-windows-v4.26.3/tosu.exe"
-        if let Ok(entries) = std::fs::read_dir(&root) {
-            for e in entries.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())) {
-                found.push(e.path().join(name));
-            }
+        if end() {
+            sleep(Duration::from_millis(1500));
+            start(path)?;
+            done.restarted = true;
         }
+        Ok(done)
     }
-    found
-        .into_iter()
-        .filter(|p| is_tosu(p))
-        .max_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
 }
 
-fn dirs_home() -> Option<PathBuf> {
-    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
+/// What it took.
+#[derive(Debug, Default, Serialize)]
+pub struct LetIn {
+    /// tosu's settings
+    changed: bool,
+    restarted: bool,
 }
 
-/// Starts tosu on its own, in its folder (it keeps its settings there), without a console window.
+/// It has no installer, so it's wherever it was unpacked.
+fn places() -> Vec<PathBuf> {
+    let folder = |variable: &str| std::env::var_os(variable).map(PathBuf::from);
+    let home = folder(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
+    let below = |folder: Option<PathBuf>, names: &[&str]| folder.map_or_else(Vec::new, |folder| names.iter().map(|name| folder.join(name)).collect());
+    [below(home, &["Downloads", "Desktop", "Documents", "tosu"]), below(folder("LOCALAPPDATA"), &["tosu", "Programs/tosu"])].concat()
+}
+
+/// In one of these folders, or in one that's in them ("tosu-windows-v4.26.3").
+fn newest_in(folders: &[PathBuf]) -> Option<PathBuf> {
+    let inside = |folder: &PathBuf| fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path());
+    let all = folders.iter().flat_map(|folder| inside(folder).chain([folder.clone()]));
+    all.map(|folder| folder.join(PROGRAM)).filter(|path| is_tosu(path)).max_by_key(|path| path.metadata().and_then(|file| file.modified()).ok())
+}
+
+/// It stays open when osu!mate is closed.
 pub fn start(path: &Path) -> Result<()> {
     if !is_tosu(path) {
-        return Err(Error::known("tosu-not-found", "That isn't tosu."));
+        return Err(not_tosu());
     }
-    let mut cmd = Command::new(path);
-    if let Some(dir) = path.parent() {
-        cmd.current_dir(dir);
-    }
-    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    let mut tosu = Command::new(path);
+    // it looks for its settings where it's started
+    tosu.current_dir(path.parent().unwrap_or(path)).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    crate::lazer::windowless(&mut tosu);
+    tosu.spawn().map(drop).map_err(|error| Error::known("launch-failed", format!("tosu couldn't be started: {error}")))
+}
+
+/// Whether one was open and isn't any more.
+fn end() -> bool {
     #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // DETACHED_PROCESS | CREATE_NO_WINDOW: no console, and it lives on without osu!mate
-        cmd.creation_flags(0x0000_0008 | 0x0800_0000);
-    }
-    cmd.spawn().map(drop).map_err(|e| Error::known("launch-failed", format!("tosu couldn't be started: {e}")))
+    return processes_named("tosu").unwrap_or_default().iter().filter(|process| crate::launch::end(process.id)).count() > 0;
+    #[cfg(not(windows))]
+    false
 }
 
-// ── letting osu!mate's window in ───────────────────────────────────────────
+const WINDOW: &str = "tauri.localhost";
 
-/// What osu!mate's window is to tosu on Windows: its pages come from http://tauri.localhost, and tosu
-/// only lets in the names on its ALLOWED_IPS (127.0.0.1, localhost and "absolute" unless changed),
-/// turning the rest away with a 403. Elsewhere the window is tauri://localhost, which passes.
-pub const WINDOW_HOST: &str = "tauri.localhost";
-const ALLOWED: &str = "ALLOWED_IPS";
-const DEFAULT_ALLOWED: &str = "127.0.0.1,localhost,absolute";
-
-/// tosu's settings file for the tosu at `exe`: next to it (on Linux ~/.config/tosu).
-pub fn env_path(exe: &Path) -> Option<PathBuf> {
-    if cfg!(target_os = "linux") {
-        let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| dirs_home().map(|h| h.join(".config")))?;
-        return Some(base.join("tosu").join("tosu.env"));
+/// Whether tosu would talk to the window. If it doesn't answer at all, that's not the window's fault.
+fn talks(wait_first: bool) -> bool {
+    if wait_first {
+        sleep(Duration::from_millis(500));
     }
-    Some(exe.parent()?.join("tosu.env"))
+    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(2))).http_status_as_error(false).build().into();
+    let answer = agent.get("http://127.0.0.1:24050/json/v2").header("Origin", &format!("http://{WINDOW}")).call();
+    answer.map_or(true, |answer| answer.status() != 403)
 }
 
-/// tosu.env with osu!mate's window on ALLOWED_IPS, the rest of it as it was; None when it's on there
-/// already.
-pub fn add_window(text: &str) -> Option<String> {
-    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    let mut lines: Vec<String> = text.split(nl).map(String::from).collect();
-    let at = lines.iter().position(|l| {
-        let t = l.trim_start();
-        t.strip_prefix(ALLOWED).is_some_and(|rest| rest.trim_start().starts_with('='))
-    });
-    let Some(i) = at else {
-        // no line for it: tosu's own list, and the window
-        if lines.last().is_some_and(|l| l.is_empty()) {
-            lines.pop();
-        }
-        lines.push(format!("{ALLOWED}={DEFAULT_ALLOWED},{WINDOW_HOST}"));
-        lines.push(String::new());
-        return Some(lines.join(nl));
+/// tosu's settings with the window on the list. None if it's there already.
+fn with_window(settings: &str) -> Option<String> {
+    const LIST: &str = "ALLOWED_IPS";
+    /// tosu's own, if there's nothing else
+    const USUAL: &str = "127.0.0.1,localhost,absolute";
+    let value_of = |line: &str| line.split_once('=').filter(|(name, _)| name.trim() == LIST).map(|(_, value)| value.trim().to_string());
+    let Some((line, value)) = settings.lines().find_map(|line| Some((line, value_of(line)?))) else {
+        let newline = if settings.contains("\r\n") { "\r\n" } else { "\n" };
+        let settings = settings.trim_end_matches(['\r', '\n']);
+        let before = if settings.is_empty() { "" } else { newline };
+        return Some(format!("{settings}{before}{LIST}={USUAL},{WINDOW}{newline}"));
     };
-    let line = &lines[i];
-    let eq = line.find('=')?;
-    let (head, value) = (&line[..=eq], line[eq + 1..].trim());
-    // a quoted value keeps its quotes
-    let (open, inner, close) = match value.chars().next() {
-        Some(q @ ('"' | '\'')) if value.len() >= 2 && value.ends_with(q) => (q.to_string(), &value[1..value.len() - 1], q.to_string()),
-        _ => (String::new(), value, String::new()),
-    };
-    if inner.split(',').any(|p| p.trim().eq_ignore_ascii_case(WINDOW_HOST)) {
+    // some put it in quotes
+    let quote = ["\"", "'"].into_iter().find(|quote| value.len() > 1 && value.starts_with(quote) && value.ends_with(quote)).unwrap_or("");
+    let names: Vec<&str> = value.trim_matches(['"', '\'']).split(',').map(str::trim).filter(|name| !name.is_empty()).collect();
+    if names.iter().any(|name| name.eq_ignore_ascii_case(WINDOW)) {
         return None;
     }
-    let list = if inner.trim().is_empty() { DEFAULT_ALLOWED.to_string() } else { inner.trim_end_matches(',').to_string() };
-    lines[i] = format!("{head}{open}{list},{WINDOW_HOST}{close}");
-    Some(lines.join(nl))
-}
-
-/// Puts osu!mate's window on the ALLOWED_IPS in tosu's settings (the tosu at `exe`), written in place
-/// so a running tosu reads it again. Ok(true) when it changed the file; Ok(false) when it was on
-/// there already, or tosu hasn't made its settings yet (it does at its first start).
-pub fn allow_window(exe: &Path) -> Result<bool> {
-    let Some(file) = env_path(exe) else { return Ok(false) };
-    let Ok(text) = std::fs::read_to_string(&file) else { return Ok(false) };
-    match add_window(&text) {
-        Some(next) => {
-            std::fs::write(&file, next)?;
-            Ok(true)
-        }
-        None => Ok(false),
-    }
-}
-
-/// Whether tosu lets osu!mate's window in now, asked over HTTP with the window's origin (tosu answers
-/// a name it doesn't allow with 403). None when tosu doesn't answer.
-pub fn lets_window_in() -> Option<bool> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(std::time::Duration::from_secs(2)))
-        .http_status_as_error(false)
-        .build()
-        .into();
-    let res = agent.get("http://127.0.0.1:24050/json/v2").header("Origin", &format!("http://{WINDOW_HOST}")).call().ok()?;
-    Some(res.status().as_u16() != 403)
-}
-
-/// Ends the running tosu (to start it again with its settings read anew).
-pub fn stop() -> bool {
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
-        use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-            CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
-        };
-        use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
-        let mut stopped = false;
-        // SAFETY: plain Win32 calls on handles opened and closed here
-        unsafe {
-            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-            if snap == INVALID_HANDLE_VALUE {
-                return false;
-            }
-            let mut entry: PROCESSENTRY32W = std::mem::zeroed();
-            entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
-            let mut ok = Process32FirstW(snap, &mut entry) != 0;
-            while ok {
-                let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
-                if String::from_utf16_lossy(&entry.szExeFile[..len]).eq_ignore_ascii_case("tosu.exe") {
-                    let proc = OpenProcess(PROCESS_TERMINATE, 0, entry.th32ProcessID);
-                    if !proc.is_null() {
-                        stopped |= TerminateProcess(proc, 0) != 0;
-                        CloseHandle(proc);
-                    }
-                }
-                ok = Process32NextW(snap, &mut entry) != 0;
-            }
-            CloseHandle(snap);
-        }
-        stopped
-    }
-    #[cfg(not(windows))]
-    {
-        false
-    }
+    let names = if names.is_empty() { USUAL.to_string() } else { names.join(",") };
+    // only this line changes
+    let start = line.as_ptr() as usize - settings.as_ptr() as usize;
+    let (before, after) = (&settings[..start], &settings[start + line.len()..]);
+    Some(format!("{before}{LIST}={quote}{names},{WINDOW}{quote}{after}"))
 }
 
 #[cfg(test)]
@@ -263,30 +153,32 @@ mod tests {
 
     #[test]
     fn only_tosu_is_tosu() {
-        let dir = std::env::temp_dir().join(format!("osu-mate-tosu-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let name = if cfg!(windows) { "tosu.exe" } else { "tosu" };
-        let other = if cfg!(windows) { "osu!.exe" } else { "osu" };
-        std::fs::write(dir.join(name), b"x").unwrap();
-        std::fs::write(dir.join(other), b"x").unwrap();
-        assert!(is_tosu(&dir.join(name)));
-        assert!(!is_tosu(&dir.join(other)));
-        assert!(!is_tosu(&dir.join("missing").join(name)));
-        assert!(start(&dir.join(other)).is_err());
-        std::fs::remove_dir_all(&dir).unwrap();
+        let folder = std::env::temp_dir().join(format!("osu-mate-tosu-{}", std::process::id()));
+        let inside = folder.join("tosu-v4");
+        fs::create_dir_all(&inside).unwrap();
+        for file in [inside.join(PROGRAM), inside.join("osu!.exe")] {
+            fs::write(file, "").unwrap();
+        }
+        assert!(is_tosu(&inside.join(PROGRAM)));
+        assert!(![inside.join("osu!.exe"), folder.join(PROGRAM), inside.clone()].iter().any(|path| is_tosu(path)));
+        assert_eq!(start(&inside.join("osu!.exe")).unwrap_err().code(), "tosu-not-found");
+        assert_eq!([newest_in(&[folder.clone()]), newest_in(&[inside.clone()]), newest_in(&[])], [Some(inside.join(PROGRAM)), Some(inside.join(PROGRAM)), None]);
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
-    fn puts_the_window_on_tosus_list() {
-        let env = "DEBUG_LOG=false\r\nSERVER_PORT=24050\r\nALLOWED_IPS=127.0.0.1,localhost,absolute\r\n\r\nSTATIC_FOLDER_PATH=./static\r\n";
-        let out = add_window(env).unwrap();
-        assert_eq!(out, env.replace("absolute\r\n", "absolute,tauri.localhost\r\n"));
-        assert_eq!(add_window(&out), None, "once is enough");
-        assert_eq!(add_window("ALLOWED_IPS = \"127.0.0.1, TAURI.localhost\"\n"), None);
-        assert_eq!(add_window("ALLOWED_IPS=\"127.0.0.1,localhost,\"\n").unwrap(), "ALLOWED_IPS=\"127.0.0.1,localhost,tauri.localhost\"\n");
-        assert_eq!(add_window("ALLOWED_IPS=\n").unwrap(), "ALLOWED_IPS=127.0.0.1,localhost,absolute,tauri.localhost\n");
-        assert_eq!(add_window("POLL_RATE=100\n").unwrap(), "POLL_RATE=100\nALLOWED_IPS=127.0.0.1,localhost,absolute,tauri.localhost\n");
-        // a setting that only starts like it is another one
-        assert!(add_window("ALLOWED_IPS_OLD=x\n").unwrap().ends_with("ALLOWED_IPS=127.0.0.1,localhost,absolute,tauri.localhost\n"));
+    fn the_window_gets_on_the_list() {
+        let settings = |list: &str| format!("#ALLOWED_IPS{list}\r\nALLOWED_IPS{list}\r\n\r\nALLOWED_IPS_OLD=x\r\n");
+        for (list, with) in [
+            ("=127.0.0.1,localhost,absolute", "=127.0.0.1,localhost,absolute,tauri.localhost"),
+            ("=\"127.0.0.1, localhost,\"", "=\"127.0.0.1,localhost,tauri.localhost\""),
+            (" = ", "=127.0.0.1,localhost,absolute,tauri.localhost"),
+        ] {
+            assert_eq!(with_window(&settings(list)), Some(settings(list).replace(&format!("\nALLOWED_IPS{list}"), &format!("\nALLOWED_IPS{with}"))));
+            assert_eq!(with_window(&settings(with)), None);
+        }
+        assert_eq!(with_window(&settings(" = '127.0.0.1, TAURI.localhost'")), None);
+        let new = "ALLOWED_IPS=127.0.0.1,localhost,absolute,tauri.localhost\n";
+        assert_eq!([with_window("A=1\n"), with_window("ALLOWED_IPS_OLD=x"), with_window("")], [Some(format!("A=1\n{new}")), Some(format!("ALLOWED_IPS_OLD=x\n{new}")), Some(new.into())]);
     }
 }

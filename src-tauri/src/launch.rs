@@ -49,17 +49,23 @@ pub struct Process {
 
 /// All that go by the name of osu!. None if the system doesn't say what runs.
 pub fn osu_processes() -> Option<Vec<Process>> {
-    #[cfg(windows)]
-    return windows::processes_named("osu!.exe");
-    #[cfg(not(windows))]
     if cfg!(target_os = "macos") {
         let list = Command::new("/bin/ps").args(["-axo", "pid=,comm="]).output().ok().filter(|list| list.status.success())?;
-        Some(from_ps(&String::from_utf8_lossy(&list.stdout)))
-    } else {
-        // lazer has this name in an AppImage, a Flatpak and as a package
-        let is_osu = |id: &u32| std::fs::read_to_string(format!("/proc/{id}/comm")).is_ok_and(|name| name.trim() == "osu!");
+        return Some(from_ps(&String::from_utf8_lossy(&list.stdout)));
+    }
+    // lazer has this name in an AppImage, a Flatpak and as a package, too
+    processes_named("osu!")
+}
+
+/// Those with a name (without ".exe") on Windows and Linux.
+pub fn processes_named(name: &str) -> Option<Vec<Process>> {
+    #[cfg(windows)]
+    return windows::processes_named(&format!("{name}.exe"));
+    #[cfg(not(windows))]
+    {
+        let is_it = |id: &u32| std::fs::read_to_string(format!("/proc/{id}/comm")).is_ok_and(|its| its.trim() == name);
         let ids = std::fs::read_dir("/proc").ok()?.flatten().filter_map(|entry| entry.file_name().to_str()?.parse().ok());
-        Some(ids.filter(is_osu).map(|id| Process { id, program: std::fs::read_link(format!("/proc/{id}/exe")).ok() }).collect())
+        Some(ids.filter(is_it).map(|id| Process { id, program: std::fs::read_link(format!("/proc/{id}/exe")).ok() }).collect())
     }
 }
 
@@ -162,6 +168,9 @@ fn ask_to_close(processes: &[u32]) -> usize {
     }
 }
 
+#[cfg(windows)]
+pub use windows::{end, program};
+
 /// Windows' processes and windows.
 #[cfg(windows)]
 mod windows {
@@ -172,7 +181,7 @@ mod windows {
 
     use windows_sys::Win32::Foundation::{HWND, INVALID_HANDLE_VALUE, LPARAM};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
-    use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
+    use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, TerminateProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE};
     use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE};
 
     use super::Process;
@@ -200,16 +209,28 @@ mod windows {
         Some(found)
     }
 
+    /// None if that isn't allowed.
+    fn opened(process: u32, to: u32) -> Option<OwnedHandle> {
+        // SAFETY: the handle is new, so it's this one's to close
+        unsafe {
+            let handle = OpenProcess(to, 0, process);
+            (!handle.is_null()).then(|| OwnedHandle::from_raw_handle(handle))
+        }
+    }
+
+    /// Ends a process at once, without asking it. Whether that worked.
+    pub fn end(process: u32) -> bool {
+        // SAFETY: the handle is open
+        opened(process, PROCESS_TERMINATE).is_some_and(|process| unsafe { TerminateProcess(process.as_raw_handle(), 0) } != 0)
+    }
+
     /// The file a process runs.
     pub fn program(process: u32) -> Option<PathBuf> {
         let mut path = [0u16; 1024];
         let mut length = path.len() as u32;
-        // SAFETY: the handle is closed with `process`; `length` is the buffer's, then the path's
-        let known = unsafe {
-            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process);
-            let process = (!handle.is_null()).then(|| OwnedHandle::from_raw_handle(handle))?;
-            QueryFullProcessImageNameW(process.as_raw_handle(), PROCESS_NAME_WIN32, path.as_mut_ptr(), &mut length) != 0
-        };
+        let process = opened(process, PROCESS_QUERY_LIMITED_INFORMATION)?;
+        // SAFETY: `length` is the buffer's, then the path's
+        let known = unsafe { QueryFullProcessImageNameW(process.as_raw_handle(), PROCESS_NAME_WIN32, path.as_mut_ptr(), &mut length) != 0 };
         known.then(|| OsString::from_wide(&path[..length as usize]).into())
     }
 
