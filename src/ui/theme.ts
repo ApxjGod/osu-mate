@@ -126,10 +126,11 @@ export async function setContentArt(url: string | null): Promise<void> {
 
 /** Puts everything the settings say about looks into effect. */
 export function applyAppearance(): void {
-  const { theme, reduceMotion, compact, colorBlind, ambient } = store.prefs;
+  const { theme, reduceMotion, compact, colorBlind, contrast, ambient, textSize = 1 } = store.prefs;
   const root = document.documentElement;
   root.dataset.theme = theme;
-  for (const [name, on] of Object.entries({ "reduce-motion": reduceMotion, compact, "color-blind": colorBlind })) root.classList.toggle(name, !!on);
+  for (const [name, on] of Object.entries({ "reduce-motion": reduceMotion, compact, hc: contrast, "color-blind": colorBlind })) root.classList.toggle(name, !!on);
+  root.style.setProperty("--fs", `${textSize * (compact ? 0.9 : 1)}`);
   document.body.classList.toggle("ambient-off", !ambient);
   paint();
   void showCover(cover);

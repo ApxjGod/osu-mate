@@ -545,6 +545,10 @@ export interface UiPrefs {
   onlyMine?: boolean;
   /** smaller cards, rows and text */
   compact?: boolean;
+  /** all text, 1 = as it's meant */
+  textSize?: number;
+  /** stronger text and lines */
+  contrast?: boolean;
   /** blue and orange instead of green and red */
   colorBlind?: boolean;
   /** a controller for the music (lib/pad); on unless false */

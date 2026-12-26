@@ -156,7 +156,7 @@
 }
 
 /* ---------- What somebody needs, in any theme ---------- */
-:root.compact { --fs: .9; --pad-x: 20px; }
+:root.compact { --pad-x: 20px; }
 
 :root.hc {
   --t2: rgb(var(--ink) / .84);

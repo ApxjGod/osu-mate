@@ -138,4 +138,10 @@ export const settings: Record<string, string> = {
   strong: "stark",
   good: "gut",
   weak: "schwach",
-                                                    };
+                                                      "Help": "Hilfe",
+  "Another colour": "Andere Farbe",
+  "Easier to read": "Besser lesbar",
+  "Text size": "Textgröße",
+  "High contrast": "Hoher Kontrast",
+  "Stronger text and lines.": "Kräftigerer Text und kräftigere Linien.",
+};
