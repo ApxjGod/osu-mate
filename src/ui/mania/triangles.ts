@@ -1,230 +1,181 @@
-/* triangles.ts — lazer's "triangles" skin on the mania playfield: the default pieces
- * (DefaultStageBackground, DefaultColumnBackground, DefaultHitTarget, DefaultKeyArea,
- * DefaultNotePiece, DefaultBodyPiece, DefaultHitExplosion, DefaultBarLine; MIT, ppy Pty Ltd) in
- * the colours of ManiaTrianglesSkinTransformer.
- */
-import { lowerBound } from "../../lib/charts";
-import { drawDefaultBarLines, drawTextJudgement, pressOverlay, seeded } from "./argon";
+/* triangles.ts: osu!lazer's triangles skin on the osu!mania playfield, and the bar lines and words argon has
+ * from it. Sizes, colours and timing are lazer's (MIT, ppy Pty Ltd). */
 import { glowBox } from "../glow";
-import { css, darken, ease, lighten, mix, opacity, tween, WHITE, type Colour, type View } from "./draw";
-import { Autoplay, HIT_TARGET_POSITION, isSpecial, layoutColumns, type Frame, type Renderer, type StageGeometry } from "./stage";
+import { BLACK, blend, box, type Colour, css, darken, fromBytes, hex, layer, lighten, text, WHITE, withAlpha } from "../paint";
+import { RESULT_LOOK } from "../results";
+import { chance, ease, share, tween } from "../tween";
+import {
+  between,
+  type Burst,
+  columnLight,
+  eachColumn,
+  HIT_LINE,
+  type HoldLook,
+  isMiddle,
+  layOut,
+  type ManiaSkin,
+  type NoteLook,
+  rounded,
+  type Scene,
+  slab,
+  type Stage,
+  upright,
+  type Verdict,
+  within,
+} from "./skin";
 
-const NOTE_HEIGHT = 12;
-const COLUMN_WIDTH = 80;
-const SPECIAL_COLUMN_WIDTH = 70;
+const WIDTH = { usual: 80, middle: 70 };
+const NOTE = { height: 12, round: 5 };
+/** from the sides to the middle they take turns, which has its own */
+const COLOURS = { outer: fromBytes([94, 0, 57]), inner: fromBytes([6, 84, 0]), middle: fromBytes([0, 48, 63]) };
 
-const EVEN: Colour = [6 / 255, 84 / 255, 0, 1];
-const ODD: Colour = [94 / 255, 0, 57 / 255, 1];
-const SPECIAL: Colour = [0, 48 / 255, 63 / 255, 1];
+/** how far above the line a result is */
+const VERDICT_UP = 180;
 
-export class TrianglesRenderer implements Renderer {
-  readonly geo: StageGeometry;
+/** the light in a held body changes this often, ms */
+const FLICKER = 50;
+/** how bright a body's middle, quarters and sides are */
+const BODY: [at: number, alpha: number][] = [[0, 0.5], [0.3, 0.12], [0.5, 0], [0.7, 0.12], [1, 0.5]];
+
+/** the square on a key */
+const ICON = { size: 8, border: 2, round: 2, y: 20 };
+
+export class TrianglesSkin implements ManiaSkin {
+  readonly stage: Stage;
   private readonly colours: Colour[];
 
-  constructor(readonly keys: number) {
-    const widths = Array.from({ length: keys }, (_, i) => (isSpecial(i, keys) ? SPECIAL_COLUMN_WIDTH : COLUMN_WIDTH));
-    const ones = new Array<number>(keys).fill(1);
-    const { columns, width } = layoutColumns(widths, ones, ones);
-    this.geo = { columns, width, hitPosition: HIT_TARGET_POSITION, padTop: 0, padBottom: 0 };
-    this.colours = Array.from({ length: keys }, (_, i) =>
-      isSpecial(i, keys) ? SPECIAL : Math.min(i, keys - 1 - i) % 2 === 0 ? ODD : EVEN,
+  constructor(keys: number) {
+    const all = Array.from({ length: keys }, (_, i) => i);
+    this.stage = { ...layOut(all.map((i) => (isMiddle(i, keys) ? WIDTH.middle : WIDTH.usual))), hit: HIT_LINE, margin: 0 };
+    this.colours = all.map((i) => (isMiddle(i, keys) ? COLOURS.middle : Math.min(i, keys - 1 - i) % 2 ? COLOURS.inner : COLOURS.outer));
+  }
+
+  back(scene: Scene): void {
+    const { ctx, top, bottom, stage } = scene;
+    slab(ctx, stage.width, top, bottom, "#000");
+    eachColumn(scene, (i, width) => {
+      const colour = this.colours[i];
+      const middle = (top + bottom) / 2;
+      slab(ctx, width, top, bottom, css(darken(colour, 5)));
+      layer(ctx, { alpha: columnLight(scene, i), add: true }, () => slab(ctx, width, middle, bottom, between(ctx, middle, bottom, withAlpha(colour, 0), withAlpha(colour, 0.6))));
+    });
+  }
+
+  bar(scene: Scene, major: boolean): void {
+    drawBar(scene, major);
+  }
+
+  target(scene: Scene): void {
+    const { ctx } = scene;
+    eachColumn(scene, (i, width) => {
+      slab(ctx, width, -NOTE.height, 0, "rgba(0,0,0,.6)");
+      glowBox(ctx, width / -2, -2, width, 2, 0, 5, withAlpha(this.colours[i], 0.5));
+      slab(ctx, width, -2, 0, "#fff");
+    });
+  }
+
+  note({ ctx }: Scene, { column, width }: NoteLook): void {
+    const colour = this.colours[column];
+    glowBox(ctx, width / -2, -NOTE.height, width, NOTE.height, NOTE.round, 10, withAlpha(lighten(colour, 1), 0.2));
+    rounded(ctx, width, -NOTE.height, 0, NOTE.round);
+    ctx.fillStyle = "#fff";
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    slab(ctx, width, NOTE.height / -2, 0, css(lighten(colour, 0.9), 0.1));
+    ctx.restore();
+  }
+
+  hold(scene: Scene, look: HoldLook): void {
+    const { ctx } = scene;
+    const { column, width, from, to, held, since } = look;
+    const half = NOTE.height / 2;
+    // only what's above the head; its end may glow beyond the column
+    within(ctx, width + 40, Math.min(-half, -to - NOTE.height), -half, () => {
+      if (to > from) {
+        const colour = this.colours[column];
+        const lit = held && Math.floor(since / FLICKER) % 2 === 0;
+        const inside = ctx.createLinearGradient(width / -2, 0, width / 2, 0);
+        for (const [at, alpha] of BODY) inside.addColorStop(at, css(withAlpha(lit ? lighten(colour, 0.2) : colour, alpha)));
+        layer(ctx, { add: true }, () => {
+          for (const fill of [css(withAlpha(colour, 0.7)), inside]) slab(ctx, width, -to - half, -from - half, fill);
+        });
+      }
+      layer(ctx, { y: -to }, () => this.note(scene, look));
+    });
+    this.note(scene, look);
+  }
+
+  front(scene: Scene): void {
+    const { ctx, t, rate, chart, stage } = scene;
+    eachColumn(scene, (i, width) => {
+      slab(ctx, width, 0, stage.hit, between(ctx, 0, stage.hit, withAlpha(BLACK, 0), withAlpha(BLACK, 0.5)));
+      const { down, pressed, released } = chart.key(i, t);
+      const held = (t - pressed) / rate;
+      const grown = held < 50 ? tween(held, 1, 1.4, 50, ease.outQuint) : tween(held - 50, 1.4, 1.3, 250, ease.outQuint);
+      const scale = down ? grown : tween((t - released) / rate, 1.3, 1, 125, ease.outQuint);
+      layer(ctx, { y: ICON.y, scale }, () => {
+        const { size, border, round } = ICON;
+        glowBox(ctx, size / -2, size / -2, size, size, round, 5, withAlpha(this.colours[i], 0.5), 1, { stroke: border });
+        box(ctx, size, size, round);
+        ctx.strokeStyle = "#fff";
+        ctx.lineWidth = border;
+        ctx.stroke();
+      });
+    });
+  }
+
+  /** It pops in, then shrinks away. */
+  verdict(scene: Scene, { result, since }: Verdict): void {
+    const { ctx } = scene;
+    const pop = (ms: number): number => tween(ms, 0.8, 1, 250, ease.outElastic);
+    const later = since - 50;
+    const scale = later < 0 ? pop(since) : tween(later, pop(50), 0.75, 250);
+    const { name, colour } = RESULT_LOOK[result];
+    upright(scene, -VERDICT_UP, () =>
+      layer(ctx, { alpha: 1 - share(later, 200), scale, wide: 0.85 }, () => text(ctx, name.toUpperCase(), 1, 0, 25, 700, css(hex(colour)), 2)),
     );
   }
 
-  draw(f: Frame): void {
-    const { v, t, x0, geo, auto } = f;
-    const ctx = v.ctx;
-    const S = v.S;
-    const keys = this.keys;
-    const hitD = f.hitD;
-
-    // ── stage and column backgrounds ──
-    ctx.fillStyle = "#000";
-    v.rect(x0, geo.width, 0, S);
-    for (let i = 0; i < keys; i++) {
-      const box = geo.columns[i];
-      const x = x0 + box.x;
-      const accent = this.colours[i];
-      ctx.fillStyle = css(darken(accent, 5));
-      v.rect(x, box.w, 0, S);
-      const a = pressOverlay(auto, i, t, f.rate);
-      if (a > 0.001) {
-        ctx.globalCompositeOperation = "lighter";
-        ctx.globalAlpha = a;
-        ctx.fillStyle = v.gradient(0, S / 2, css(opacity(accent, 0.6)), css(opacity(accent, 0)));
-        v.rect(x, box.w, 0, S / 2);
-        ctx.globalAlpha = 1;
-        ctx.globalCompositeOperation = "source-over";
-      }
-    }
-
-    drawDefaultBarLines(f);
-
-    // ── hit targets, notes, key areas ──
-    const n = f.data.notes;
-    const len = S - geo.hitPosition;
-    const tFar = t + ((S + 30 - hitD) / Math.max(1, len)) * f.timeRange;
-    const from = lowerBound(n, t - f.maxHold - 1);
-    const to = lowerBound(n, tFar);
-    for (let i = 0; i < keys; i++) {
-      const box = geo.columns[i];
-      const x = x0 + box.x;
-      const accent = this.colours[i];
-      // DefaultHitTarget: a dark bar with a glowing line on the hit position
-      ctx.fillStyle = "rgba(0,0,0,.6)";
-      v.rect(x, box.w, hitD, hitD + NOTE_HEIGHT);
-      v.glow(x, box.w, hitD, hitD + 2, 0, opacity(accent, 0.5), 5);
-      ctx.fillStyle = "#fff";
-      v.rect(x, box.w, hitD, hitD + 2);
-    }
-    f.notes(() => {
-      for (let j = to - 3; j >= from; j -= 3) {
-        const col = n[j + 1];
-        if (col < 0 || col >= keys) continue;
-        this.drawObject(f, col, n[j], n[j + 2], j / 3);
-      }
-    });
-    for (let i = 0; i < keys; i++) this.drawKeyArea(f, i);
-
-    // ── judgement, then explosions (top level) ──
-    drawTextJudgement(f, hitD + 180, "triangles");
-    for (let i = 0; i < keys; i++) {
-      const box = geo.columns[i];
-      const hits = auto.hits[i];
-      for (let h = Autoplay.upper(hits, t) - 1; h >= 0 && t - hits[h] < 400; h--) {
-        this.explosion(v, x0 + box.x, box.w, hitD, t - hits[h], this.colours[i], hits[h]);
-      }
-    }
-  }
-
-  private drawObject(f: Frame, col: number, start: number, len: number, obj: number): void {
-    const { v, t } = f;
-    const box = f.geo.columns[col];
-    const x = f.x0 + box.x;
-    const w = box.w;
-    const accent = this.colours[col];
-    const pos = f.posD(start);
-    if (!(len > 0)) {
-      if (t >= f.auto.gone(obj) || pos > v.S) return;
-      this.notePiece(v, x, w, pos, accent);
-      return;
-    }
-    const end = start + len;
-    if (t >= f.auto.gone(obj)) return;
-    const endPos = f.posD(end);
-    if (pos - NOTE_HEIGHT > v.S) return;
-    const ctx = v.ctx;
-    const holding = f.auto.held(obj, t);
-    const sizingBottom = holding ? f.hitD : pos;
-    ctx.save();
-    v.clip(x - 20, w + 40, sizingBottom + NOTE_HEIGHT / 2, Math.max(sizingBottom + NOTE_HEIGHT / 2, endPos + NOTE_HEIGHT));
-    const d0 = pos + NOTE_HEIGHT / 2;
-    const d1 = endPos + NOTE_HEIGHT / 2;
-    if (d1 > d0) {
-      // DefaultBodyPiece (additive): the accent, and a lighter frame whose middle is hollowed out
-      ctx.globalCompositeOperation = "lighter";
-      ctx.fillStyle = css(opacity(accent, 0.7));
-      v.rect(x, w, d0, d1);
-      const pulse = holding && Math.floor((t - start) / 50) % 2 === 0 ? 1 : 0;
-      const fg = mix(accent, lighten(accent, 0.2), pulse);
-      const g = ctx.createLinearGradient(x, 0, x + w, 0);
-      g.addColorStop(0, css(opacity(fg, 0.5)));
-      g.addColorStop(0.3, css(opacity(fg, 0.12)));
-      g.addColorStop(0.5, css(opacity(fg, 0)));
-      g.addColorStop(0.7, css(opacity(fg, 0.12)));
-      g.addColorStop(1, css(opacity(fg, 0.5)));
-      ctx.fillStyle = g;
-      v.rect(x, w, d0, d1);
-      ctx.globalCompositeOperation = "source-over";
-    }
-    this.notePiece(v, x, w, endPos, accent);
-    ctx.restore();
-    this.notePiece(v, x, w, sizingBottom, accent);
-  }
-
-  /** DefaultNotePiece, bottom at `d` */
-  private notePiece(v: View, x: number, w: number, d: number, accent: Colour): void {
-    const ctx = v.ctx;
-    v.glow(x, w, d, d + NOTE_HEIGHT, 5, opacity(lighten(accent, 1), 0.2), 10);
-    ctx.fillStyle = "#fff";
-    v.roundRect(x, w, d, d + NOTE_HEIGHT, 5);
-    ctx.fill();
-    ctx.save();
-    v.roundRect(x, w, d, d + NOTE_HEIGHT, 5);
-    ctx.clip();
-    ctx.fillStyle = css(lighten(accent, 0.9), 0.1);
-    v.rect(x, w, d, d + NOTE_HEIGHT / 2);
-    ctx.restore();
-  }
-
-  /** DefaultKeyArea */
-  private drawKeyArea(f: Frame, col: number): void {
-    const { v, t } = f;
-    const ctx = v.ctx;
-    const box = f.geo.columns[col];
-    const x = f.x0 + box.x;
-    ctx.fillStyle = v.gradient(HIT_TARGET_POSITION, 0, "rgba(0,0,0,0)", "rgba(0,0,0,.5)");
-    v.rect(x, box.w, 0, HIT_TARGET_POSITION);
-    const k = f.auto.key(col, t);
-    let scale = 1;
-    if (k.down) {
-      const e = (t - k.pressed) / f.rate;
-      scale = e < 50 ? tween(e, 1, 1.4, 50, ease.outQuint) : tween(e - 50, 1.4, 1.3, 250, ease.outQuint);
-    } else if (k.pressed > -Infinity) scale = tween((t - k.released) / f.rate, 1.3, 1, 125, ease.outQuint);
-    const cx = x + box.w / 2;
-    const cy = v.y(HIT_TARGET_POSITION - 20);
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.scale(scale, scale);
-    glowBox(ctx, -4, -4, 8, 8, 2, 5, opacity(this.colours[col], 0.5), 1, { stroke: 2 });
-    ctx.strokeStyle = "#fff";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(-4, -4, 8, 8, 2);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  /** DefaultHitExplosion: a white glow widening along the hit position, two thin streaks */
-  private explosion(v: View, x: number, w: number, hitD: number, e: number, accent: Colour, seed: number): void {
-    const ctx = v.ctx;
-    const alpha = 1 - ease.out(Math.min(1, e / 200));
-    const faint = 1 - Math.min(1, e / 400);
-    const cx = x + w / 2;
-    const cy = v.y(hitD + NOTE_HEIGHT / 2);
-    ctx.save();
-    ctx.globalCompositeOperation = "lighter";
-    ctx.translate(cx, cy);
-    ctx.scale(1, 0.6);
-    // largeFaint: 0.8 → 4 wide over 200 ms, out over 400 ms
-    const fw = w * 0.8 * tween(e, 1, 5, 200, ease.outQuint);
-    ctx.globalAlpha = alpha * faint;
-    // a fill at 0.3 casts its shadow at 0.3 too
-    glowBox(ctx, -fw / 2, -NOTE_HEIGHT * 0.4, fw, NOTE_HEIGHT * 0.8, NOTE_HEIGHT * 0.4, 200, opacity(mix(accent, WHITE, 0.1), 0.3), 0.3);
-    ctx.fillStyle = css(opacity(mix(accent, WHITE, 0.1), 0.3));
-    ctx.beginPath();
-    ctx.roundRect(-fw / 2, -NOTE_HEIGHT * 0.4, fw, NOTE_HEIGHT * 0.8, NOTE_HEIGHT * 0.4);
-    ctx.fill();
-    if (alpha > 0) {
-      ctx.globalAlpha = alpha;
-      const s = tween(e, 1, 1.4, 200, ease.outQuint);
-      const main = mix(accent, WHITE, 0.6);
-      glowBox(ctx, (-w / 2) * s, (-NOTE_HEIGHT / 2) * s, w * s, NOTE_HEIGHT * s, (NOTE_HEIGHT / 2) * s, 50, main);
-      ctx.fillStyle = css(main);
-      ctx.beginPath();
-      ctx.roundRect((-w / 2) * s, (-NOTE_HEIGHT / 2) * s, w * s, NOTE_HEIGHT * s, (NOTE_HEIGHT / 2) * s);
+  /** A light that widens along the line, a brighter one inside it and two thin rays. */
+  burst({ ctx }: Scene, { column, width, since, seed }: Burst): void {
+    const colour = this.colours[column];
+    const alpha = 1 - ease.out(share(since, 200));
+    const lit = (across: number, height: number, round: number, blur: number, shade: Colour, strength = 1): void => {
+      glowBox(ctx, across / -2, height / -2, across, height, round, blur, shade, strength);
+      box(ctx, across, height, round);
+      ctx.fillStyle = css(shade);
       ctx.fill();
-      const streak = mix(accent, WHITE, 0.4);
-      ctx.fillStyle = css(streak);
-      const rand = seeded(seed + 7);
-      for (let i = 0; i < 2; i++) {
-        ctx.save();
-        ctx.rotate(((rand() * 30 - 15) * Math.PI) / 180);
-        glowBox(ctx, -w * 0.005, -NOTE_HEIGHT * 5, w * 0.01, NOTE_HEIGHT * 10, 0, 40, streak);
-        ctx.fillRect(-w * 0.005, -NOTE_HEIGHT * 5, w * 0.01, NOTE_HEIGHT * 10);
-        ctx.restore();
-      }
-    }
-    ctx.restore();
+    };
+    ctx.translate(0, NOTE.height / -2);
+    ctx.scale(1, 0.6);
+    layer(ctx, { alpha: alpha * (1 - share(since, 400)) }, () => {
+      const height = NOTE.height * 0.8;
+      lit(width * 0.8 * tween(since, 1, 5, 200, ease.outQuint), height, height / 2, 200, withAlpha(blend(colour, WHITE, 0.1), 0.3), 0.3);
+    });
+    layer(ctx, { alpha }, () => {
+      const scale = tween(since, 1, 1.4, 200, ease.outQuint);
+      lit(width * scale, NOTE.height * scale, (NOTE.height / 2) * scale, 50, blend(colour, WHITE, 0.6));
+      const random = chance(seed + 7);
+      const ray = blend(colour, WHITE, 0.4);
+      for (const turn of [random(), random()]) layer(ctx, { turn: ((turn * 30 - 15) * Math.PI) / 180 }, () => lit(width * 0.01, NOTE.height * 10, 0, 40, ray));
+    });
   }
+}
+
+/** A thin line over the stage; the first one of a timing point is stronger and goes on a little beside it. */
+export function drawBar({ ctx, stage: { width } }: Scene, major: boolean): void {
+  const [height, alpha] = major ? [1.7, 0.5] : [1.2, 0.2];
+  slab(ctx, width, height / -2, height / 2, css(withAlpha(WHITE, alpha)));
+  if (!major) return;
+  layer(ctx, { add: true }, () => {
+    for (const side of [-1, 1]) {
+      const [from, to] = [(side * width) / 2, side * (width / 2 + 10)];
+      const fill = ctx.createLinearGradient(from, 0, to, 0);
+      fill.addColorStop(0, css(withAlpha(WHITE, alpha * 0.3)));
+      fill.addColorStop(1, css(withAlpha(WHITE, 0)));
+      ctx.fillStyle = fill;
+      ctx.fillRect(Math.min(from, to), height / -2, 10, height);
+    }
+  });
 }

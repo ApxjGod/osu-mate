@@ -243,27 +243,17 @@ class Lane {
   }
 }
 
-export interface Key {
-  down: boolean;
-  /** when it last went down and up; -Infinity if it never did */
-  pressed: number;
-  released: number;
-}
-
 /** An osu!mania play. */
 export class ManiaReplay extends Judged {
   readonly results: readonly Result[] = [PERFECT, GREAT, GOOD, OK, MEH, MISS];
   /** when each column's key went down and up again, in turns */
   readonly presses: readonly Float64Array[];
-  /** when something was hit, in each column and in all of them */
-  readonly hits: readonly Float64Array[];
-  readonly allHits: Float64Array;
-  private readonly times: Float64Array;
-  private readonly hitAt: Map<number, number>;
-  private readonly holds: Map<number, [from: number, to: number][]>;
+  /** when each hold was held down */
+  readonly holds: ReadonlyMap<number, readonly [from: number, to: number][]>;
+  private readonly hitAt: ReadonlyMap<number, number>;
 
   /** `notes`: time, column, length of each; `frames`: time, keys (a bit each), y, buttons */
-  constructor(notes: ArrayLike<number>, keys: number, frames: ArrayLike<number>, readonly windows: readonly number[]) {
+  constructor(readonly notes: ArrayLike<number>, keys: number, frames: ArrayLike<number>, readonly windows: readonly number[]) {
     const lanes: Note[][] = Array.from({ length: keys }, () => []);
     for (let id = 0; id * 3 < notes.length; id++) lanes[notes[id * 3 + 1]]?.push({ id, start: notes[id * 3], end: notes[id * 3] + notes[id * 3 + 2] });
 
@@ -288,30 +278,9 @@ export class ManiaReplay extends Judged {
       lane.pass(Infinity);
     }
     super(judgements, { [PERFECT]: 305, [GREAT]: 300, [GOOD]: 200, [OK]: 100, [MEH]: 50 });
-
-    const hits = this.judgements.filter((j) => j.result !== MISS);
     this.presses = presses;
-    this.hits = lanes.map((_, col) => Float64Array.from(hits.filter((j) => j.col === col), (j) => j.time));
-    this.allHits = Float64Array.from(hits, (j) => j.time);
-    this.times = Float64Array.from(this.judgements, (j) => j.time);
     this.hitAt = hitAt;
     this.holds = holds;
-  }
-
-  key(col: number, t: number): Key {
-    const presses = this.presses[col];
-    const past = firstAfter(presses, t);
-    const down = past % 2 === 1;
-    return { down, pressed: presses[down ? past - 1 : past - 2] ?? -Infinity, released: presses[down ? past - 2 : past - 1] ?? -Infinity };
-  }
-
-  /** The last one by this time. */
-  judgement(t: number): Judgement | null {
-    return this.judgements[firstAfter(this.times, t) - 1] ?? null;
-  }
-
-  lastHit(t: number): number {
-    return this.judgement(t)?.time ?? -Infinity;
   }
 
   /** When a note is done and can go; Infinity if it was missed and stays. */

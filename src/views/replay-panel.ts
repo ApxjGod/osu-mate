@@ -348,7 +348,7 @@ export class ReplayPanel {
       const notes = playedNotes(d.notes, p.entry.mods);
       objTime = (o) => notes[o * 3];
       const replay = new ManiaReplay(notes, d.keys, p.frames, maniaWindows(map.od, p.entry.mods, p.entry.rate ?? 1));
-      field.setPlay(replay, notes);
+      field.setPlay(replay);
       this.replay = replay;
     } else if (field instanceof TaikoPlayfield && d.taiko) {
       const objects = d.taiko.objects;

@@ -1,243 +1,218 @@
-/* playfield.ts — the osu!mania playfield in a lazer skin: picks the renderer for the skin, lays the
- * stage out in lazer's 768-unit space scaled to the canvas, and runs autoplay over the chart.
- *
- * The mods it draws (MIT, ppy Pty Ltd; Mirror comes built into the chart):
- *  - ManiaModHidden / ManiaModFadeIn (PlayfieldCoveringWrapper, LegacyPlayfieldCover): each column's
- *    notes covered from the hit line up (Hidden) or from the top down (Fade In), 160 of 768 units
- *    plus half a unit per combo up to 400, then a gradient a quarter of the column long; nothing
- *    in break time;
- *  - ManiaModFlashlight: black but for a band across the middle, 50 units either way, twice and a
- *    half that in breaks. */
-import { pixelRatio } from "../render-scale";
+/* playfield.ts: the osu!mania playfield. It knows where everything is at any time of the song, going by
+ * osu!lazer's sizes, speeds and timing (MIT, ppy Pty Ltd); the skin draws it. */
 import type { Mod } from "../../lib/mods";
-import type { LoadedSkin } from "../../lib/skin/skins";
+import type { ManiaReplay } from "../../lib/replay";
+import { firstAfter, firstFrom } from "../../lib/sorted";
 import type { ChartData } from "../../lib/types";
-import { breakPeriods, Combo, drawBandLight, FlashlightSize, inPeriod, type FlashlightSpec } from "../flashlight";
-import { ArgonRenderer } from "./argon";
-import { View } from "./draw";
-import { LegacyRenderer } from "./legacy";
-import { Autoplay, barLines, STAGE_HEIGHT, timeRange, type BarLine, type Frame, type Renderer } from "./stage";
-import type { ManiaPlay } from "./autoplay";
-import { TrianglesRenderer } from "./triangles";
+import { breakPeriods, Combo, drawBandLight, FlashlightSize, type FlashlightSpec, inPeriod } from "../flashlight";
+import { BLACK, layer, withAlpha } from "../paint";
+import { fitCanvas } from "../playfield";
+import { clamp, share } from "../tween";
+import { isHold, ManiaChart, type Note } from "./chart";
+import { between, type HoldLight, type ManiaSkin, type Scene, slab, STAGE_HEIGHT } from "./skin";
 
-/** ManiaModHidden: the cover, in 768 units from the hit position */
-const MIN_COVERAGE = 160;
-const MAX_COVERAGE = 400;
-const COVERAGE_PER_COMBO = 0.5;
-/** PlayfieldCoveringWrapper: the gradient past the cover, of the column's length */
-const COVER_GRADIENT = 0.25;
-/** ManiaModFlashlight: not by combo; the default smoothness */
-const FLASHLIGHT: FlashlightSpec = { size: 50, breakScale: 2.5 };
-const FL_SMOOTHNESS = 1.1;
+/** the scroll speed is meant for a line this far up; skins with another one get the same speed */
+const USUAL_LINE = 78 * 1.6;
+/** at least this much of the canvas is left beside the stage */
+const BESIDE = 8;
+/** what's above the canvas is seen this much earlier, for its glow; what was missed is drawn until it's this
+ * far below */
+const GLOW = 15;
+const BEYOND = 60;
 
-interface ModState {
-  combo: Combo;
-  breaks: [number, number][];
-  /** Hidden: from the hit line up; Fade In: from the top down */
-  cover: "hidden" | "fade-in" | null;
-  light: FlashlightSize | null;
-}
+/** how long things show after they happened, song ms */
+const BURST_SHOWS = 400;
+const VERDICT_SHOWS = 1800;
+const LIGHT_GOES = 120;
+const BAR_GOES = 150;
 
-/** Whether a legacy skin skins osu!mania itself (ManiaLegacySkinTransformer.hasKeyTexture). */
-function hasKeyTexture(skin: LoadedSkin, keys: number): boolean {
-  const own = skin.own;
-  if (!own) return false;
-  const name = own.ini?.mania.get(keys)?.images.get("KeyImage0") ?? "mania-key1";
-  return !!(own.texture(`${name}-0`) ?? own.texture(name));
-}
+/** Hidden and Fade In: how much of the stage is covered, and more with each combo; then it gets clear over
+ * this much of a column */
+const COVER = { least: 160, most: 400, each: 0.5, clears: 0.25 };
+type Cover = "below" | "above";
 
-/** The renderer for a skin at a key count, its textures loaded. */
-export async function createRenderer(skin: LoadedSkin, keys: number): Promise<Renderer> {
-  switch (skin.entry.kind) {
-    case "argon":
-      return new ArgonRenderer(keys);
-    case "argon-pro":
-      return new ArgonRenderer(keys, true);
-    case "triangles":
-      return new TrianglesRenderer(keys);
-  }
-  // a legacy skin without mania textures uses lazer's classic ones; without those, triangles
-  const classic = skin.chain.length > 1 || skin.entry.kind === "classic";
-  if (!skin.own || (!hasKeyTexture(skin, keys) && !classic)) return new TrianglesRenderer(keys);
-  return LegacyRenderer.create(skin, keys);
-}
+/** Flashlight: how far the light reaches from the middle, whatever the combo */
+const LIGHT: FlashlightSpec = { size: 50, breakScale: 2.5 };
+const LIGHT_SOFT = 1.1;
+
+/** Where a time is at one speed. */
+type Heights = (time: number) => number;
 
 export class ManiaPlayfield {
-  /** what's played: autoplay, or a replay (`setPlay`) */
-  auto: ManiaPlay;
-  private readonly autoplay: Autoplay;
-  private readonly bars: BarLine[];
-  private maxHold: number;
-  /** the chart as built (a replay with Hold Off shows it with notes for holds) */
-  private readonly chart: ChartData;
-  private mods: ModState | null = null;
-  private comboCache: Combo | null = null;
-
-  /** Autoplay's combo: notes, and a hold's head and tail, add to it. */
-  combo(): Combo {
-    if (this.comboCache) return this.comboCache;
-    const n = this.data.notes;
-    const times: number[] = [];
-    for (let i = 0; i < n.length; i += 3) {
-      times.push(n[i]);
-      if (n[i + 2] > 0) times.push(n[i] + n[i + 2]);
-    }
-    return (this.comboCache = Combo.perfect(times));
-  }
-  /** the notes, drawn apart to be covered */
-  private layer: HTMLCanvasElement | null = null;
+  readonly chart: ManiaChart;
+  private cover: Cover | null = null;
+  private light: FlashlightSize | null = null;
+  private perfect?: Combo;
+  private rests?: ReturnType<typeof breakPeriods>;
+  /** the notes by themselves, to take away what's covered */
+  private sheet?: HTMLCanvasElement;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
-    public data: ChartData,
-    private renderer: Renderer,
+    readonly data: ChartData,
+    private skin: ManiaSkin,
   ) {
-    this.chart = data;
-    this.autoplay = new Autoplay(data.notes, data.keys);
-    this.auto = this.autoplay;
-    this.bars = barLines(data);
-    this.maxHold = ManiaPlayfield.longest(data.notes);
+    this.chart = new ManiaChart(data);
   }
 
-  private static longest(notes: ArrayLike<number>): number {
-    let max = 0;
-    for (let i = 2; i < notes.length; i += 3) max = Math.max(max, notes[i]);
-    return max;
+  setSkin(skin: ManiaSkin): void {
+    this.skin = skin;
   }
 
-  /** Plays a replay (with the notes as it played them), or autoplay again (null). */
-  setPlay(play: ManiaPlay | null, notes?: ArrayLike<number>): void {
-    this.auto = play ?? this.autoplay;
-    this.data = play && notes && notes !== this.chart.notes ? { ...this.chart, notes: Array.from(notes) } : this.chart;
-    this.maxHold = ManiaPlayfield.longest(this.data.notes);
-    this.comboCache = null;
-    // the combo the mods follow is the chart's
-    if (this.mods) {
-      const cover = this.mods.cover;
-      const fl = !!this.mods.light;
-      this.mods = null;
-      this.setMods([...(cover === "hidden" ? ["HD" as Mod] : cover === "fade-in" ? ["FI" as Mod] : []), ...(fl ? ["FL" as Mod] : [])]);
+  /** Shows a replay, or autoplay. */
+  setPlay(replay: ManiaReplay | null): void {
+    this.chart.playedBy(replay);
+  }
+
+  setMods(mods: readonly Mod[]): void {
+    this.cover = mods.includes("HD") ? "below" : mods.includes("FI") ? "above" : null;
+    if (!mods.includes("FL")) this.light = null;
+    else this.light ??= new FlashlightSize(LIGHT, this.combo(), this.breaks);
+  }
+
+  /** The combo of someone who misses nothing. */
+  combo(): Combo {
+    this.perfect ??= Combo.perfect(this.chart.beats);
+    return this.perfect;
+  }
+
+  private get breaks(): ReturnType<typeof breakPeriods> {
+    this.rests ??= breakPeriods(this.data, this.combo());
+    return this.rests;
+  }
+
+  /** `span`: how long a note takes down the stage, song ms; `up`: it goes up instead. */
+  draw(t: number, span: number, up: boolean, rate: number): void {
+    const sheet = fitCanvas(this.canvas);
+    if (!sheet) return;
+    const { ctx, w, h, ratio } = sheet;
+    const { skin, chart } = this;
+    const { stage } = skin;
+    // a canvas that's too narrow gets a smaller stage
+    const scale = Math.min(h / STAGE_HEIGHT, w / (stage.width + BESIDE));
+    const bottom = stage.hit + stage.margin;
+    const scene: Scene = { ctx, t, rate, chart, stage, up, bottom, top: bottom - h / scale };
+    const takes = (span * (STAGE_HEIGHT - stage.hit)) / (STAGE_HEIGHT - USUAL_LINE);
+    const length = -scene.top - stage.margin;
+    const heights: Heights = (time) => ((t - time) / takes) * length;
+    ctx.translate(w / 2, up ? bottom * scale : h - bottom * scale);
+    ctx.scale(scale, up ? -scale : scale);
+
+    layer(ctx, {}, () => skin.back(scene));
+    this.bars(scene, heights);
+    if (skin.target) layer(ctx, {}, () => skin.target!(scene));
+    if (this.cover && !inPeriod(this.breaks, t)) this.covered(scene, length, (on) => this.notes(on, heights, takes, length));
+    else this.notes(scene, heights, takes, length);
+    layer(ctx, {}, () => skin.front(scene));
+    this.verdict(scene);
+    layer(ctx, { add: true }, () => this.lights(scene));
+
+    if (this.light) drawBandLight(ctx, this.canvas.width, this.canvas.height, this.canvas.height / 2, this.light.at(t) * ratio * scale, LIGHT_SOFT);
+  }
+
+  private bars(scene: Scene, heights: Heights): void {
+    const { t, ctx, top } = scene;
+    const { barTimes, bars } = this.chart;
+    for (let i = firstFrom(barTimes, t - BAR_GOES); i < bars.length; i++) {
+      const y = heights(barTimes[i]);
+      if (y < top - GLOW) return;
+      // a note's lower edge is on its time, and a line's middle is just above it
+      layer(ctx, { y: y - 0.5, alpha: 1 - share(t - barTimes[i], BAR_GOES) }, () => this.skin.bar(scene, bars[i].major));
     }
   }
 
-  setRenderer(r: Renderer): void {
-    this.renderer = r;
+  private notes(scene: Scene, heights: Heights, takes: number, length: number): void {
+    const { t, top, bottom } = scene;
+    const { times, notes, longest } = this.chart;
+    // what was missed goes on past the line
+    const past = Math.max(longest, ((bottom + BEYOND) / Math.max(1, length)) * takes);
+    const seen = notes.slice(firstFrom(times, t - past), firstAfter(times, t + ((GLOW - top) / Math.max(1, length)) * takes));
+    // what comes first is on top
+    for (const note of seen.reverse()) if (t < note.goneAt) this.note(scene, heights, takes, note);
   }
 
-  /** The mods it draws (Hidden, Fade In, Flashlight). */
-  setMods(mods: readonly Mod[]): void {
-    const cover = mods.includes("HD") ? "hidden" : mods.includes("FI") ? "fade-in" : null;
-    const fl = mods.includes("FL");
-    if (!cover && !fl) {
-      this.mods = null;
+  private note(scene: Scene, heights: Heights, takes: number, note: Note): void {
+    const { t, ctx, stage } = scene;
+    const { column, time, end } = note;
+    const place = stage.columns[column];
+    if (!place) return;
+    const y = heights(time);
+    const look = { column, width: place.width, seen: t - time + takes };
+    if (!isHold(note)) {
+      layer(ctx, { x: place.x, y }, () => this.skin.note(scene, look));
       return;
     }
-    let state = this.mods;
-    if (!state) {
-      const combo = this.combo();
-      state = { combo, breaks: breakPeriods(this.data, combo), cover: null, light: null };
-    }
-    state.cover = cover;
-    state.light = fl ? (state.light ?? new FlashlightSize(FLASHLIGHT, state.combo, state.breaks)) : null;
-    this.mods = state;
+    const held = isHeld(note, t);
+    // its head waits at the line
+    const head = held ? 0 : y;
+    layer(ctx, { x: place.x, y: head }, () => this.skin.hold(scene, { ...look, since: t - time, time, held, from: head - y, to: head - heights(end) }));
   }
 
-  /**
-   * Draws the chart at `t` (song ms). `span`: lazer's scroll time at the scroll speed, times the
-   * rate (11485 / speed × rate); `up`: lazer's "Up" direction.
-   */
-  draw(t: number, span: number, up: boolean, rate: number): void {
-    const c = this.canvas;
-    const W = c.clientWidth;
-    const H = c.clientHeight;
-    if (!W || !H) return;
-    const dpr = pixelRatio();
-    const bw = Math.round(W * dpr);
-    const bh = Math.round(H * dpr);
-    if (c.width !== bw || c.height !== bh) {
-      c.width = bw;
-      c.height = bh;
-    }
-    const ctx = c.getContext("2d")!;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, bw, bh);
+  /** Draws notes and takes away what a mod hides. */
+  private covered(scene: Scene, length: number, draw: (scene: Scene) => void): void {
+    const { ctx, stage, top, bottom, t } = scene;
+    const { width, height } = this.canvas;
+    this.sheet ??= document.createElement("canvas");
+    if (this.sheet.width !== width || this.sheet.height !== height) Object.assign(this.sheet, { width, height });
+    const on = this.sheet.getContext("2d")!;
+    on.resetTransform();
+    on.clearRect(0, 0, width, height);
+    on.setTransform(ctx.getTransform());
+    draw({ ...scene, ctx: on });
 
-    const r = this.renderer;
-    const geo = r.geo;
-    // lazer scales its 768-unit stage to the height; narrow areas scale it down to fit the width
-    const scale = Math.min(H / STAGE_HEIGHT, W / (geo.width + 8));
-    const S = H / scale;
-    ctx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0);
-    const v = new View(ctx, S, up, dpr * scale);
-    const hitD = geo.padBottom + geo.hitPosition;
-    const len = S - geo.padTop - geo.padBottom - geo.hitPosition;
-    const range = timeRange(span, geo.hitPosition);
-    const mods = this.mods;
-    const frame: Frame = {
-      v,
-      t,
-      rate,
-      x0: (W / scale - geo.width) / 2,
-      geo,
-      auto: this.auto,
-      data: this.data,
-      bars: this.bars,
-      timeRange: range,
-      hitD,
-      posD: (time) => hitD + ((time - t) / range) * len,
-      // missed notes scroll on past the hit line, so look back that far too
-      maxHold: Math.max(this.maxHold, (range * (hitD + 60)) / Math.max(1, len)),
-      notes: (draw) => {
-        if (!mods?.cover || inPeriod(mods.breaks, t)) return draw();
-        // the notes into a layer of their own, the cover cut out of it, then onto the stage
-        const layer = (this.layer ??= document.createElement("canvas"));
-        if (layer.width !== bw || layer.height !== bh) {
-          layer.width = bw;
-          layer.height = bh;
-        }
-        const lc = layer.getContext("2d")!;
-        lc.setTransform(1, 0, 0, 1, 0, 0);
-        lc.clearRect(0, 0, bw, bh);
-        lc.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0);
-        const lv = new View(lc, S, up, dpr * scale);
-        frame.v = lv;
-        try {
-          draw();
-        } finally {
-          frame.v = v;
-        }
-        // LegacyPlayfieldCover: osu!stable's cover is in 768 units from the hit position
-        const coverage = Math.min(MAX_COVERAGE, MIN_COVERAGE + mods.combo.at(t) * COVERAGE_PER_COMBO);
-        const h = (coverage / Math.max(1, STAGE_HEIGHT - geo.hitPosition)) * len;
-        const fade = COVER_GRADIENT * len;
-        const top = S - geo.padTop;
-        lc.globalCompositeOperation = "destination-out";
-        for (const box of geo.columns) {
-          const x = frame.x0 + box.x;
-          if (mods.cover === "hidden") {
-            // what's below the hit line goes too (lazer's cover clips its column there)
-            lc.fillStyle = "#000";
-            lv.rect(x, box.w, 0, hitD + h);
-            lc.fillStyle = lv.gradient(hitD + h, hitD + h + fade, "#000", "rgba(0,0,0,0)");
-            lv.rect(x, box.w, hitD + h, hitD + h + fade);
+    const covers = (clamp(COVER.least + this.chart.combo.at(t) * COVER.each, 0, COVER.most) / (STAGE_HEIGHT - stage.hit)) * length;
+    const clears = COVER.clears * length;
+    const clear = withAlpha(BLACK, 0);
+    layer(on, {}, () => {
+      on.globalCompositeOperation = "destination-out";
+      for (const { x, width: across } of stage.columns) {
+        layer(on, { x }, () => {
+          if (this.cover === "below") {
+            slab(on, across, -covers, bottom, "#000");
+            slab(on, across, -covers - clears, -covers, between(on, -covers - clears, -covers, clear, BLACK));
           } else {
-            // and what's above the top
-            lc.fillStyle = "#000";
-            lv.rect(x, box.w, top - h, S);
-            lc.fillStyle = lv.gradient(top - h, top - h - fade, "#000", "rgba(0,0,0,0)");
-            lv.rect(x, box.w, top - h - fade, top - h);
+            const edge = -length + covers;
+            slab(on, across, top, edge, "#000");
+            slab(on, across, edge, edge + clears, between(on, edge, edge + clears, BLACK, clear));
           }
-        }
-        lc.globalCompositeOperation = "source-over";
-        ctx.save();
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.drawImage(layer, 0, 0);
-        ctx.restore();
-      },
-    };
-    r.draw(frame);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    // ManiaFlashlight: a band across the middle of the whole area, over everything
-    if (mods?.light) drawBandLight(ctx, bw, bh, bh / 2, mods.light.at(t) * dpr * scale, FL_SMOOTHNESS);
+        });
+      }
+    });
+    ctx.save();
+    ctx.resetTransform();
+    ctx.drawImage(this.sheet, 0, 0);
+    ctx.restore();
+  }
+
+  private verdict(scene: Scene): void {
+    const { t, ctx } = scene;
+    const last = this.chart.verdict(t);
+    if (!last || !this.skin.verdict || t - last.time >= VERDICT_SHOWS) return;
+    layer(ctx, {}, () => this.skin.verdict!(scene, { result: last.result, since: t - last.time, seed: last.time }));
+  }
+
+  private lights(scene: Scene): void {
+    const { t, ctx, stage } = scene;
+    for (const [column, { x, width }] of stage.columns.entries()) {
+      const hits = this.chart.hits[column];
+      const recent = hits.subarray(firstAfter(hits, t - BURST_SHOWS), firstAfter(hits, t));
+      const light = this.skin.holdLight && this.holdLight(column, t);
+      layer(ctx, { x }, () => {
+        for (const at of recent) layer(ctx, {}, () => this.skin.burst(scene, { column, width, since: t - at, seed: at }));
+        if (light) layer(ctx, {}, () => this.skin.holdLight!(scene, light));
+      });
+    }
+  }
+
+  private holdLight(column: number, t: number): HoldLight | null {
+    const { notes, times, longest } = this.chart;
+    const last = notes.slice(firstFrom(times, t - longest - LIGHT_GOES), firstAfter(times, t)).findLast((note) => note.column === column && isHold(note));
+    if (!last) return null;
+    const since = t - last.time;
+    if (isHeld(last, t)) return { column, since, lasted: since };
+    const over = t - Math.min(last.end, last.goneAt);
+    return last.goneAt < Infinity && over >= 0 && over < LIGHT_GOES ? { column, since, over, lasted: since - over } : null;
   }
 }
+
+const isHeld = ({ held }: Note, t: number): boolean => held.some(([from, to]) => from <= t && t < to);

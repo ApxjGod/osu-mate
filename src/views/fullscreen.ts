@@ -33,9 +33,10 @@ import { follow } from "../lib/tosu-follow";
 import { attachSegIndicator, createSelect, openMenu, reduceMotion, toast, type MenuEntry, type SelectHandle } from "../ui/controls";
 import { systemLines } from "../lib/report";
 import { icon } from "../ui/icons";
-import { ArgonRenderer } from "../ui/mania/argon";
-import { createRenderer, ManiaPlayfield } from "../ui/mania/playfield";
-import type { Renderer } from "../ui/mania/stage";
+import { ArgonSkin } from "../ui/mania/argon";
+import { loadManiaSkin } from "../ui/mania/load";
+import { ManiaPlayfield } from "../ui/mania/playfield";
+import type { ManiaSkin } from "../ui/mania/skin";
 import { TaikoPlayfield } from "../ui/taiko/playfield";
 import { loadTaikoSkin } from "../ui/taiko/load";
 import type { TaikoSkin } from "../ui/taiko/skin";
@@ -506,7 +507,7 @@ class Fullscreen {
             ? new CatchPlayfield(canvas, d, renderer as CatchSkin)
             : taikoChart(d)
             ? new TaikoPlayfield(canvas, d, renderer as TaikoSkin)
-            : new ManiaPlayfield(canvas, d, renderer as Renderer);
+            : new ManiaPlayfield(canvas, d, renderer as ManiaSkin);
         this.field.setMods(activeMods(player.mods, map.mode));
         this.practice.chart(map.id, d);
         this.replays.chart(map.id, d);
@@ -525,7 +526,7 @@ class Fullscreen {
   // ── skins ─────────────────────────────────────────────────────────────
 
   /** The renderer for the current skin and the chart's ruleset; mania: argon if the skin can't be read. */
-  private async rendererFor(d: ChartData): Promise<Renderer | TaikoSkin | OsuSkin | CatchSkin> {
+  private async rendererFor(d: ChartData): Promise<ManiaSkin | TaikoSkin | OsuSkin | CatchSkin> {
     // cached until the next import
     this.skins = await loadSkinList().catch(() => this.skins);
     this.renderSkin();
@@ -535,12 +536,12 @@ class Fullscreen {
       const skin = await loadSkin(entry, list);
       if (osuChart(d)) return await loadOsuSkin(skin, list, d);
       if (catchChart(d)) return await loadCatchSkin(skin, list);
-      return taikoChart(d) ? await loadTaikoSkin(skin, list) : await createRenderer(skin, d.keys);
+      return taikoChart(d) ? await loadTaikoSkin(skin, list) : await loadManiaSkin(skin, d.keys);
     } catch (e) {
       console.warn("[skin]", entry.name, e);
       if (osuChart(d)) return loadOsuSkin({ entry, chain: [], own: null }, list, d);
       if (catchChart(d)) return loadCatchSkin({ entry, chain: [], own: null }, list);
-      if (!taikoChart(d)) return new ArgonRenderer(d.keys);
+      if (!taikoChart(d)) return new ArgonSkin(d.keys);
       return loadTaikoSkin({ entry, chain: [], own: null }, list);
     }
   }
@@ -613,7 +614,7 @@ class Fullscreen {
     if (field instanceof OsuPlayfield) field.setSkin(renderer as OsuSkin);
     else if (field instanceof CatchPlayfield) field.setSkin(renderer as CatchSkin);
     else if (field instanceof TaikoPlayfield) field.setSkin(renderer as TaikoSkin);
-    else field.setRenderer(renderer as Renderer);
+    else field.setSkin(renderer as ManiaSkin);
     this.kick();
     void this.loadSounds();
   }
