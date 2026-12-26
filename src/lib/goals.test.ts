@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bestAcc, type Goal, goalContext, goalNow, type GoalSpec, goalTarget, goalTitle, isReached, isRetired, progress, STD_SKILL_CURVE_SCALE, suggestTarget } from "./goals";
 import { lang } from "./i18n";
-import curves from "./osu-skill-curves.json";
 import { aggregate, SKILLSETS } from "./skills";
 import type { MapRow, Play } from "./types";
 
@@ -16,7 +15,6 @@ const pass = (map: string | undefined, acc: number, more: Partial<Play> = {}): P
 describe("a goal that's no use any more", () => {
   const speed = (scale?: string) => ({ kind: "osu-skill", skillset: "speed", label: "Speed", target: 150, scale }) as GoalSpec;
   it("was set on another scale", () => {
-    expect(curves.scale).toBe(STD_SKILL_CURVE_SCALE);
     expect([undefined, "pattern-demand-v1", "pattern-reading-ratios-v4", STD_SKILL_CURVE_SCALE].map((scale) => isRetired(speed(scale)))).toEqual([true, true, true, false]);
   });
   it("or is for a skill there isn't", () => {

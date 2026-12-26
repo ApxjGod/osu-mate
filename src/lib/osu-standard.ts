@@ -1,4 +1,4 @@
-/* osu-standard.ts: skills in osu!standard, the player's own and somebody else's. src-tauri/src/osu_skills.rs works them
+/* osu-standard.ts: skills in osu!standard, the player's own and somebody else's. src-tauri/src/osu_std/ works them
  * out of the passes that are sent there; here each is put together with the plays that show it. */
 import { listen } from "@tauri-apps/api/event";
 import { api } from "./api";
@@ -15,8 +15,6 @@ export interface OsuStandardPlay {
   stable?: boolean;
   /** by osu!lazer's names */
   hits: Record<string, number>;
-  /** of 1 */
-  acc: number;
   /** unix ms */
   date: number;
 }
@@ -24,8 +22,6 @@ export interface OsuStandardPlay {
 export interface OsuSkill {
   id: string;
   label: string;
-  group: string;
-  description: string;
   /** there's no highest one; 0 if nothing shows it */
   value: number;
   /** of 1 */
@@ -39,17 +35,12 @@ export interface OsuTrendPoint {
   values: number[];
 }
 export interface OsuStandardSummary {
-  scoreCount: number;
-  analyzedBeatmapCount: number;
-  metadataOnlyCount: number;
-  failedDifficultyCount: number;
-  method: string;
-  engine: string;
+  plays: number;
+  /** how many charts could be looked at */
+  maps: number;
   /** what they usually play, and the most */
   comfortStars: number;
   peakStars: number;
-  preferredAr: [number, number];
-  typicalLength: number;
 }
 export interface OsuStandardResult {
   skills: OsuSkill[];
@@ -69,7 +60,7 @@ export interface ComputedOsuStandard extends Omit<OsuStandardResult, "skills"> {
 export async function computeOsuStandard(): Promise<ComputedOsuStandard> {
   const { plays } = await loadHistory();
   const passes = plays.filter(({ mode, map, failed }) => mode === 0 && map && !failed);
-  const { skills, ...rest } = await api.osuStandard(passes.map(({ map, mods = [], rate, stable = false, hits = {}, acc, date }) => ({ map: map!, mods, rate, stable, hits, acc, date })));
+  const { skills, ...rest } = await api.osuStandard(passes.map(({ map, mods = [], rate, stable = false, hits = {}, date }) => ({ map: map!, mods, rate, stable, hits, date })));
   return {
     ...rest,
     skills: skills.map(({ evidence, ...skill }) => ({ ...skill, best: evidence.flatMap(({ play, worth }) => (passes[play] ? [{ play: passes[play], worth }] : [])) })),

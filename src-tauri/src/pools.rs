@@ -373,8 +373,8 @@ pub fn describe(beatmap: i64, text: &str) -> Result<(String, Online)> {
     let end = chart.objects.iter().map(|object| object.end.max(object.time)).max().unwrap_or(first);
     let beats: Vec<(f64, f64)> = chart.timing.iter().filter(|line| line.red).map(|line| (line.beat, line.time)).collect();
     let stars = crate::pp::sheet_with(|| Ok(text.as_bytes().to_vec()), &md5, &[], 1.0, &[])?.stars;
-    let mut about = crate::player::metadata(text);
-    let mut about = |name: &str| about.remove(name).unwrap_or_default();
+    let about = crate::beatmap::metadata(text);
+    let about = |name: &str| about.get(name).copied().unwrap_or_default().to_string();
     let online = Online {
         beatmap_id: beatmap,
         set_id: about("BeatmapSetID").parse().ok().filter(|id| *id > 0),

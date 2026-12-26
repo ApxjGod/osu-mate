@@ -6,7 +6,7 @@ const PARTS: Record<"standard" | "mania", [string, string][]> = {
   standard: [
     [t("Map references"), t("Each map is analysed for eleven skills. Reference maps in half-star steps align their requirements: a typical relevant demand at 5 stars corresponds to 20. A map does not need every skill equally.")],
     [t("Your skill"), t("Your best five different maps demonstrate each skill. Accuracy, misses and real slider results determine how much of a map's demand your play demonstrates. Missing demonstrations count as zero.")],
-    [t("Evidence quality"), t("Very short patterns and maps with unreliable slider geometry do not provide reliable skill evidence. This scale is provisional; Accuracy uses an inferred timing estimate.")],
+    [t("Evidence quality"), t("A map only counts for a skill if there's enough of it in the map. How early or late your hits were isn't known, so Accuracy is an estimate. The scale can still change.")],
   ],
   mania: [
     [t("What a pass is worth"), t("Every osu!mania pass is rated with MinaCalc, Etterna's calculator: the map at the rate you played, for your accuracy as Etterna counts it. That gives a number per skillset.")],

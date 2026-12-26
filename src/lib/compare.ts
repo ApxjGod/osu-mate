@@ -39,8 +39,7 @@ export interface Comparison {
   player: ComparedPlayer;
   charts: ComparedChart[];
   plays: Play[];
-  counts: { top: number; firsts: number; recent: number; mostPlayed: number };
-  /** maps that couldn't be found anywhere */
+  /** how many maps couldn't be found anywhere */
   unreadable: number;
 }
 

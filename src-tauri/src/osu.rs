@@ -192,7 +192,7 @@ struct Reader<'a> {
 
 impl Objects {
     pub fn of(map: &Beatmap) -> Self {
-        let later = if map.version < 5 { 24.0 } else { 0.0 };
+        let later = map.later();
         let reader = Reader { map, timing: Timing::of(map, later), later };
         let mut objects: Vec<Object> = Vec::with_capacity(map.objects.len());
         for line in &map.objects {

@@ -11,7 +11,6 @@ export const rust: Record<string, string> = {
   "osu-pps returned HTTP {} for {} data.": "osu-pps hat HTTP {} für {}-Daten zurückgegeben.",
   "Turn on online features in Settings to use this.": "Schalte diese Funktion in den Einstellungen unter Online-Funktionen ein.",
   "osuskins.org returned HTTP {status}": "osuskins.org antwortete mit HTTP {status}.",
-  "Another osu! fetch is still stopping; try again in a moment.": "Eine andere osu!-Abfrage wird noch beendet. Versuche es gleich erneut.",
   // charts, skins, the library
   "This difficulty has no chart file.": "Dieser Schwierigkeitsgrad hat keine Chart-Datei.",
   "This difficulty's .osu file is missing.": "Die .osu-Datei dieses Schwierigkeitsgrads fehlt.",

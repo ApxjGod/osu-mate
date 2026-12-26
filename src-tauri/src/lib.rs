@@ -28,6 +28,7 @@ mod kept;
 mod phone;
 mod webhook;
 mod keys;
+mod kept_charts;
 mod lazer;
 mod lazer_import;
 mod lazer_app;
@@ -43,7 +44,7 @@ mod mirrors;
 mod mania;
 mod mods;
 mod msd;
-mod osu_skills;
+mod osu_std;
 mod recommend;
 mod wife;
 mod vibro;
@@ -86,10 +87,11 @@ mod tosu;
 mod heart;
 mod discord;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, RwLock};
+use std::sync::{Mutex, RwLock, TryLockError};
+use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
@@ -124,7 +126,7 @@ pub struct AppState {
     /// the running import of beatmaps should stop
     import_cancel: AtomicBool,
     /// comparisons with other players: the one running, and whether it should stop
-    comparing: AtomicBool,
+    comparing: Mutex<()>,
     compare_cancel: AtomicBool,
     /// when each difficulty's scores were last asked of osu! (osu!'s difficulty id)
     map_synced: Mutex<std::collections::HashMap<i64, std::time::Instant>>,
@@ -1024,26 +1026,23 @@ async fn get_chart(app: AppHandle, id: String, mods: Option<mods::Mods>) -> Resu
         .map_err(|e| Error::known("internal", e.to_string()))?
 }
 
-/// Your osu!standard skills, worked out and cached in the backend (see `osu_skills.rs`), the way
-/// osu!mania's are. `plays` are your standard passes (the frontend's play history, lib/osu-standard):
-/// the compute, including reading each chart and its rosu difficulty, happens here.
+/// One's own skills in osu!, by all the passes that the window knows of.
 #[tauri::command]
-async fn osu_standard(app: AppHandle, plays: Vec<osu_skills::StdPlay>) -> Result<osu_skills::Computed> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut hashes: std::collections::HashMap<String, String> = std::collections::HashMap::new();
-        for p in &plays {
-            if !hashes.contains_key(&p.map) {
-                if let Ok(h) = chart_hash(&app, &p.map) {
-                    hashes.insert(p.map.clone(), h);
-                }
-            }
-        }
-        let state = app.state::<AppState>();
+async fn osu_standard(app: AppHandle, plays: Vec<osu_std::Pass>) -> Result<osu_std::Skills> {
+    in_background(app, move |state| {
+        let charts = {
+            let db = state.db();
+            let mut charts = db.prepare("SELECT id, hash FROM maps WHERE ruleset_id = 0 AND hash IS NOT NULL")?;
+            let charts = charts.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            charts.collect::<rusqlite::Result<HashMap<String, String>>>()?
+        };
+        let file = |play: &osu_std::Pass| charts.get(&play.map).map(String::as_str);
+        let wanted = plays.iter().filter_map(|play| Some(osu_std::Asked::new(file(play)?, &play.mods, play.rate)));
         let files = state.files();
-        osu_skills::skills(|h| files.read(h), state.db_mutex(), &hashes, &plays)
+        let looked_at = osu_std::look_at(state.db_mutex(), wanted, |file| files.read(file), parallel::threads(), |_, _| {});
+        Ok(osu_std::skills(&plays, &looked_at, |play| charts.get(&play.map).map(String::as_str)))
     })
     .await
-    .map_err(|e| Error::known("internal", e.to_string()))?
 }
 
 /// An osu!mania difficulty's dan at a clock rate (the chart comes with the one at 1×).
@@ -2238,117 +2237,87 @@ async fn repair_lazer_sets(app: AppHandle) -> Result<RepairSummary> {
     .map_err(|e| Error::known("internal", e.to_string()))?
 }
 
-/// Another player's osu!mania plays and the charts behind them, for comparing skills (see
-/// `player.rs`), as raw JSON. Emits `compare-progress` along the way. A comparison already
-/// running is stopped first.
-#[tauri::command]
-async fn compare_player(app: AppHandle, name: String) -> Result<tauri::ipc::Response> {
-    tauri::async_runtime::spawn_blocking(move || {
-        online::ensure()?;
-        let state = app.state::<AppState>();
-        // the one before gives way
+/// For what reads a lot from osu! and the mirrors: only one of them goes on at a time, and a new one stops the
+/// one before.
+fn instead_of_others<T>(state: &AppState, work: impl FnOnce(&AtomicBool) -> Result<T>) -> Result<T> {
+    let late = Instant::now() + Duration::from_secs(10);
+    let _only_one = loop {
         state.compare_cancel.store(true, Ordering::SeqCst);
-        let started = std::time::Instant::now();
-        while state.comparing.swap(true, Ordering::SeqCst) {
-            if started.elapsed() > std::time::Duration::from_secs(10) {
-                return Err(Error::known("busy", "Another comparison is still stopping; try again in a moment."));
-            }
-            std::thread::sleep(std::time::Duration::from_millis(50));
+        match state.comparing.try_lock() {
+            Ok(free) => break free,
+            Err(TryLockError::Poisoned(broken)) => break broken.into_inner(),
+            Err(TryLockError::WouldBlock) if Instant::now() > late => return Err(Error::known("busy", "Another comparison is still stopping; try again in a moment.")),
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(50)),
         }
-        state.compare_cancel.store(false, Ordering::SeqCst);
-        let result = (|| {
-            let ep = osu_auth::Endpoints::default();
-            let emit = |p: player::Progress| {
-                let _ = app.emit("compare-progress", p);
-            };
-            let fetched = osu_auth::with_token(&state.data_dir, &ep, |token| player::fetch(&ep, token, &name, 3, "mania", &state.compare_cancel, emit))?;
-            let conn = state.db();
-            player::build(&conn, &state.files(), &state.cache_dir.join("osu-charts"), fetched, &state.compare_cancel, emit).map(tauri::ipc::Response::new)
-        })();
-        state.comparing.store(false, Ordering::SeqCst);
-        result
-    })
-    .await
-    .map_err(|e| Error::known("internal", e.to_string()))?
+    };
+    state.compare_cancel.store(false, Ordering::SeqCst);
+    work(&state.compare_cancel)
 }
 
-/// Another osu! player's osu!standard skills, next to yours (osu_skills, player::build_std). Shares
-/// the compare lock and progress with `compare_player`.
-#[tauri::command]
-async fn compare_osu_standard(app: AppHandle, name: String) -> Result<tauri::ipc::Response> {
-    tauri::async_runtime::spawn_blocking(move || {
-        online::ensure()?;
-        let state = app.state::<AppState>();
-        state.compare_cancel.store(true, Ordering::SeqCst);
-        let started = std::time::Instant::now();
-        while state.comparing.swap(true, Ordering::SeqCst) {
-            if started.elapsed() > std::time::Duration::from_secs(10) {
-                return Err(Error::known("busy", "Another comparison is still stopping; try again in a moment."));
-            }
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-        state.compare_cancel.store(false, Ordering::SeqCst);
-        let result = (|| {
-            let ep = osu_auth::Endpoints::default();
-            let emit = |p: player::Progress| {
-                let _ = app.emit("compare-progress", p);
-            };
-            let fetched = osu_auth::with_token(&state.data_dir, &ep, |token| player::fetch(&ep, token, &name, 0, "osu", &state.compare_cancel, emit))?;
-            player::build_std(&state.files(), &state.cache_dir.join("osu-charts"), state.db_mutex(), fetched, &state.compare_cancel, emit).map(tauri::ipc::Response::new)
-        })();
-        state.comparing.store(false, Ordering::SeqCst);
-        result
-    })
-    .await
-    .map_err(|e| Error::known("internal", e.to_string()))?
+impl AppState {
+    fn kept_charts(&self) -> kept_charts::KeptCharts {
+        kept_charts::KeptCharts::at(&self.cache_dir.join("osu-charts"))
+    }
 }
 
-/// Charts to practise your weak osu!standard skillsets on, from osu!'s ranked maps (recommend.rs).
-/// Shares the compare lock and cancel, since both fetch from osu!.
+/// Somebody else's plays in a mode, and what the window needs to compare them.
+async fn compare(app: AppHandle, name: String, mode: i64) -> Result<Value> {
+    let window = app.clone();
+    in_background(app, move |state| {
+        online::ensure()?;
+        let tell = |progress: player::Progress| drop(window.emit("compare-progress", progress));
+        instead_of_others(state, |cancel| {
+            let osu = osu_auth::Endpoints::default();
+            let found = osu_auth::with_token(&state.data_dir, &osu, |token| player::fetch(&osu, token, &name, mode, cancel, tell))?;
+            let sources = player::Sources { files: &state.files(), kept: state.kept_charts() };
+            let look = if mode == 0 { player::standard } else { player::mania };
+            look(state.db_mutex(), &sources, &found, cancel, &tell)
+        })
+    })
+    .await
+}
+
 #[tauri::command]
-async fn osu_recommendations(app: AppHandle, skills: Vec<recommend::SkillValue>, comfort_stars: f64, peak_stars: f64, library: Vec<recommend::LibCandidate>, played: Vec<i64>, discover: bool) -> Result<tauri::ipc::Response> {
-    tauri::async_runtime::spawn_blocking(move || {
-        // charts from the library alone need no connection
-        if discover || library.iter().any(|c| c.map_id.is_empty()) {
+async fn compare_player(app: AppHandle, name: String) -> Result<Value> {
+    compare(app, name, 3).await
+}
+
+#[tauri::command]
+async fn compare_osu_standard(app: AppHandle, name: String) -> Result<Value> {
+    compare(app, name, 0).await
+}
+
+/// Maps to practise with.
+#[tauri::command]
+async fn osu_recommendations(app: AppHandle, wish: recommend::Wish) -> Result<Vec<recommend::Group>> {
+    let window = app.clone();
+    in_background(app, move |state| {
+        if wish.needs_internet() {
             online::ensure()?;
         }
-        let state = app.state::<AppState>();
-        state.compare_cancel.store(true, Ordering::SeqCst);
-        let started = std::time::Instant::now();
-        while state.comparing.swap(true, Ordering::SeqCst) {
-            if started.elapsed() > std::time::Duration::from_secs(10) {
-                return Err(Error::known("busy", "Another osu! fetch is still stopping; try again in a moment."));
+        let tell = |progress: player::Progress| drop(window.emit("recommend-progress", progress));
+        instead_of_others(state, |cancel| {
+            let files = state.files();
+            let sources = player::Sources { files: &files, kept: state.kept_charts() };
+            let find = |osu: Option<(&osu_auth::Endpoints, &str)>| recommend::recommend(state.db_mutex(), &sources, &wish, osu, cancel, &tell);
+            if !wish.search {
+                return find(None);
             }
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-        state.compare_cancel.store(false, Ordering::SeqCst);
-        let result = (|| {
-            let ep = osu_auth::Endpoints::default();
-            let played: std::collections::HashSet<i64> = played.into_iter().collect();
-            let emit = |p: player::Progress| {
-                let _ = app.emit("recommend-progress", p);
-            };
-            let run = |token: Option<&str>| recommend::recommend(&state.files(), &state.cache_dir.join("osu-charts"), state.db_mutex(), &ep, token, &skills, comfort_stars, peak_stars, &library, &played, &state.compare_cancel, emit);
-            // only looking for more on osu! itself needs the login
-            let found = if discover { osu_auth::with_token(&state.data_dir, &ep, |token| run(Some(token)))? } else { run(None)? };
-            Ok(tauri::ipc::Response::new(found))
-        })();
-        state.comparing.store(false, Ordering::SeqCst);
-        result
+            let osu = osu_auth::Endpoints::default();
+            osu_auth::with_token(&state.data_dir, &osu, |token| find(Some((&osu, token))))
+        })
     })
     .await
-    .map_err(|e| Error::known("internal", e.to_string()))?
 }
 
-/// osu!mania charts that aren't in the library, rated for the Skills page (player::rate).
+/// osu!mania maps that aren't in the library, with what the library says about its own.
 #[tauri::command]
-async fn rate_charts(app: AppHandle, beatmaps: Vec<i64>) -> Result<tauri::ipc::Response> {
-    tauri::async_runtime::spawn_blocking(move || {
+async fn rate_charts(app: AppHandle, beatmaps: Vec<i64>) -> Result<Vec<Value>> {
+    in_background(app, move |state| {
         online::ensure()?;
-        player::rate(&app.state::<AppState>().cache_dir.join("osu-charts"), &beatmaps).map(tauri::ipc::Response::new)
+        Ok(player::rate(&state.kept_charts(), &beatmaps))
     })
     .await
-    .map_err(|e| Error::known("internal", e.to_string()))?
 }
 
 /// Stops the running comparison.

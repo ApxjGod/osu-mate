@@ -80,7 +80,7 @@ export class StandardSkills implements Game {
     if (this.own.status === "error") return { title: t("Couldn't work out your osu!standard skills"), about: this.own.error };
     if (this.own.status !== "ready") return null;
     const { skills, overall, trend, summary } = this.own.it;
-    if (!summary.analyzedBeatmapCount) {
+    if (!summary.maps) {
       return { title: t("Skills come from your osu!standard plays"), about: t("Once you've passed some osu!standard maps that are in your library, you'll see here what you're good at.") };
     }
     const then = trend.findLast(({ date }) => date <= Date.now() - THEN);
@@ -108,7 +108,7 @@ export class StandardSkills implements Game {
       value: overall, before: before(0), goal: null, notes: [], plays: () => allRound(skills),
       them: them && { value: them.overall, note: "", plays: () => [] },
     };
-    return { facts: ["osu!standard", tn(summary.scoreCount, "{n} play rated", "{n} plays rated")], lines: [whole, ...lines], them: them?.player.name, trend: () => trend };
+    return { facts: ["osu!standard", tn(summary.plays, "{n} play rated", "{n} plays rated")], lines: [whole, ...lines], them: them?.player.name, trend: () => trend };
   }
 
   // ── somebody else ──

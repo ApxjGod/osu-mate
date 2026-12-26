@@ -52,6 +52,17 @@ export interface OsuPracticeGroup {
   byMods: Record<string, OsuRecommendation[]>;
 }
 export type OsuPractice = OsuPracticeGroup[];
+/** What maps are wanted for. */
+export interface PracticeWish {
+  skills: { id: string; value: number }[];
+  comfortStars: number;
+  peakStars: number;
+  /** the ones that might fit */
+  maps: LibCandidate[];
+  played: number[];
+  /** also look for some at osu! */
+  search: boolean;
+}
 
 export const picksAt = ({ picks, byMods }: OsuPracticeGroup, mods: string): OsuRecommendation[] => (mods === "all" ? picks : byMods[mods] ?? []);
 
@@ -157,11 +168,11 @@ export async function osuRecommendations(result: ComputedOsuStandard, played: nu
   const candidates = online.length ? online : fromLibrary(result);
   const { skills, summary: { comfortStars, peakStars } } = result;
   const stop = await listen<CompareProgress>("recommend-progress", ({ payload: { stage, done, total } }) => stage === "charts" && tell(done, total));
-  const found = await api.osuRecommendations(
-    skills.map(({ id, value, confidence }) => ({ id, value: confidence > 0 ? value : 0 })), comfortStars, peakStars, candidates, played,
+  const found = await api.osuRecommendations({
+    skills: skills.map(({ id, value, confidence }) => ({ id, value: confidence > 0 ? value : 0 })), comfortStars, peakStars, maps: candidates, played,
     // it has to look at osu! by itself if the list couldn't be had
-    source === "failed",
-  ).finally(stop);
+    search: source === "failed",
+  }).finally(stop);
   keep(found, new Map(candidates.map(({ beatmapId, stars }) => [beatmapId, stars])));
   return found;
 }

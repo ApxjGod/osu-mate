@@ -9,7 +9,7 @@ import type { HeartTry } from "../heart-stats";
 import { fromRust } from "../i18n";
 import type { Match, MatchPatch } from "../matches";
 import type { ChartMods } from "../mods";
-import type { LibCandidate, OsuPractice } from "../osu-practice";
+import type { PracticeWish, OsuPractice } from "../osu-practice";
 import type { OsuStandardComparison, OsuStandardPlay, OsuStandardResult } from "../osu-standard";
 import type { Pool, PoolKind } from "../pools";
 import type { SitTry } from "../sittings";
@@ -151,11 +151,11 @@ const others = {
   osuUserScore: (beatmap: number, user: number, mode: string) => call<OtherScore | null>("osu_user_score", { beatmap, user, mode }),
   /** Who's there on the ranking; null further down than osu! lists. */
   osuPlace: (mode: string, at: { pp?: number; rank?: number }) => call<{ pp: number; rank: number } | null>("osu_place", { mode, ...at }),
-  comparePlayer: (name: string) => read<Comparison>("compare_player", { name }),
-  compareOsuStandard: (name: string) => read<OsuStandardComparison>("compare_osu_standard", { name }),
+  comparePlayer: (name: string) => call<Comparison>("compare_player", { name }),
+  compareOsuStandard: (name: string) => call<OsuStandardComparison>("compare_osu_standard", { name }),
   cancelCompare: () => call<void>("cancel_compare"),
   /** By osu!'s numbers, as those of another player are rated. */
-  rateCharts: (beatmaps: number[]) => read<ComparedChart[]>("rate_charts", { beatmaps }),
+  rateCharts: (beatmaps: number[]) => call<ComparedChart[]>("rate_charts", { beatmaps }),
 };
 
 const training = {
@@ -163,8 +163,7 @@ const training = {
   putGoal: (goal: Goal) => call<void>("put_goal", { goal }),
   deleteGoal: (id: string) => call<void>("delete_goal", { id }),
   osuStandard: (plays: OsuStandardPlay[]) => call<OsuStandardResult>("osu_standard", { plays }),
-  osuRecommendations: (skills: { id: string; value: number }[], comfortStars: number, peakStars: number, library: LibCandidate[], played: number[], discover: boolean) =>
-    read<OsuPractice>("osu_recommendations", { skills, comfortStars, peakStars, library, played, discover }),
+  osuRecommendations: (wish: PracticeWish) => call<OsuPractice>("osu_recommendations", { wish }),
   saveAttempt: (attempt: Attempt) => call<number>("save_attempt", { attempt }),
   attemptsForMap: (md5: string, limit?: number) => call<Attempt[]>("attempts_for_map", { md5, limit }),
   attemptsSince: (since: number) => call<Attempt[]>("attempts_since", { since }),

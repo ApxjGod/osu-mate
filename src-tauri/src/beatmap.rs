@@ -39,6 +39,11 @@ pub fn pair(line: &str) -> Option<(&str, &str)> {
     line.split_once(':').map(|(key, value)| (key.trim(), value.trim()))
 }
 
+/// What the song and the difficulty are called, and who made them.
+pub fn metadata(text: &str) -> HashMap<&str, &str> {
+    lines(text).filter(|(section, _)| *section == "Metadata").filter_map(|(_, line)| pair(line)).collect()
+}
+
 /// A number that can be reckoned with.
 pub fn number(field: Option<&str>) -> Option<f64> {
     field?.trim().parse().ok().filter(|n: &f64| n.is_finite())
@@ -144,6 +149,10 @@ impl<'a> Beatmap<'a> {
 
     pub fn setting<T: FromStr>(&self, key: &str) -> Option<T> {
         self.settings.get(key)?.parse().ok()
+    }
+    /// Charts from before version 5 were made for a song that began earlier, by this many ms.
+    pub fn later(&self) -> f64 {
+        if self.version < 5 { 24.0 } else { 0.0 }
     }
     /// 0 osu!, 1 osu!taiko, 2 osu!catch, 3 osu!mania
     pub fn mode(&self) -> u8 {
