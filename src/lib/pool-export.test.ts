@@ -1,51 +1,30 @@
 import { describe, expect, it, vi } from "vitest";
-
-// the pool helpers aren't needed for the text formats (and pull in the window's)
-vi.mock("./pools", () => ({}));
-const { fileName, toCsv, toTsv } = await import("./pool-export");
 import type { ExportRow } from "./pool-export";
 
-const row = (extra: Partial<ExportRow> = {}): ExportRow => ({
-  slot: "RC1",
-  kind: "RC",
-  mods: "",
-  beatmapId: 2547774,
-  artist: "Camellia",
-  title: "Ghost, \"Again\"",
-  version: "4K Another",
-  creator: "Mapper",
-  stars: 4.57,
-  bpm: 180,
-  length: 125,
-  maxPp: 312,
-  inLibrary: true,
-  note: "",
-  ...extra,
-});
+// only what makes the rows needs the pools
+vi.mock("./pools", () => ({}));
+const { fileName, toCsv, toTsv } = await import("./pool-export");
 
-describe("pool exports", () => {
-  it("writes CSV the way Excel reads it", () => {
-    const csv = toCsv([row(), row({ slot: "TB", note: "two\nlines", artist: "=HYPERLINK(1)" }), { ...row({ slot: "LN1" }), beatmapId: undefined, title: "", artist: "", version: "", creator: "", stars: undefined, bpm: undefined, length: undefined, maxPp: undefined }]);
-    const lines = csv.split("\r\n");
-    expect(csv.startsWith("\ufeffSlot,Mods,Artist,Title")).toBe(true);
-    expect(lines[1]).toBe('RC1,,Camellia,"Ghost, ""Again""",4K Another,Mapper,4.57,180,2:05,312,2547774,https://osu.ppy.sh/b/2547774,');
-    // a formula stays text, a line break stays inside its field
-    expect(lines[2]).toContain(",'=HYPERLINK(1),");
-    expect(csv).toContain('"two\nlines"');
-    // an empty slot is its code and nothing else
-    expect(csv).toContain("\r\nLN1,,,,,,,,,,,,\r\n");
+const empty: ExportRow = { slot: "LN1", kind: "LN", mods: "", artist: "", title: "", version: "", creator: "", inLibrary: false, note: "" };
+const row: ExportRow = { ...empty, slot: "RC1", kind: "RC", beatmapId: 12, artist: "Artist", title: 'The "Song", again', version: "Hard", creator: "me", stars: 4.57, bpm: 180, length: 125, maxPp: 312 };
+
+describe("a pool as a file", () => {
+  it("opens in Excel", () => {
+    const text = toCsv([row, empty, { ...row, artist: "=1+1", note: "two\nlines" }]);
+    const [head, first, second, third] = text.split("\r\n");
+    expect(head).toMatch(/^\ufeffSlot,Mods,Artist,Title/);
+    expect(first).toBe('RC1,,Artist,"The ""Song"", again",Hard,me,4.57,180,2:05,312,12,https://osu.ppy.sh/b/12,');
+    expect(second).toBe(`LN1${",".repeat(12)}`);
+    // what looks like a formula isn't one
+    expect(third).toContain(",'=1+1,");
+    expect(third).toMatch(/"two\nlines"$/);
   });
-
-  it("writes tab-separated text for pasting into a sheet", () => {
-    const tsv = toTsv([row({ note: "a\tb\nc", mods: "DT" })]).split("\n");
-    expect(tsv[0].split("\t")).toHaveLength(13);
-    expect(tsv[1].split("\t").slice(0, 3)).toEqual(["RC1", "DT", "Camellia"]);
-    expect(tsv[1].endsWith("\ta b c")).toBe(true);
+  it("can be pasted into a sheet", () => {
+    const [head, first, ...more] = toTsv([{ ...row, mods: "DT", note: "a\tb\nc" }]).split("\n").map((line) => line.split("\t"));
+    expect([head.length, first.length, more.length]).toEqual([13, 13, 0]);
+    expect([first[0], first[1], first[12]]).toEqual(["RC1", "DT", "a b c"]);
   });
-
-  it("names files after the pool", () => {
-    expect(fileName("RPRO Community Cup · Qualifiers", "csv")).toBe("RPRO Community Cup - Qualifiers.csv");
-    expect(fileName('a/b:c*?"<>|d', "json")).toBe("abcd.json");
-    expect(fileName("  ", "png")).toBe("pool.png");
+  it.each([["Cup · Finals", "csv", "Cup - Finals.csv"], ['a/b:c*?"<>|d', "json", "abcd.json"], [" ", "png", "pool.png"]])("called %s has a name that can be saved", (name, ending, file) => {
+    expect(fileName(name, ending)).toBe(file);
   });
 });

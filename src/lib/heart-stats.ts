@@ -1,253 +1,201 @@
-/* heart-stats.ts — what the pulse during a try came to, and over many (History's heart rate).
- * The readings come from a heart rate monitor (src-tauri/src/heart.rs, ./heart); a try keeps them
- * against the song (lib/attempts). */
+/* heart-stats.ts: what the heart did while playing: in one try, and over all of them. Pulses are beats in a minute. */
+import type { Outcome } from "./attempts";
 
-/** The pulse during a try: [song ms, beats per minute], about one a second, and what it came to. */
+/** [ms in the song, a value] */
+type Point = [number, number];
+type Points = readonly (readonly [number, number])[];
+
+/** Of one try, as it's kept with it. */
 export interface HeartTrack {
-  samples: [number, number][];
+  /** about one a second */
+  samples: Point[];
   avg: number;
   max: number;
   min: number;
-  /** the average in the map's fastest part (null without its chart) */
+  /** on average in the map's hardest part, if its chart is known */
   fast: number | null;
-  /** the beats' spacing: [song ms, ms since the beat before] (straps that send it; none before 1.5) */
-  rr?: [number, number][];
-  /** RMSSD over the whole try, ms (null with too few beats) */
+  /** ms from beat to beat, if the monitor says that */
+  rr?: Point[];
+  /** how uneven those are, see rmssd */
   hrv?: number | null;
 }
 
-/** a try needs this many readings for its pulse to count */
+const mean = (values: readonly number[]): number | null => (values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null);
+const tenth = (value: number | null): number | null => value && Math.round(value * 10) / 10;
+const round = ([at, value]: readonly [number, number]): Point => [Math.round(at), Math.round(value)];
+
+/** readings that are enough to say something */
 export const MIN_SAMPLES = 3;
 
-/** The average of the readings within song ms a–b; null with fewer than two there. */
-export function averageIn(samples: readonly [number, number][], a: number, b: number): number | null {
-  const in_ = samples.filter(([t]) => t >= a && t <= b);
-  if (in_.length < 2) return null;
-  return in_.reduce((s, [, bpm]) => s + bpm, 0) / in_.length;
+/** On average between two places in the song. */
+export function averageIn(samples: Points, a: number, b: number): number | null {
+  const within = samples.filter(([at]) => a <= at && at <= b);
+  return within.length > 1 ? mean(within.map(([, bpm]) => bpm)) : null;
 }
 
-/** What the readings of a try came to; `fast`: the map's fastest part (song ms), if known. Null
- * with too few readings. */
-export function summarize(samples: readonly [number, number][], fast: { a: number; b: number } | null = null, rr: readonly [number, number][] = []): HeartTrack | null {
-  const ok = samples.filter(([, bpm]) => bpm > 0);
-  if (ok.length < MIN_SAMPLES) return null;
-  const bpms = ok.map(([, bpm]) => bpm);
-  const avg = bpms.reduce((s, v) => s + v, 0) / bpms.length;
-  const beats = rr.filter(([, ms]) => ms > 0 && ms <= 5000).map(([t, ms]): [number, number] => [Math.round(t), Math.round(ms)]);
+export function summarize(readings: Points, hardest: { a: number; b: number } | null = null, beats: Points = []): HeartTrack | null {
+  const samples = readings.filter(([, bpm]) => bpm > 0);
+  if (samples.length < MIN_SAMPLES) return null;
+  const pulses = samples.map(([, bpm]) => bpm);
+  const rr = beats.filter(([, spacing]) => spacing > 0 && spacing <= 5000).map(round);
   return {
-    samples: ok.map(([t, bpm]) => [Math.round(t), Math.round(bpm)]),
-    avg: Math.round(avg * 10) / 10,
-    max: Math.max(...bpms),
-    min: Math.min(...bpms),
-    fast: fast ? round1(averageIn(ok, fast.a, fast.b)) : null,
-    rr: beats,
-    hrv: round1(rmssd(beats)),
+    samples: samples.map(round),
+    avg: tenth(mean(pulses))!,
+    max: Math.max(...pulses),
+    min: Math.min(...pulses),
+    fast: hardest && tenth(averageIn(samples, hardest.a, hardest.b)),
+    rr,
+    hrv: tenth(rmssd(rr)),
   };
 }
 
-// ── HRV: how evenly the heart beats (lower while stressed) ──────────────
-//
-// RMSSD, the root mean square of the differences between neighbouring beats' spacings. Over half a
-// minute it's a tendency, not a measurement: good enough to see where a map got to you.
+// ── how uneven the beats are: under stress a heart beats very evenly ──
 
-/** spacings outside this (ms) aren't beats (a strap's glitch) */
-const RR_MIN = 300;
-const RR_MAX = 2000;
-/** a spacing this much off the one before is an artefact, left out */
-const RR_JUMP = 0.2;
-/** RMSSD needs at least this many differences */
-const MIN_DIFFS = 15;
+/** ms from one beat to the next that a heart can do; and how much of it they can differ from one to the next */
+const POSSIBLE = { least: 300, most: 2000, change: 0.2 };
+/** pairs of beats it takes */
+const ENOUGH = 15;
 
-/** The squared differences between neighbouring beats that look real. */
-function diffs(rr: readonly [number, number][]): number[] {
-  const out: number[] = [];
-  for (let i = 1; i < rr.length; i++) {
-    const a = rr[i - 1][1];
-    const b = rr[i][1];
-    if (a < RR_MIN || a > RR_MAX || b < RR_MIN || b > RR_MAX || Math.abs(b - a) > a * RR_JUMP) continue;
-    out.push((b - a) * (b - a));
-  }
-  return out;
+/** The usual measure for it: the root of the mean square of the differences, in ms. */
+export function rmssd(beats: Points): number | null {
+  const possible = (spacing: number): boolean => spacing >= POSSIBLE.least && spacing <= POSSIBLE.most;
+  const squares: number[] = [];
+  beats.slice(1).forEach(([, next], i) => {
+    const [, one] = beats[i];
+    if (possible(one) && possible(next) && Math.abs(next - one) <= one * POSSIBLE.change) squares.push((next - one) ** 2);
+  });
+  return squares.length < ENOUGH ? null : Math.sqrt(mean(squares)!);
 }
 
-/** RMSSD of these beats, ms; null with too few. */
-export function rmssd(rr: readonly [number, number][]): number | null {
-  const d = diffs(rr);
-  return d.length < MIN_DIFFS ? null : Math.sqrt(d.reduce((s, v) => s + v, 0) / d.length);
-}
-
-/** the HRV curve's window and step, real seconds (song ms = real ms × rate) */
+/** ms of real time that go into each point of the curve, half of them after it, so that a change is where it was */
 export const HRV_WINDOW = 30_000;
-const HRV_STEP = 2000;
+const CURVE_STEP = 2000;
 
-/** RMSSD over the half minute around each moment of the song: [song ms, ms], every 2 s. Centred,
- * not trailing: it's drawn after the try, and a drop then shows where it happened, not 15 s on. */
-export function hrvCurve(rr: readonly [number, number][], rate = 1): [number, number][] {
-  if (rr.length < MIN_DIFFS + 1) return [];
-  const half = (HRV_WINDOW * rate) / 2;
-  const step = HRV_STEP * rate;
-  const out: [number, number][] = [];
-  let from = 0;
-  for (let at = rr[0][0] + step; at <= rr[rr.length - 1][0] + step / 2; at += step) {
-    while (from < rr.length && rr[from][0] < at - half) from++;
-    let to = from;
-    while (to < rr.length && rr[to][0] <= at + half) to++;
-    const v = rmssd(rr.slice(from, to));
-    if (v !== null) out.push([Math.round(at), Math.round(v * 10) / 10]);
+/** That through the song. With `rate` the song is faster than the time. */
+export function hrvCurve(beats: Points, rate = 1): Point[] {
+  if (beats.length <= ENOUGH) return [];
+  const [first, last] = [beats[0][0], beats[beats.length - 1][0]];
+  const [half, step] = [(HRV_WINDOW * rate) / 2, CURVE_STEP * rate];
+  const curve: Point[] = [];
+  let [from, to] = [0, 0];
+  for (let at = first + step; at <= last + step / 2; at += step) {
+    while (from < beats.length && beats[from][0] < at - half) from++;
+    while (to < beats.length && beats[to][0] <= at + half) to++;
+    const value = tenth(rmssd(beats.slice(from, to)));
+    if (value !== null) curve.push([Math.round(at), value]);
   }
-  return out;
+  return curve;
 }
 
-/** A stretch where the nerves set in: the pulse climbing fast while the HRV falls away. */
+/** A part of the song that got to the player: the pulse goes up and the beats get even. */
 export interface NerveSpot {
-  /** song ms */
   a: number;
   b: number;
-  /** how far the pulse climbed within the 15 s before, bpm */
+  /** how much the pulse went up */
   rise: number;
-  /** how far the HRV fell below the try's usual, 0–1 */
+  /** of 1, how much more even than usual */
   drop: number;
 }
+/** what it takes: so much more pulse within so many ms, so much more even */
+const NERVES = { rise: 10, within: 15_000, drop: 0.35 };
 
-/** the pulse has to climb this much (bpm) within NERVE_RISE_WINDOW real ms */
-const NERVE_RISE = 10;
-const NERVE_RISE_WINDOW = 15_000;
-/** and the HRV be this far below the try's median */
-const NERVE_DROP = 0.35;
-
-/** Where the pulse climbs at least 10 bpm within 15 s while the HRV is a third or more below the
- * try's median: the moments a map got to you. Neighbouring moments are one spot. */
-export function nerveSpots(samples: readonly [number, number][], curve: readonly [number, number][], rate = 1): NerveSpot[] {
-  if (curve.length < 5 || samples.length < 2) return [];
-  const sorted = curve.map(([, v]) => v).sort((x, y) => x - y);
-  const median = sorted[Math.floor(sorted.length / 2)];
-  if (median <= 0) return [];
-  const riseWin = NERVE_RISE_WINDOW * rate;
-  const join = HRV_STEP * rate * 2.5;
+export function nerveSpots(samples: Points, curve: Points, rate = 1): NerveSpot[] {
+  if (samples.length < 2 || curve.length < 5) return [];
+  const usual = curve.map(([, value]) => value).sort((a, b) => a - b)[Math.floor(curve.length / 2)];
+  if (usual <= 0) return [];
   const spots: NerveSpot[] = [];
-  for (const [at, v] of curve) {
-    const drop = 1 - v / median;
-    if (drop < NERVE_DROP) continue;
-    let now: number | null = null;
-    let low = Infinity;
-    for (const [t, bpm] of samples) {
-      if (t < at - riseWin || t > at) continue;
-      low = Math.min(low, bpm);
-      now = bpm;
-    }
-    if (now === null || now - low < NERVE_RISE) continue;
-    const rise = now - low;
-    const last = spots[spots.length - 1];
-    if (last && at - last.b <= join) {
-      last.b = at;
-      last.rise = Math.max(last.rise, rise);
-      last.drop = Math.max(last.drop, drop);
-    } else spots.push({ a: at, b: at, rise, drop });
+  for (const [at, value] of curve) {
+    const drop = 1 - value / usual;
+    const before = samples.filter(([time]) => time >= at - NERVES.within * rate && time <= at).map(([, bpm]) => bpm);
+    const rise = before.length ? before[before.length - 1] - Math.min(...before) : 0;
+    if (drop < NERVES.drop || rise < NERVES.rise) continue;
+    const open = spots[spots.length - 1];
+    // two points of the curve in between don't end it
+    if (open && at - open.b <= 2.5 * CURVE_STEP * rate) Object.assign(open, { b: at, rise: Math.max(open.rise, rise), drop: Math.max(open.drop, drop) });
+    else spots.push({ a: at, b: at, rise, drop });
   }
-  return spots.map((s) => ({ ...s, drop: Math.round(s.drop * 100) / 100 }));
+  return spots.map((spot) => ({ ...spot, drop: Math.round(spot.drop * 100) / 100 }));
 }
 
-const round1 = (v: number | null): number | null => (v === null ? null : Math.round(v * 10) / 10);
+// ── over all tries ──
 
-/** A try's pulse in short (the totals' rows, src-tauri/src/attempts.rs). */
-export interface HeartTry {
+/** A try as short as this needs it (src-tauri/src/attempts.rs). */
+export interface HeartTry extends Pick<HeartTrack, "avg" | "max" | "min" | "fast"> {
   id: number;
   md5: string;
   mode: number;
-  started: number;
-  outcome: "pass" | "fail" | "quit" | "retry";
   mods: string;
-  avg: number;
-  max: number;
-  min: number;
-  fast: number | null;
-  /** RMSSD over the try (null without the beats' spacing) */
+  started: number;
+  outcome: Outcome;
   hrv: number | null;
 }
 
-/** One difficulty's tries with a pulse, put together. */
-export interface HeartMap {
+interface Together {
+  tries: number;
+  /** of the tries' averages; the short ones count as much as the long */
+  avg: number;
+  hrv: number | null;
+}
+export interface HeartMap extends Together {
   md5: string;
   mode: number;
-  tries: number;
-  avg: number;
   max: number;
   min: number;
   fast: number | null;
-  /** the HRV over its tries that have one (RMSSD, ms) */
-  hrv: number | null;
+  /** when it was tried last */
   last: number;
 }
-
-/** Everything with a pulse, put together. */
-export interface HeartTotals {
-  tries: number;
-  /** the average over all tries (each try counts once) */
-  avg: number;
-  /** the highest and lowest reading of all, with the try they came in */
-  max: { bpm: number; md5: string; started: number } | null;
-  min: { bpm: number; md5: string; started: number } | null;
-  /** the average in the fastest parts (tries with a chart) */
+type Extreme = { bpm: number; md5: string; started: number };
+export interface HeartTotals extends Together {
+  max: Extreme;
+  min: Extreme;
   fast: number | null;
-  /** passes against the rest */
+  /** in passes, and in all others */
   passAvg: number | null;
   restAvg: number | null;
-  /** the HRV over the tries that have one (RMSSD, ms), and passes against the rest */
-  hrv: number | null;
   passHrv: number | null;
   restHrv: number | null;
-  /** per day: the average, the highest and the HRV, oldest first */
-  days: { day: string; avg: number; max: number; hrv: number | null; tries: number }[];
-  /** per difficulty, the most played first */
+  /** the first one first */
+  days: (Together & { day: string; max: number })[];
+  /** the one tried most first */
   maps: HeartMap[];
 }
 
-const mean = (v: number[]): number | null => (v.length ? v.reduce((s, x) => s + x, 0) / v.length : null);
-
-/** "2026-11-14" in local time */
-export const dayOf = (ms: number): string => {
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+/** "2026-12-25", as it's there where the player is. */
+export const dayOf = (time: number): string => {
+  const day = new Date(time);
+  return [day.getFullYear(), day.getMonth() + 1, day.getDate()].map((part) => `${part}`.padStart(2, "0")).join("-");
 };
 
-/** The totals of many tries (any order). Null without any. */
-export function totals(list: readonly HeartTry[]): HeartTotals | null {
-  if (!list.length) return null;
-  let max: HeartTotals["max"] = null;
-  let min: HeartTotals["min"] = null;
-  const byDay = new Map<string, HeartTry[]>();
-  const byMap = new Map<string, HeartTry[]>();
-  for (const x of list) {
-    if (!max || x.max > max.bpm) max = { bpm: x.max, md5: x.md5, started: x.started };
-    if (!min || x.min < min.bpm) min = { bpm: x.min, md5: x.md5, started: x.started };
-    const day = dayOf(x.started);
-    byDay.set(day, [...(byDay.get(day) ?? []), x]);
-    byMap.set(x.md5, [...(byMap.get(x.md5) ?? []), x]);
-  }
-  const fasts = list.flatMap((x) => (x.fast === null ? [] : [x.fast]));
-  /** the tries' HRVs, those without one left out */
-  const hrvOf = (xs: readonly HeartTry[]): number | null => mean(xs.flatMap((x) => (x.hrv == null ? [] : [x.hrv])));
-  const days = [...byDay.entries()]
-    .map(([day, xs]) => ({ day, avg: mean(xs.map((x) => x.avg))!, max: Math.max(...xs.map((x) => x.max)), hrv: hrvOf(xs), tries: xs.length }))
-    .sort((a, b) => a.day.localeCompare(b.day));
-  const maps = [...byMap.entries()]
-    .map(([md5, xs]) => {
-      const f = xs.flatMap((x) => (x.fast === null ? [] : [x.fast]));
-      return { md5, mode: xs[0].mode, tries: xs.length, avg: mean(xs.map((x) => x.avg))!, max: Math.max(...xs.map((x) => x.max)), min: Math.min(...xs.map((x) => x.min)), fast: mean(f), hrv: hrvOf(xs), last: Math.max(...xs.map((x) => x.started)) };
-    })
-    .sort((a, b) => b.tries - a.tries || b.last - a.last);
+export function totals(tries: readonly HeartTry[]): HeartTotals | null {
+  if (!tries.length) return null;
+  type Kind = "avg" | "hrv" | "fast";
+  const average = (list: readonly HeartTry[], what: Kind): number | null => mean(list.map((one) => one[what]).filter((value) => value != null));
+  const together = (list: readonly HeartTry[]): Together => ({ tries: list.length, avg: average(list, "avg")!, hrv: average(list, "hrv") });
+  const highest = (list: readonly HeartTry[]): HeartTry => list.reduce((most, one) => (one.max > most.max ? one : most));
+  const lowest = (list: readonly HeartTry[]): HeartTry => list.reduce((least, one) => (one.min < least.min ? one : least));
+  const extreme = ({ md5, started }: HeartTry, bpm: number): Extreme => ({ bpm, md5, started });
+  const by = (key: (one: HeartTry) => string): [string, HeartTry[]][] => {
+    const groups = new Map<string, HeartTry[]>();
+    for (const one of tries) groups.set(key(one), [...(groups.get(key(one)) ?? []), one]);
+    return [...groups];
+  };
+
+  const passes = tries.filter(({ outcome }) => outcome === "pass");
+  const rest = tries.filter(({ outcome }) => outcome !== "pass");
+  const [top, low] = [highest(tries), lowest(tries)];
   return {
-    tries: list.length,
-    avg: mean(list.map((x) => x.avg))!,
-    max,
-    min,
-    fast: mean(fasts),
-    passAvg: mean(list.filter((x) => x.outcome === "pass").map((x) => x.avg)),
-    restAvg: mean(list.filter((x) => x.outcome !== "pass").map((x) => x.avg)),
-    hrv: hrvOf(list),
-    passHrv: hrvOf(list.filter((x) => x.outcome === "pass")),
-    restHrv: hrvOf(list.filter((x) => x.outcome !== "pass")),
-    days,
-    maps,
+    ...together(tries),
+    max: extreme(top, top.max),
+    min: extreme(low, low.min),
+    fast: average(tries, "fast"),
+    passAvg: average(passes, "avg"),
+    restAvg: average(rest, "avg"),
+    passHrv: average(passes, "hrv"),
+    restHrv: average(rest, "hrv"),
+    days: by(({ started }) => dayOf(started)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([day, list]) => ({ day, ...together(list), max: highest(list).max })),
+    maps: by(({ md5 }) => md5).map(([md5, list]) => ({
+      md5, mode: list[0].mode, ...together(list), max: highest(list).max, min: lowest(list).min, fast: average(list, "fast"), last: Math.max(...list.map(({ started }) => started)),
+    })).sort((a, b) => b.tries - a.tries || b.last - a.last),
   };
 }

@@ -1,275 +1,246 @@
-/* tosu.ts — what osu! is playing, as tosu tells it (github.com/tosuapp/tosu, a separate app that
- * reads stable and lazer and serves it on ws://127.0.0.1:24050/websocket/v2). osu!mate reads nothing
- * of the game itself. This file is the reading and the clock; lib/tosu-follow plays along. */
+/* tosu.ts: what's going on in osu!, from tosu (tosu.app), a program beside osu! that reads it and tells it
+ * around several times a second. Here its messages are taken apart, and what time it is in the song
+ * between two of them is worked out. What osu!mate does with it is in tosu-follow.ts. */
 
-/** tosu's game states (its GameState enum, by position) */
+/** The screens of osu!, by tosu's numbers. */
 export const STATE = { menu: 0, edit: 1, play: 2, selectEdit: 4, selectPlay: 5, resultScreen: 7 } as const;
 
+/** One message. Accuracies and health are in percent, times are ms in the song. */
 export interface TosuNow {
-  /** the difficulty's MD5 ("" when there's none) */
-  md5: string;
-  /** its osu! ids, 0 when it has none (not submitted) */
-  beatmapId: number;
-  setId: number;
-  state: number;
-  /** where the song is, ms (osu!'s own clock) */
-  live: number;
-  /** playback rate from the mods (DT 1.5, HT 0.75, or a custom one) */
-  rate: number;
-  /** the pitch goes with the rate (NC, DC, or "adjust pitch") */
-  pitch: boolean;
-  artist: string;
-  title: string;
-  version: string;
-  /** osu!'s time didn't move since tosu's last look (that's all tosu means by it): the pause menu,
-   * the fail screen, a moment while loading, lazer's lead-in before the song starts */
-  paused: boolean;
   /** "lazer" or "stable" */
   client: string;
-  /** the ruleset played (0 osu!, 1 taiko, 2 catch, 3 mania) */
+  state: number;
+
+  /** the difficulty: its chart's MD5 ("" for none), and osu!'s numbers (0 for one that isn't there) */
+  md5: string;
+  beatmapId: number;
+  setId: number;
+  title: string;
+  artist: string;
+  version: string;
   mode: number;
-  /** osu!mania: how many keys (columns) the map is played with; null elsewhere or when not said */
+  /** in osu!mania */
   keys: number | null;
-  /** the play right now (in a map; zeros elsewhere) */
-  play: TosuPlay;
-  /** where the first and last notes are, ms */
   firstObject: number | null;
   lastObject: number | null;
-  /** the most combo the difficulty gives (as tosu counts it) */
   mapCombo: number | null;
-  /** in one of the map's breaks */
+
+  /** where the song is, and whether it stands still: that's the pause menu, but loading as well */
+  live: number;
+  paused: boolean;
   inBreak: boolean;
-  /** the results screen's score, once it shows one */
+  /** how fast it is, and whether it sounds higher for that */
+  rate: number;
+  pitch: boolean;
+
+  play: TosuPlay;
+  /** on the results' screen */
   results: TosuResults | null;
 }
 
+/** How a play is going. Outside of one there are zeros. */
 export interface TosuPlay {
-  failed: boolean;
-  /** 0–100 */
-  accuracy: number;
-  score: number;
-  maxCombo: number;
-  combo: number;
-  misses: number;
-  /** slider breaks (osu!): the combo goes without a miss */
-  breaks: number;
-  /** judgements so far (a restart starts again at 0) */
-  hits: number;
-  /** the judgements one by one, as tosu counts them (osu!mania: geki is MAX, katu 200) */
-  judges: Judges;
-  /** 0–100; null when tosu doesn't say (taiko's fills up from 0 instead of draining) */
-  health: number | null;
-  /** the grade it's on now ("SS", "S", "A" …) */
-  rank: string;
-  pp: number | null;
-  /** the mods by name, "HDDT" */
-  mods: string;
-  /** the mods, one by one ("AT" and "CN" are autoplay and cinema) */
-  modList: string[];
-  /** whose play it is (a replay or spectating shows someone else, or yourself from before) */
+  /** whose it is: somebody else's in a replay. And who's at the computer */
   player: string;
-  /** who is logged in to osu! */
   me: string;
+  /** "HDDT", and one by one */
+  mods: string;
+  modList: string[];
+  score: number;
+  accuracy: number;
+  pp: number | null;
+  rank: string;
+  combo: number;
+  maxCombo: number;
+  /** in osu!taiko it fills up instead */
+  health: number | null;
+  failed: boolean;
+  judges: Judges;
+  /** everything judged by now */
+  hits: number;
+  misses: number;
+  /** the combo went, but on a slider */
+  breaks: number;
 }
-
-/** tosu's hit counts by judgement */
-export interface Judges {
-  geki: number;
-  n300: number;
-  katu: number;
-  n100: number;
-  n50: number;
-  miss: number;
-}
+/** How often there was each; in osu!mania geki is the best and katu a 200. */
+export type Judges = Record<"geki" | "n300" | "katu" | "n100" | "n50" | "miss", number>;
 
 export interface TosuResults {
   scoreId: number;
   rank: string;
-  /** 0–100 */
   accuracy: number;
   score: number;
   maxCombo: number;
   pp: number | null;
 }
 
-const str = (v: unknown): string => (typeof v === "string" ? v : "");
-const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
-const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
+/** Reads things out of something unknown by their path: "play.combo.max". */
+class Reader {
+  constructor(private readonly from: unknown) {}
+  get(path: string): unknown {
+    return path.split(".").reduce<unknown>((at, name) => (at && typeof at === "object" ? (at as Record<string, unknown>)[name] : undefined), this.from);
+  }
+  maybe(path: string): number | null {
+    const value = this.get(path);
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  }
+  number(path: string): number {
+    return this.maybe(path) ?? 0;
+  }
+  text(path: string): string {
+    const value = this.get(path);
+    return typeof value === "string" ? value : "";
+  }
+  is(path: string): boolean {
+    return this.get(path) === true;
+  }
+  list(path: string): Reader[] {
+    const value = this.get(path);
+    return Array.isArray(value) ? value.map((one) => new Reader(one)) : [];
+  }
+}
 
-/** One v2 message, or null when it isn't one. */
-export function readTosu(msg: unknown): TosuNow | null {
-  const m = obj(msg);
-  const beatmap = obj(m.beatmap);
-  const live = num(obj(beatmap.time).live);
-  if (live === null) return null;
-  const mods = obj(obj(m.play).mods);
-  const rate = num(mods.rate);
-  const list = Array.isArray(mods.array) ? mods.array.map(obj) : [];
-  const pitch = list.some((x) => x.acronym === "NC" || x.acronym === "DC" || obj(x.settings).adjust_pitch === true);
-  const play = obj(m.play);
-  const hits = obj(play.hits);
-  const judged = ["0", "50", "100", "300", "geki", "katu"].reduce((n, k) => n + (num(hits[k]) ?? 0), 0);
-  const res = obj(m.resultsScreen);
-  const scoreId = num(res.scoreId) ?? 0;
-  const time = obj(beatmap.time);
-  const mode = num(obj(play.mode).number) ?? num(obj(beatmap.mode).number) ?? 0;
-  const cs = obj(obj(beatmap.stats).cs);
-  const keys = num(cs.converted) ?? num(cs.original);
+const MANIA = 3;
+const MOST_KEYS = 20;
+
+function readKeys(message: Reader): number | null {
+  const keys = message.maybe("beatmap.stats.cs.converted") ?? message.number("beatmap.stats.cs.original");
+  return keys >= 1 && keys <= MOST_KEYS ? Math.round(keys) : null;
+}
+
+function readPlay(message: Reader, mods: Reader[]): TosuPlay {
+  const hit = (name: string): number => message.number(`play.hits.${name}`);
+  const judges = { geki: hit("geki"), n300: hit("300"), katu: hit("katu"), n100: hit("100"), n50: hit("50"), miss: hit("0") };
   return {
-    md5: str(beatmap.checksum).toLowerCase(),
-    beatmapId: Math.max(0, num(beatmap.id) ?? 0),
-    setId: Math.max(0, num(beatmap.set) ?? 0),
-    state: num(obj(m.state).number) ?? -1,
-    live,
-    rate: rate && rate > 0 ? rate : 1,
-    pitch,
-    artist: str(beatmap.artist),
-    title: str(beatmap.title),
-    version: str(beatmap.version),
-    paused: obj(m.game).paused === true,
-    client: str(m.client),
-    mode,
-    keys: mode === 3 && keys !== null && keys >= 1 && keys <= 20 ? Math.round(keys) : null,
-    play: {
-      failed: play.failed === true,
-      accuracy: num(play.accuracy) ?? 0,
-      score: num(play.score) ?? 0,
-      maxCombo: num(obj(play.combo).max) ?? 0,
-      combo: num(obj(play.combo).current) ?? 0,
-      misses: num(hits["0"]) ?? 0,
-      breaks: num(hits.sliderBreaks) ?? 0,
-      hits: judged,
-      judges: {
-        geki: num(hits.geki) ?? 0,
-        n300: num(hits["300"]) ?? 0,
-        katu: num(hits.katu) ?? 0,
-        n100: num(hits["100"]) ?? 0,
-        n50: num(hits["50"]) ?? 0,
-        miss: num(hits["0"]) ?? 0,
-      },
-      health: num(obj(play.healthBar).normal),
-      rank: str(obj(play.rank).current),
-      pp: num(obj(play.pp).current),
-      mods: str(mods.name),
-      modList: list.map((x) => str(x.acronym)).filter(Boolean),
-      player: str(play.playerName),
-      me: str(obj(m.profile).name),
-    },
-    firstObject: num(time.firstObject),
-    lastObject: num(time.lastObject),
-    mapCombo: num(obj(beatmap.stats).maxCombo),
-    inBreak: beatmap.isBreak === true,
-    results:
-      scoreId > 0
-        ? {
-            scoreId,
-            rank: str(res.rank),
-            accuracy: num(res.accuracy) ?? 0,
-            score: num(res.score) ?? 0,
-            maxCombo: num(res.maxCombo) ?? 0,
-            pp: num(obj(res.pp).current),
-          }
-        : null,
+    player: message.text("play.playerName"),
+    me: message.text("profile.name"),
+    mods: message.text("play.mods.name"),
+    modList: mods.map((mod) => mod.text("acronym")).filter(Boolean),
+    score: message.number("play.score"),
+    accuracy: message.number("play.accuracy"),
+    pp: message.maybe("play.pp.current"),
+    rank: message.text("play.rank.current"),
+    combo: message.number("play.combo.current"),
+    maxCombo: message.number("play.combo.max"),
+    health: message.maybe("play.healthBar.normal"),
+    failed: message.is("play.failed"),
+    judges,
+    hits: Object.values(judges).reduce((sum, count) => sum + count, 0),
+    misses: judges.miss,
+    breaks: hit("sliderBreaks"),
   };
 }
 
-/** a song whose time hasn't moved for this long (ms) is paused */
+function readResults(message: Reader): TosuResults | null {
+  const at = (name: string): number => message.number(`resultsScreen.${name}`);
+  if (at("scoreId") <= 0) return null;
+  return {
+    scoreId: at("scoreId"),
+    rank: message.text("resultsScreen.rank"),
+    accuracy: at("accuracy"),
+    score: at("score"),
+    maxCombo: at("maxCombo"),
+    pp: message.maybe("resultsScreen.pp.current"),
+  };
+}
+
+/** Takes a message apart; null if it's something else. */
+export function readTosu(from: unknown): TosuNow | null {
+  const message = new Reader(from);
+  const live = message.maybe("beatmap.time.live");
+  if (live === null) return null;
+  const mods = message.list("play.mods.array");
+  const rate = message.number("play.mods.rate");
+  const mode = message.maybe("play.mode.number") ?? message.number("beatmap.mode.number");
+  return {
+    client: message.text("client"),
+    state: message.maybe("state.number") ?? -1,
+    md5: message.text("beatmap.checksum").toLowerCase(),
+    beatmapId: Math.max(message.number("beatmap.id"), 0),
+    setId: Math.max(message.number("beatmap.set"), 0),
+    title: message.text("beatmap.title"),
+    artist: message.text("beatmap.artist"),
+    version: message.text("beatmap.version"),
+    mode,
+    keys: mode === MANIA ? readKeys(message) : null,
+    firstObject: message.maybe("beatmap.time.firstObject"),
+    lastObject: message.maybe("beatmap.time.lastObject"),
+    mapCombo: message.maybe("beatmap.stats.maxCombo"),
+    live,
+    paused: message.is("game.paused"),
+    inBreak: message.is("beatmap.isBreak"),
+    rate: rate > 0 ? rate : 1,
+    pitch: mods.some((mod) => ["NC", "DC"].includes(mod.text("acronym")) || mod.is("settings.adjust_pitch")),
+    play: readPlay(message, mods),
+    results: readResults(message),
+  };
+}
+
+// ── what time it is ──
+
+/** ms the time may stay the same; after that the song isn't going */
 export const STALL = 400;
 
-/**
- * osu!'s song clock between tosu's messages: where it was when it last moved, and whether it still
- * moves (paused, in a menu without music, or tosu stuck: it doesn't).
- */
+/** The song's time between messages, which come far too seldom to move something by. */
 export class TosuClock {
-  private live = Number.NaN;
-  /** when `live` last changed, performance.now() ms */
-  private movedAt = Number.NEGATIVE_INFINITY;
-  private rate = 1;
+  private last: { live: number; rate: number } | null = null;
+  /** when it was seen to move, in the caller's time */
+  private moved = -Infinity;
 
   update(live: number, rate: number, now: number): void {
-    if (live !== this.live) {
-      // the first reading says where, not that it moves
-      if (!Number.isNaN(this.live)) this.movedAt = now;
-      this.live = live;
-    }
-    this.rate = rate;
+    if (this.last && this.last.live !== live) this.moved = now;
+    this.last = { live, rate };
   }
-
-  /** a new song: nothing known about it yet */
   reset(): void {
-    this.live = Number.NaN;
-    this.movedAt = Number.NEGATIVE_INFINITY;
+    this.last = null;
+    this.moved = -Infinity;
   }
-
   running(now: number): boolean {
-    return now - this.movedAt < STALL;
+    return now - this.moved < STALL;
   }
-
-  /** Where the song is now, ms; NaN before the first reading. */
+  /** NaN as long as nothing's known. */
   at(now: number): number {
-    if (!this.running(now)) return this.live;
-    return this.live + Math.min(now - this.movedAt, STALL) * this.rate;
+    if (!this.last) return NaN;
+    return this.last.live + (this.running(now) ? (now - this.moved) * this.last.rate : 0);
   }
 }
 
-/** a jump back in osu!'s time bigger than this (ms) is a new start, not a wobble */
-const JUMP = 300;
-/** a map starts this close to the song's beginning (ms; lazer starts there, with a skip button) */
+/** ms from the song's beginning in which a map starts */
 export const NEAR_START = 3000;
-/** ms after which waiting for the start gives up and follows anyway */
+/** ms back that are more than an inaccuracy */
+const BACK = 300;
+
+/** The song is back at its beginning. Before the first note osu!lazer's time can be below 0. */
+export const backToStart = (live: number, before: number): boolean => live < 0 || (live < NEAR_START && before - live > BACK);
+
+/** ms after which a start is taken for over in any case */
 export const HOLD_MAX = 10_000;
 
 /**
- * Whether osu!'s time `live` is back at a map's start, `before` being the time a message earlier.
- * lazer seeks there the moment its gameplay screen comes in (Player.OnEntering resets the gameplay
- * clock to the map's start) and on a restart; during the lead-in tosu's time stays there, a little
- * under 0 (the track at 0 plus lazer's offsets, docs/tosu.md).
- */
-export const backToStart = (live: number, before: number): boolean => live < 0 || (live < before - JUMP && live < NEAR_START);
-
-/**
- * Starting a map: the menu's music runs on into the loading screen for a second or two, so osu!'s
- * time still says the middle of the song. osu!mate waits at the beginning until osu! jumps back to it
- * ("menu" → "start") and its time moves from there (done).
+ * Knows when a map that was started really begins. While it loads the menu's music plays on, so the time
+ * is somewhere in the song; then it goes back to the beginning, stays there a moment, and moves.
  */
 export class StartHold {
-  private phase: "menu" | "start" | null = null;
-  private prev = 0;
-  private since = 0;
+  private waiting: "for the beginning" | "to move" | null = null;
+  private until = 0;
+  private before = 0;
 
   get on(): boolean {
-    return this.phase !== null;
+    return !!this.waiting;
   }
-
-  /** A map was started at `live`; `before` is osu!'s time just before (same song), if known. */
+  /** `before` is the time in this song just before, if it was on already. */
   begin(live: number, before: number | null, now: number): void {
-    this.since = now;
-    this.prev = live;
-    // without a time from before, near the beginning already counts as back there
-    const back = before === null ? live < NEAR_START : this.isStart(live, before);
-    this.phase = back ? "start" : "menu";
+    this.until = now + HOLD_MAX;
+    this.before = live;
+    const there = before === null ? live < NEAR_START : backToStart(live, before);
+    this.waiting = there ? "to move" : "for the beginning";
   }
-
   update(live: number, now: number): void {
-    if (!this.phase) return;
-    if (now - this.since > HOLD_MAX) {
-      this.phase = null;
-      return;
-    }
-    if (this.phase === "menu") {
-      if (this.isStart(live, this.prev)) this.phase = "start";
-    } else if (live > this.prev) {
-      this.phase = null;
-      return;
-    }
-    this.prev = live;
+    if (now > this.until || (this.waiting === "to move" && live > this.before)) this.clear();
+    else if (this.waiting === "for the beginning" && backToStart(live, this.before)) this.waiting = "to move";
+    this.before = live;
   }
-
   clear(): void {
-    this.phase = null;
-  }
-
-  private isStart(live: number, before: number): boolean {
-    return backToStart(live, before);
+    this.waiting = null;
   }
 }

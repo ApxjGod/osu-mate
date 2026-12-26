@@ -1,401 +1,308 @@
-/* tosu-follow.ts — osu!mate plays along with osu!: the song osu! plays (from tosu, lib/tosu) plays in
- * osu!mate's player without sound, at osu!'s place and rate, so the visualizer shows it live. It runs
- * in the background while prefs `followOsu` is on; osu!mate is only quiet while tosu is there.
- * main.ts opens the visualizer when a map starts (`play`), closes it when you leave the map or osu!
- * (`leave`), and opens the score page after a pass. */
+/* tosu-follow.ts: osu!mate goes along with osu!. While tosu tells what osu! does (tosu-line.ts), the song
+ * osu! plays also plays here, at the same place but silent, so the visualizer has something to move to; and
+ * every try at a map is kept. It's on as long as the setting `followOsu` is. What the app makes of it is in
+ * shell/playing.ts. */
 import { api, isTauri } from "./api";
-import { t } from "./i18n";
-import { toast } from "../ui/controls";
+import { type Attempt, AttemptTracker } from "./attempts";
 import { startAnalyser } from "./eq";
-import { mapIndexOf } from "./history";
-import { Emitter, store } from "./store";
-import { AttemptTracker, type Attempt } from "./attempts";
 import { heart } from "./heart";
 import { averageIn } from "./heart-stats";
+import { mapIndexOf } from "./history";
 import { chartMods } from "./mods";
 import { hardest } from "./practice";
+import { Emitter, store } from "./store";
+import { StartHold, STATE, TosuClock, type TosuNow } from "./tosu";
+import { tosu } from "./tosu-line";
 import { Feel } from "./vis/feel";
-import { readTosu, StartHold, STATE, TosuClock, type TosuNow } from "./tosu";
 import { player } from "../player";
 
-/** tosu's address; the browser preview can point it at scripts/preview/tosu.mjs */
-export const TOSU_URL = (() => {
-  const own = isTauri ? null : safeGet("osu-mate-preview-tosu");
-  return own ?? "ws://127.0.0.1:24050/websocket/v2";
-})();
-
-function safeGet(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-/** ms between tries while tosu isn't there */
-const RETRY = 3000;
-/** ms between checks of osu!mate's place against osu!'s */
-const TICK = 100;
-/** osu!mate's song is put back in place when it's this far off, ms */
-const DRIFT = 90;
-/** ms between new looks for a song that wasn't in the library (it may be imported meanwhile) */
-const LOOK_AGAIN = 2000;
-/** ms between checks that osu! still runs (tosu may keep its last state when it's closed) */
-const OSU_CHECK = 2000;
-/** ms between tries to start the song when it wouldn't (no click in osu!mate yet, say) */
+/** ms from one time the song is put right to the next, and how far off it can be */
+const EVERY = 100;
+const OFF = 90;
+/** ms until it's tried again to play it: a browser may not let it before a click */
 const PLAY_AGAIN = 1000;
+/** ms until a map that isn't in the library is looked for again; it can have been added */
+const LOOK_AGAIN = 2000;
+/** ms between two looks whether osu! is still open; tosu alone just goes on with the last it knew */
+const OSU_OPEN = 2000;
 
 export type FollowStatus =
   | { kind: "off" }
-  /** no tosu (yet) */
+  /** tosu isn't there */
   | { kind: "connecting" }
-  /** tosu is there, osu! shows no song */
+  /** it is, but no map is */
   | { kind: "waiting" }
   | { kind: "following"; title: string }
-  /** osu!'s song isn't in osu!mate's library */
+  /** the map isn't in the library */
   | { kind: "missing"; title: string };
 
+const inMap = ({ state }: TosuNow): boolean => state === STATE.play || state === STATE.resultScreen;
+
 class Follow {
-  /** `play`: a map started in osu! and osu!mate plays along (its index in the library); `leave`:
-   * out of the map again (to song select or a menu), or osu! / tosu went (the MD5 of the map left);
-   * `map`: osu! is on another difficulty (its MD5, "" for none); `tosu`: every message */
-  readonly bus = new Emitter<{ status: FollowStatus; play: number; leave: string; attempt: Attempt; map: string; tosu: TosuNow }>();
-  /** every try at a map (lib/attempts), kept as it ends */
-  private tries = new AttemptTracker();
-  /** how the play goes, for the visualizer to answer (lib/vis/feel) */
-  readonly feel = new Feel();
+  /** `play`: a map was started and its song is on (its place in the library). `leave`: it was left again, or
+   * osu! was closed (its MD5). `map`: another difficulty ("" for none). `attempt`: a try that was kept. */
+  readonly bus = new Emitter<{ status: FollowStatus; map: string; play: number; leave: string; attempt: Attempt; tosu: TosuNow }>();
   status: FollowStatus = { kind: "off" };
-  private ws: WebSocket | null = null;
-  private retry = 0;
-  private tick = 0;
-  private osuTimer = 0;
-  /** osu! was closed: what tosu still says is left alone until it runs again */
-  private osuGone = false;
-  /** osu!mate saw osu! run (a check that never finds it can't tell that it closed) */
-  private osuSeen = false;
-  /** tosu was started for this run of osu! (prefs tosuAutostart) */
-  private tosuTried = false;
-  private clock = new TosuClock();
-  /** a map just started: osu!mate waits at the beginning until osu!'s time really starts there */
-  private hold = new StartHold();
-  private now: TosuNow | null = null;
-  /** the MD5 osu!mate plays along to, and its library difficulty (null: not in the library) */
+  /** how the play is going, for the visualizer */
+  readonly feel = new Feel();
+  /** what osu! does now; null if it isn't there */
+  latest: TosuNow | null = null;
+
+  private readonly tries = new AttemptTracker();
+  private readonly clock = new TosuClock();
+  private readonly loading = new StartHold();
+  private timers: number[] = [];
+  private listening = false;
+
+  /** the difficulty that's on, and where it is in the library */
   private md5 = "";
-  private mapIdx: number | null = null;
-  private lookup = 0;
-  private lookedAt = 0;
-  private playTried = 0;
-  /** a map started in osu!: `play` goes out once osu!mate plays it too */
-  private started = false;
-  private ids = new Map<string, string>();
-  /** osu!mate plays something of your own (another song, a replay, practice): hands off until
-   * osu! moves on to another map or starts one */
-  private yielded = false;
-  /** listening to the player (from the first start: player.ts and this import each other) */
-  private hooked = false;
+  private map: number | null = null;
+  private readonly found = new Map<string, string>();
+  private search = { job: 0, at: 0 };
+  /** a map was started, and `play` hasn't been said yet */
+  private begun = false;
+  private triedToPlay = 0;
+  /** the player is used for something else until osu! goes on */
+  private givenAway = false;
+
+  /** how it is with osu! itself */
+  private osu = { seen: false, closed: false, tosuStarted: false };
 
   get on(): boolean {
     return this.status.kind !== "off";
   }
-
-  /** tosu answers (osu!mate is quiet then) */
   get connected(): boolean {
-    return this.now !== null;
+    return !!this.latest;
   }
-
-  /** the difficulty osu! is on (MD5), "" without tosu */
   get current(): string {
-    return this.now?.md5 ?? "";
+    return this.latest?.md5 ?? "";
   }
-
-  /** what tosu said last, null without tosu (or osu! closed) */
-  get latest(): TosuNow | null {
-    return this.now;
-  }
-
-  /** osu!mate's player has osu!'s map on (not something of your own) */
+  /** What plays here is osu!'s song. */
   get alongside(): boolean {
-    return this.connected && !this.yielded && this.mapIdx !== null && player.now?.map === this.mapIdx;
+    return this.connected && !this.givenAway && this.has;
+  }
+  private get has(): boolean {
+    return this.map !== null && player.now?.map === this.map;
   }
 
   start(): void {
     if (this.on) return;
-    if (!this.hooked) {
-      this.hooked = true;
-      // another song picked in osu!mate: yours
-      player.bus.on("track", (np) => {
-        if (this.connected && this.mapIdx !== null && np && np.map !== this.mapIdx) this.yieldPlayer();
-      });
-    }
-    this.set({ kind: "connecting" });
-    this.connect();
-    this.tick = window.setInterval(() => this.sync(), TICK);
-    if (isTauri) this.osuTimer = window.setInterval(() => void this.checkOsu(), OSU_CHECK);
+    this.listen();
+    this.tell({ kind: "connecting" });
+    tosu.open(this);
+    this.timers = [window.setInterval(() => this.sync(), EVERY)];
+    if (isTauri) this.timers.push(window.setInterval(() => void this.checkOsu(), OSU_OPEN));
   }
-
   stop(): void {
     if (!this.on) return;
-    clearTimeout(this.retry);
-    clearInterval(this.tick);
-    clearInterval(this.osuTimer);
-    this.osuGone = false;
-    this.osuSeen = false;
-    this.tosuTried = false;
-    const ws = this.ws;
-    this.ws = null;
-    ws?.close();
-    this.lost();
-    this.set({ kind: "off" });
+    this.timers.forEach(clearInterval);
+    tosu.close(this);
+    this.osu = { seen: false, closed: false, tosuStarted: false };
+    this.end();
+    this.tell({ kind: "off" });
+  }
+  /** Only now, as the player and this need each other. */
+  private listen(): void {
+    if (this.listening) return;
+    this.listening = true;
+    tosu.bus.on("message", (message) => this.on && !this.osu.closed && this.take(message));
+    tosu.bus.on("gone", () => {
+      if (!this.on) return;
+      this.end();
+      this.tell({ kind: "connecting" });
+    });
+    player.bus.on("track", (track) => {
+      if (this.map !== null && track && track.map !== this.map) this.yieldPlayer();
+    });
+  }
+  private tell(status: FollowStatus): void {
+    this.status = status;
+    this.bus.emit("status", status);
   }
 
-  /** Leaves osu!mate's player to you (with its sound) until osu! moves on. */
+  /** The player is the user's, and to be heard, until there's another map in osu! or one is started. */
   yieldPlayer(): void {
-    if (!this.connected || this.yielded) return;
-    this.yielded = true;
+    if (!this.connected) return;
+    this.givenAway = true;
     player.setSilent(false);
   }
-
-  private takeBack(): void {
-    if (!this.yielded) return;
-    this.yielded = false;
+  private takePlayer(): void {
+    this.givenAway = false;
     player.setSilent(true);
   }
 
-  private set(s: FollowStatus): void {
-    this.status = s;
-    this.bus.emit("status", s);
-  }
+  // ── what osu! does ──
 
-  /** Keeps tries that ended and tells about them (`attempt`). */
-  private keep(done: Attempt[]): void {
-    for (const a of done) {
-      void withFastPart(a)
-        .then((x) => api.saveAttempt(x).then((id) => this.bus.emit("attempt", { ...x, id })))
-        .catch((e) => console.warn("[attempts] keep", e));
-    }
-  }
-
-  /** A reading from the heart rate monitor (lib/heart): kept with the try under way, the beats'
-   * spacing too. */
-  pulse(bpm: number, contact: boolean | null, rr: readonly number[] = []): void {
-    this.tries.pulse(bpm, contact, rr);
-  }
-
-  /** tosu is gone (or following stopped): osu!mate's song stops and osu!mate has its sound again. */
-  private lost(): void {
-    this.keep(this.tries.end(Date.now()));
-    this.feel.stop();
-    if (this.now && this.mapIdx !== null && player.now?.map === this.mapIdx && player.playing) player.audio.pause();
-    if (this.now) this.bus.emit("leave", this.now.md5);
-    this.hold.clear();
-    const had = !!this.now?.md5;
-    this.now = null;
-    this.md5 = "";
-    if (had) this.bus.emit("map", "");
-    this.mapIdx = null;
-    this.started = false;
-    this.yielded = false;
-    this.clock.reset();
-    player.setSilent(false);
-  }
-
-  /** osu! closed: like tosu going (the visualizer closes, osu!mate has its sound back). */
-  private async checkOsu(): Promise<void> {
-    const r = await api.osuRunning().catch(() => null);
-    if (!r || !this.on) return;
-    const gone = !r.lazer && !r.stable;
-    if (!gone) {
-      this.osuSeen = true;
-      this.osuGone = false;
-      // osu! runs without tosu: start it (once per run of osu!)
-      if (!this.now && store.prefs.tosuAutostart && !this.tosuTried) {
-        this.tosuTried = true;
-        void api.startTosu().catch((e) => console.warn("[tosu] start", e));
-      }
-    } else if (this.osuSeen && !this.osuGone) {
-      this.osuGone = true;
-      this.osuSeen = false;
-      this.tosuTried = false;
-      const was = this.connected;
-      this.lost();
-      if (was) this.set({ kind: "waiting" });
-    }
-  }
-
-  /** when osu!mate last asked to be let into tosu */
-  private letInAt = 0;
-
-  /** Puts osu!mate's window on tosu's allowed addresses (Windows; tosu turns it away until then),
-   * at most every half minute. */
-  private letIn(): void {
-    if (!isTauri || Date.now() - this.letInAt < 30_000) return;
-    this.letInAt = Date.now();
-    api
-      .tosuLetIn()
-      .then((r) => {
-        if (r.restarted) toast(t("osu!mate put itself on tosu's allowed addresses and started tosu again, so osu!'s data comes through now."), { kind: "success", timeout: 6000 });
-        else if (r.changed) toast(t("osu!mate put itself on tosu's allowed addresses, so osu!'s data comes through."), { kind: "success", timeout: 6000 });
-      })
-      .catch((e) => console.warn("[tosu] let in", e));
-  }
-
-  private connect(): void {
-    let ws: WebSocket;
-    try {
-      ws = new WebSocket(TOSU_URL);
-    } catch {
-      this.retry = window.setTimeout(() => this.connect(), RETRY);
-      return;
-    }
-    this.ws = ws;
-    let heard = false;
-    ws.onmessage = (e) => {
-      if (this.ws !== ws) return;
-      heard = true;
-      let msg: unknown;
-      try {
-        msg = JSON.parse(String(e.data));
-      } catch {
-        return;
-      }
-      const now = readTosu(msg);
-      if (now) this.read(now);
-    };
-    ws.onclose = () => {
-      if (this.ws !== ws) return;
-      this.ws = null;
-      // turned away (or not there): tosu may not know osu!mate's window yet
-      if (!heard) this.letIn();
-      this.lost();
-      if (this.status.kind !== "off") this.set({ kind: "connecting" });
-      this.retry = window.setTimeout(() => this.connect(), RETRY);
-    };
-  }
-
-  private read(now: TosuNow): void {
-    if (this.osuGone) return;
-    const before = this.now;
+  private take(now: TosuNow): void {
+    const before = this.latest;
+    const at = performance.now();
+    this.latest = now;
     if (!before) {
-      // osu! plays the music now; the analysers still hear osu!mate's copy
       startAnalyser();
       player.setSilent(true);
     }
-    this.now = now;
-    const t = performance.now();
-    if (now.state === STATE.play && before?.state !== STATE.play) {
-      this.started = true;
-      this.takeBack();
-      this.hold.begin(now.live, before && before.md5 === now.md5 ? before.live : null, t);
-    } else if (now.state !== STATE.play) {
-      this.started = false;
-      this.hold.clear();
-    } else this.hold.update(now.live, t);
-    // (osu! may have picked another map on the way out already: it's the one left that counts)
-    if (before && inMap(before.state) && !inMap(now.state)) this.bus.emit("leave", before.md5);
+    this.watchPlay(now, before, at);
+    // by now it can be on another map; it's the one before that was left
+    if (before && inMap(before) && !inMap(now)) this.bus.emit("leave", before.md5);
+
     if (now.md5 !== this.md5) {
-      this.takeBack();
+      this.takePlayer();
       this.md5 = now.md5;
-      this.bus.emit("map", now.md5);
-      this.mapIdx = null;
+      this.map = null;
       this.clock.reset();
-      // osu!'s song isn't osu!mate's any more: quiet until the new one is found
+      this.bus.emit("map", now.md5);
       if (player.playing) player.audio.pause();
-      void this.find(now);
-    } else if (this.mapIdx === null && now.md5 && performance.now() - this.lookedAt > LOOK_AGAIN) void this.find(now);
-    this.clock.update(now.live, now.rate, performance.now());
+      void this.look(now);
+    } else if (this.map === null && at - this.search.at > LOOK_AGAIN) void this.look(now);
+
+    this.clock.update(now.live, now.rate, at);
+    this.feel.feed(now, at / 1000);
     this.keep(this.tries.feed(now, Date.now()));
-    this.feel.feed(now, performance.now() / 1000);
     this.bus.emit("tosu", now);
-    if (!now.md5 && this.status.kind !== "waiting") this.set({ kind: "waiting" });
+    if (!now.md5 && this.status.kind !== "waiting") this.tell({ kind: "waiting" });
   }
 
-  /** Looks the difficulty up in the library and starts its song where osu! is. */
-  private async find(now: TosuNow): Promise<void> {
-    const job = ++this.lookup;
-    this.lookedAt = performance.now();
-    if (!now.md5) return;
-    const title = `${now.artist} - ${now.title} [${now.version}]`;
-    let id = this.ids.get(now.md5) ?? null;
-    if (!id) {
-      id = await api.mapByMd5(now.md5).catch(() => null);
-      if (id) this.ids.set(now.md5, id);
+  private watchPlay(now: TosuNow, before: TosuNow | null, at: number): void {
+    if (now.state !== STATE.play) {
+      this.begun = false;
+      this.loading.clear();
+    } else if (before?.state === STATE.play) this.loading.update(now.live, at);
+    else {
+      this.begun = true;
+      this.takePlayer();
+      this.loading.begin(now.live, before?.md5 === now.md5 ? before.live : null, at);
     }
-    if (job !== this.lookup || !this.connected || this.yielded) return;
-    const idx = mapIndexOf(id ?? undefined) ?? -1;
-    if (idx < 0) {
-      if (this.status.kind !== "missing" || this.status.title !== title) this.set({ kind: "missing", title });
+  }
+
+  /** osu! or tosu isn't there any more. */
+  private end(): void {
+    const { latest } = this;
+    this.keep(this.tries.end(Date.now()));
+    this.feel.stop();
+    if (this.alongside && player.playing) player.audio.pause();
+    if (latest) this.bus.emit("leave", latest.md5);
+    this.latest = null;
+    this.md5 = "";
+    this.map = null;
+    this.begun = false;
+    this.givenAway = false;
+    this.loading.clear();
+    this.clock.reset();
+    this.search.job++;
+    if (latest?.md5) this.bus.emit("map", "");
+    player.setSilent(false);
+  }
+
+  private async checkOsu(): Promise<void> {
+    const open = await api.osuRunning().catch(() => null);
+    if (!open || !this.on) return;
+    const { osu } = this;
+    if (open.lazer || open.stable) {
+      osu.seen = true;
+      osu.closed = false;
+      if (this.latest || osu.tosuStarted || !store.prefs.tosuAutostart) return;
+      // once for each time osu! is opened, so it can also be closed again
+      osu.tosuStarted = true;
+      api.startTosu().catch((error: unknown) => console.warn("[tosu] starting it:", error));
+    } else if (osu.seen) {
+      // if it never was seen, it can't be seen on this computer
+      this.osu = { seen: false, closed: true, tosuStarted: false };
+      if (!this.latest) return;
+      this.end();
+      this.tell({ kind: "waiting" });
+    }
+  }
+
+  // ── its song ──
+
+  private async look({ md5, artist, title, version }: TosuNow): Promise<void> {
+    const job = ++this.search.job;
+    this.search.at = performance.now();
+    if (!md5) return;
+    const id = this.found.get(md5) ?? (await api.mapByMd5(md5).catch(() => null));
+    if (id) this.found.set(md5, id);
+    if (job !== this.search.job || this.givenAway) return;
+
+    const name = `${artist} - ${title} [${version}]`;
+    const map = id ? mapIndexOf(id) : undefined;
+    if (map === undefined) {
+      if (this.status.kind !== "missing" || this.status.title !== name) this.tell({ kind: "missing", title: name });
       return;
     }
-    this.mapIdx = idx;
-    this.set({ kind: "following", title });
-    const m = store.snap!.maps[idx];
-    const at = this.hold.on ? 0 : Math.max(0, this.clock.at(performance.now()) / 1000 || 0);
-    if (player.now?.set === m.set) player.selectMap(idx);
-    else player.playSet(m.set, idx, [m.set], { at });
+    this.map = map;
+    this.tell({ kind: "following", title: name });
+    const { set } = store.snap!.maps[map];
+    if (player.now?.set === set) return player.selectMap(map);
+    const at = this.loading.on ? 0 : this.clock.at(performance.now()) / 1000;
+    player.playSet(set, map, [set], { at: Math.max(0, at || 0) });
   }
 
-  /** Keeps osu!mate's song at osu!'s place, rate and pause. */
+  /** Puts the song here where it is in osu!. */
   private sync(): void {
-    const now = this.now;
-    if (!now || this.yielded || this.mapIdx === null || !player.now || player.now.map !== this.mapIdx) return;
-    if (this.started) {
-      this.started = false;
-      this.bus.emit("play", this.mapIdx);
+    const { latest: now, clock } = this;
+    if (!now || !this.alongside) return;
+    if (this.begun) {
+      this.begun = false;
+      this.bus.emit("play", this.map!);
     }
-    const t = performance.now();
     if (Math.abs(player.rate - now.rate) > 0.001) player.setRate(now.rate);
-    if (player.pitch !== now.pitch) player.setPitch(now.pitch);
-    const a = player.audio;
-    // a map starting: at the beginning, still, whatever the menu's music does
-    if (this.hold.on) {
-      if (player.playing) a.pause();
-      if (a.currentTime > 0.05 && !a.seeking) a.currentTime = 0;
+    player.setPitch(now.pitch);
+
+    const at = performance.now();
+    const place = clock.at(at);
+    // while the map loads osu! still plays the menu's music; and before the first note there can be a wait
+    if (this.loading.on) return this.stand(0);
+    const goes = clock.running(at) && !now.paused && now.state !== STATE.resultScreen;
+    if (!goes) {
+      if (player.playing) this.stand(now.live / 1000, 0);
       return;
     }
-    // the results screen and paused play keep the song still in osu! too
-    // osu! says when it's paused (pause menu, fail screen); the time standing still catches the rest
-    const moving = this.clock.running(t) && !now.paused && now.state !== STATE.resultScreen;
-    if (!moving) {
-      if (!player.playing) return;
-      a.pause();
-      // it ran on until the pause showed: back to where osu! stopped
-      a.currentTime = now.live / 1000;
-      return;
-    }
-    const at = this.clock.at(t);
-    if (!Number.isFinite(at)) return;
-    // lazer's lead-in: the map runs, the song hasn't begun
-    if (at < 0) {
-      if (player.playing) a.pause();
-      if (a.currentTime > 0.05 && !a.seeking) a.currentTime = 0;
-      return;
-    }
-    if (!player.playing) {
-      if (t - this.playTried < PLAY_AGAIN) return;
-      this.playTried = t;
-      a.currentTime = at / 1000;
+    if (place < 0) return this.stand(0);
+
+    const { audio } = player;
+    if (player.playing) {
+      if (Math.abs(audio.currentTime * 1000 - place) > OFF && !audio.seeking) audio.currentTime = place / 1000;
+    } else if (at - this.triedToPlay >= PLAY_AGAIN) {
+      this.triedToPlay = at;
+      audio.currentTime = place / 1000;
       player.toggle();
-      return;
     }
-    if (Math.abs(a.currentTime * 1000 - at) > DRIFT && !a.seeking) a.currentTime = at / 1000;
+  }
+  /** The song stops at a place, if it isn't there yet (give or take `off` s). */
+  private stand(place: number, off = 0.05): void {
+    const { audio } = player;
+    if (player.playing) audio.pause();
+    if (!audio.seeking && Math.abs(audio.currentTime - place) > off) audio.currentTime = Math.max(0, place);
+  }
+
+  // ── the tries ──
+
+  private keep(tries: Attempt[]): void {
+    for (const one of tries) {
+      void withHardest(one)
+        .then(async (whole) => this.bus.emit("attempt", { ...whole, id: await api.saveAttempt(whole) }))
+        .catch((error: unknown) => console.warn("[tries] keeping one:", error));
+    }
+  }
+  /** From the heart rate monitor. */
+  pulse(bpm: number, contact: boolean | null, spacings: readonly number[] = []): void {
+    this.tries.pulse(bpm, contact, spacings);
   }
 }
 
-/** in a map: playing it or on its results */
-const inMap = (state: number): boolean => state === STATE.play || state === STATE.resultScreen;
-
-/** A try with a pulse: the average in the map's fastest part too, when its chart is there. */
-async function withFastPart(a: Attempt): Promise<Attempt> {
-  if (!a.heart) return a;
+/** A try with a pulse also gets the one in the map's hardest part, for which its chart is needed. */
+async function withHardest(one: Attempt): Promise<Attempt> {
+  if (!one.heart) return one;
   try {
-    const id = await api.mapByMd5(a.md5);
-    if (!id) return a;
-    const part = hardest(await api.getChart(id, chartMods([], a.mode)));
-    const fast = averageIn(a.heart.samples, part.a, part.b);
-    return fast === null ? a : { ...a, heart: { ...a.heart, fast: Math.round(fast * 10) / 10 } };
+    const id = await api.mapByMd5(one.md5);
+    if (!id) return one;
+    const { a, b } = hardest(await api.getChart(id, chartMods([], one.mode)));
+    const fast = averageIn(one.heart.samples, a, b);
+    return { ...one, heart: { ...one.heart, fast: fast && Math.round(fast * 10) / 10 } };
   } catch {
-    return a;
+    return one;
   }
 }
 
 export const follow = new Follow();
-heart.bus.on("reading", (r) => follow.pulse(r.bpm, r.contact, r.rr));
+heart.bus.on("reading", ({ bpm, contact, rr }) => follow.pulse(bpm, contact, rr));

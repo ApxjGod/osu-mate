@@ -1,154 +1,92 @@
-/* discord.ts — osu!mate's status in Discord (Rich Presence, 1.4 Live; src-tauri/src/discord.rs keeps
- * the connection and the pace). While osu! plays a map (tosu, lib/tosu): the map with its
- * mods, accuracy, combo and pp as they go, the pulse (lib/heart), the chart's stars at the rate,
- * patterns and dan, its cover, and buttons to the map and to osu!mate's site. In song select, the map
- * being picked. Without osu!, the song osu!mate itself plays, as music. Nothing otherwise.
- *
- * Built once a second and handed over when it changed; Discord takes an update every few seconds,
- * so the numbers are a few seconds behind. What it says: lib/discord-activity. */
+/* discord.ts: shows in Discord what the player does (discord-activity.ts has the words): the map in osu!, or the
+ * song in osu!mate. Looked at every second; src-tauri/src/discord.rs passes it on as often as Discord lets it. */
 import { api, isTauri } from "./api";
-import { musicActivity, osuActivity, type Activity } from "./discord-activity";
+import { type Activity, musicActivity, osuActivity } from "./discord-activity";
 import { heart } from "./heart";
 import { mapIndexOf } from "./history";
 import { events, store } from "./store";
-import { readTosu, STATE, type TosuNow } from "./tosu";
-import { follow, TOSU_URL } from "./tosu-follow";
+import { STATE, type TosuNow } from "./tosu";
+import { follow } from "./tosu-follow";
+import { tosu } from "./tosu-line";
 import type { MapRow, SetRow } from "./types";
 import { player } from "../player";
 
-/** ms between looks at what to show */
 const EVERY = 1000;
-/** a play's start moves only when it's off by more than this (a retry, a seek), ms */
-const JUMP = 2500;
+/** ms a beginning has to be another before it's a new one; it's counted back from now, so it's never quite the same */
+const ANOTHER = 2500;
 
 class Presence {
   private timer = 0;
-  private retry = 0;
-  private ws: WebSocket | null = null;
-  private observed: TosuNow | null = null;
-  private sent = "";
-  private maps = new Map<string, string | null>();
-  private playStart: number | null = null;
-  private playMd5 = "";
+  private said: Activity | null | undefined;
+  private readonly ids = new Map<string, string | null>();
+  private began: { md5: string; at: number } | null = null;
 
   init(): void {
     if (!isTauri) return;
-    const apply = () => (store.prefs.discord ? this.start() : this.stop());
-    apply();
-    events.on("prefs", (p) => ("discord" in p || "discordPulse" in p) && apply());
+    const update = (): void => (store.prefs.discord ? this.start() : this.stop());
+    update();
+    events.on("prefs", (changed) => {
+      if ("discord" in changed) update();
+    });
   }
-
   private start(): void {
     if (this.timer) return;
-    this.connectTosu();
+    // also when osu! isn't followed otherwise
+    tosu.open(this);
     this.timer = window.setInterval(() => void this.look(), EVERY);
     void this.look();
   }
-
   private stop(): void {
     clearInterval(this.timer);
-    clearTimeout(this.retry);
     this.timer = 0;
-    this.retry = 0;
-    const ws = this.ws;
-    this.ws = null;
-    this.observed = null;
-    ws?.close();
-    this.send(null);
-  }
-
-  /** Watch tosu for presence even when the separate Follow osu! audio-sync feature is off. */
-  private connectTosu(): void {
-    if (!this.timer && !store.prefs.discord) return;
-    if (this.ws || this.retry) return;
-    try {
-      const ws = new WebSocket(TOSU_URL);
-      this.ws = ws;
-      ws.addEventListener("message", (event) => {
-        if (this.ws !== ws) return;
-        try { this.observed = readTosu(JSON.parse(String(event.data))); }
-        catch { this.observed = null; }
-      });
-      const reconnect = () => {
-        if (this.ws !== ws) return;
-        this.ws = null;
-        this.observed = null;
-        if (this.timer && store.prefs.discord) {
-          this.retry = window.setTimeout(() => { this.retry = 0; this.connectTosu(); }, 3000);
-        }
-      };
-      ws.addEventListener("close", reconnect, { once: true });
-      ws.addEventListener("error", () => ws.close(), { once: true });
-    } catch {
-      this.retry = window.setTimeout(() => { this.retry = 0; this.connectTosu(); }, 3000);
-    }
-  }
-
-  private send(a: Activity | null): void {
-    const json = JSON.stringify(a);
-    if (json === this.sent) return;
-    this.sent = json;
-    void api.discordSet(a).catch(() => {});
-  }
-
-  /** the library's difficulty with this MD5 (looked up once) */
-  private async map(md5: string): Promise<{ m: MapRow; set: SetRow } | null> {
-    let id = this.maps.get(md5);
-    if (id === undefined) {
-      id = await api.mapByMd5(md5).catch(() => null);
-      this.maps.set(md5, id);
-    }
-    const snap = store.snap;
-    const i = mapIndexOf(id ?? undefined);
-    const m = i === undefined ? undefined : snap?.maps[i];
-    return m && snap ? { m, set: snap.sets[m.set] } : null;
+    tosu.close(this);
+    this.say(null);
   }
 
   private async look(): Promise<void> {
-    this.connectTosu();
-    const now = follow.latest ?? this.observed;
-    if (now && now.md5 && now.state !== STATE.menu) {
-      const found = await this.map(now.md5);
-      if (!this.timer) return;
-      this.send(osuActivity(now, found?.m ?? null, found?.set ?? null, store.prefs.discordPulse ? heart.bpm : null, this.started(now)));
-      return;
-    }
-    this.playMd5 = "";
-    // osu! isn't on a map: osu!mate's own music, if it plays
-    const np = player.now;
-    const snap = store.snap;
-    if (np && player.playing && !follow.alongside && snap?.maps[np.map]) {
-      const m = snap.maps[np.map];
-      const a = player.audio;
-      const len = Number.isFinite(a.duration) ? a.duration : m.length / 1000;
-      const act = musicActivity(m, snap.sets[m.set], a.currentTime, len, player.rate, store.prefs.unicode);
-      // the start moves with every look (it's reckoned from now): keep it unless the song jumped
-      const before = this.sent ? (JSON.parse(this.sent) as Activity | null) : null;
-      const was = (before?.timestamps as { start?: number } | undefined)?.start;
-      const is = (act.timestamps as { start: number; end?: number }).start;
-      if (was !== undefined && before?.details === act.details && Math.abs(was - is) < JUMP) {
-        const shift = was - is;
-        const ts = act.timestamps as { start: number; end?: number };
-        act.timestamps = { start: was, ...(ts.end !== undefined ? { end: ts.end + shift } : {}) };
-      }
-      this.send(act);
-      return;
-    }
-    this.send(null);
+    // that one also knows when osu! was closed
+    const now = follow.on ? follow.latest : tosu.now;
+    const inOsu = now?.md5 && now.state !== STATE.menu ? now : null;
+    if (inOsu?.state !== STATE.play) this.began = null;
+    if (!inOsu) return this.say(this.music());
+    const { map = null, set = null } = (await this.find(inOsu.md5)) ?? {};
+    if (this.timer) this.say(osuActivity(inOsu, map, set, store.prefs.discordPulse ? heart.bpm : null, this.beginning(inOsu)));
   }
 
-  /** when the play under way began (wall clock), steady through the play: null outside one */
-  private started(now: TosuNow): number | null {
-    if (now.state !== STATE.play) {
-      this.playMd5 = "";
-      return null;
+  private say(activity: Activity | null): void {
+    if (JSON.stringify(activity) === JSON.stringify(this.said)) return;
+    this.said = activity;
+    api.discordSet(activity).catch(() => {});
+  }
+
+  private async find(md5: string): Promise<{ map: MapRow; set: SetRow } | null> {
+    if (!this.ids.has(md5)) this.ids.set(md5, await api.mapByMd5(md5).catch(() => null));
+    const { snap } = store;
+    const map = snap?.maps[mapIndexOf(this.ids.get(md5) ?? undefined) ?? -1];
+    return snap && map ? { map, set: snap.sets[map.set] } : null;
+  }
+
+  /** When the play began, unix ms, the same all through it. */
+  private beginning({ state, md5, live, rate }: TosuNow): number | null {
+    if (state !== STATE.play) return null;
+    const at = Date.now() - Math.round(Math.max(0, live) / rate);
+    if (this.began?.md5 !== md5 || Math.abs(this.began.at - at) > ANOTHER) this.began = { md5, at };
+    return this.began.at;
+  }
+
+  private music(): Activity | null {
+    const { snap, prefs } = store;
+    const map = player.now && snap?.maps[player.now.map];
+    if (!snap || !map || !player.playing || follow.alongside) return null;
+    const { currentTime, duration } = player.audio;
+    const song = musicActivity(map, snap.sets[map.set], currentTime, Number.isFinite(duration) ? duration : map.length / 1000, player.rate, prefs.unicode);
+    const before = this.said?.details === song.details ? this.said.timestamps : undefined;
+    const [was, is] = [before?.start, song.timestamps!.start];
+    if (was !== undefined && Math.abs(was - is) < ANOTHER) {
+      const { end } = song.timestamps!;
+      song.timestamps = { start: was, ...(end !== undefined && { end: end + was - is }) };
     }
-    const begun = Date.now() - Math.round(Math.max(0, now.live) / now.rate);
-    if (this.playMd5 !== now.md5 || this.playStart === null || Math.abs(begun - this.playStart) > JUMP) {
-      this.playMd5 = now.md5;
-      this.playStart = begun;
-    }
-    return this.playStart;
+    return song;
   }
 }
 

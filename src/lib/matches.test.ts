@@ -1,115 +1,75 @@
 import { describe, expect, it, vi } from "vitest";
-
-// the pool helpers: a slot's kind is its letters
-vi.mock("./pools", () => ({ kindOfSlot: (_: unknown, slot: string) => ({ code: slot.replace(/\d+$/, ""), count: 1, mods: [] }) }));
-vi.mock("./api", () => ({ api: {}, asApiError: (e: unknown) => e }));
-vi.mock("./store", () => ({ Emitter: class {}, events: { on: () => () => {} } }));
-vi.mock("../ui/controls", () => ({ toast: () => {} }));
-vi.mock("./i18n", () => ({ t: (s: string) => s }));
-const { choices, matchState, strengths } = await import("./matches");
-import type { Match, MatchGame, MatchScore } from "./matches";
+import type { Match, MatchGame, MatchScore, Side } from "./matches";
 import type { Pool } from "./pools";
 
-const SLOTS: Record<number, string> = { 1: "RC1", 2: "RC2", 3: "LN1", 4: "LN2", 5: "HB1", 9: "TB" };
-const slotOf = (b: number) => SLOTS[b] ?? null;
+vi.mock("./pools", () => ({ kindOfSlot: (_: unknown, slot: string) => ({ code: slot.replace(/\d/, "") }) }));
+vi.mock("./api", () => ({ api: {}, asApiError: (error: unknown) => error }));
+vi.mock("./kept-list", () => ({ KeptList: class {} }));
+vi.mock("./i18n", () => ({ t: (text: string) => text }));
+const { choices, matchState, strengths } = await import("./matches");
 
-const score = (user: number, score: number, extra: Partial<MatchScore> = {}): MatchScore => ({
-  user, score, acc: score / 1_000_000, combo: 100, misses: 0, team: "none", passed: true, mods: [], ...extra,
-});
-let gid = 0;
-const game = (beatmapId: number, scores: MatchScore[], extra: Partial<MatchGame> = {}): MatchGame => ({
-  id: ++gid, beatmapId, title: "", start: 1, end: 2, mode: 3, mods: [], scoring: "scorev2", teamType: "head-to-head", scores, ...extra,
-});
-const match = (games: MatchGame[], extra: Partial<Match> = {}): Match => ({
-  id: "m", poolId: "p", red: "Alpha", blue: "beta", bestOf: 5, warmups: 0, bans: [], picks: [], note: "", created: 0, updated: 0,
-  result: { id: 1, name: "room", users: [{ id: 10, name: "alpha" }, { id: 20, name: "Beta" }, { id: 30, name: "Ref" }], games },
-  ...extra,
-});
+const POOL = ["", "RC1", "RC2", "LN1", "LN2", "HB1", "TB"];
+const slot = (beatmap: number): string | null => POOL[beatmap] ?? null;
+const [ANN, BOB, REF] = [10, 20, 30];
 
-describe("a match's games", () => {
-  it("counts points, finds players by name and tells picks from the first one", () => {
-    const m = match(
-      [
-        game(7, [score(10, 500_000), score(20, 400_000)]), // warm-up
-        game(1, [score(20, 900_000), score(10, 950_000)]),
-        game(3, [score(10, 800_000), score(20, 850_000)]),
-        game(42, [score(10, 990_000), score(20, 700_000)]), // not in the pool: counts
-        game(4, [score(10, 600_000), score(20, 610_000)]),
-        game(9, [score(10, 700_000), score(20, 650_000)]), // the tiebreaker
-      ],
-      { warmups: 1, firstPick: "blue", picks: [{ side: "red", slot: "LN1" }] },
+const score = (user: number, points: number, team: MatchScore["team"] = "none"): MatchScore => ({ user, score: points, acc: points / 1000, combo: 1, misses: 0, team, passed: true, mods: [] });
+const game = (beatmapId: number, scores: MatchScore[], more: Partial<MatchGame> = {}): MatchGame =>
+  ({ id: Math.random(), beatmapId, title: "", start: 1, end: 2, mode: 3, mods: [], scoring: "scorev2", teamType: "head-to-head", scores, ...more });
+/** Ann's points, and Bob's. */
+const duel = (beatmapId: number, ann: number, bob: number): MatchGame => game(beatmapId, [score(BOB, bob), score(ANN, ann)]);
+const match = (games: MatchGame[], more: Partial<Match> = {}): Match => ({
+  id: "m", poolId: "p", red: "ann", blue: "BOB", bestOf: 5, warmups: 0, bans: [], picks: [], note: "", created: 0, updated: 0,
+  result: { id: 1, name: "", users: [{ id: REF, name: "Referee" }, { id: ANN, name: "Ann" }, { id: BOB, name: "Bob" }], games }, ...more,
+});
+const told = (one: Match) => ({ match: one, pool: {} as Pool, state: matchState(one, slot) });
+
+describe("a match", () => {
+  it("has points, and knows who picked what", () => {
+    const { players, games, points, winner, status, nextPick } = matchState(
+      match([duel(77, 5, 4), duel(1, 9, 8), duel(3, 5, 6), duel(88, 9, 7), duel(4, 5, 6), duel(6, 7, 6)], { warmups: 1, firstPick: "blue", picks: [{ side: "red", slot: "LN1" }] }), slot,
     );
-    const s = matchState(m, slotOf);
-    expect(s.players.red.map((p) => p.name)).toEqual(["alpha"]);
-    expect(s.players.blue.map((p) => p.name)).toEqual(["Beta"]);
-    expect(s.games.map((g) => [g.slot, g.winner, g.pickedBy, g.tiebreaker])).toEqual([
-      ["RC1", "red", "blue", false],
-      // set by hand
-      ["LN1", "blue", "red", false],
-      [null, "red", "blue", false],
-      ["LN2", "blue", "red", false],
-      ["TB", "red", null, true],
+    expect([players.red, players.blue].map((side) => side.map(({ name }) => name))).toEqual([["Ann"], ["Bob"]]);
+    // one map isn't of the pool but counts, and nobody picks the last
+    expect(games.map((one) => [one.slot, one.winner, one.pickedBy, one.tiebreaker])).toEqual([
+      ["RC1", "red", "blue", false], ["LN1", "blue", "red", false], [null, "red", "blue", false], ["LN2", "blue", "red", false], ["TB", "red", null, true],
     ]);
-    expect([s.points, s.winner, s.status, s.nextPick]).toEqual([{ red: 3, blue: 2 }, "red", "done", null]);
+    expect({ points, winner, status, nextPick }).toEqual({ points: { red: 3, blue: 2 }, winner: "red", status: "done", nextPick: null });
   });
 
-  it("knows what's being played and whose pick is next", () => {
-    const m = match([game(1, [score(10, 1), score(20, 2)]), game(2, [], { end: undefined })], { firstPick: "red", red: "", blue: "" });
-    const s = matchState(m, slotOf);
-    // no names: the order they first played in
-    expect([s.players.red[0].id, s.players.blue[0].id]).toEqual([10, 20]);
-    expect([s.points, s.status, s.nextPick, s.live?.beatmapId]).toEqual([{ red: 0, blue: 1 }, "live", "blue", 2]);
-    // at the tiebreaker nobody picks
-    const tb = matchState(match([game(1, [score(10, 2), score(20, 1)]), game(2, [score(10, 1), score(20, 2)])], { bestOf: 3, firstPick: "red" }), slotOf);
-    expect([tb.nextPick, tb.winner, tb.status]).toEqual([null, null, "live"]);
-    // nothing played, the time not here yet
-    expect(matchState({ ...match([]), result: undefined, at: Date.now() + 60_000 }, slotOf).status).toBe("upcoming");
+  it("can still be played", () => {
+    const now = matchState(match([duel(1, 1, 2), game(2, [], { end: undefined })], { red: "", blue: "", firstPick: "red" }), slot);
+    expect(now).toMatchObject({ points: { red: 1, blue: 0 }, status: "live", winner: null, nextPick: "blue", live: { beatmapId: 2 } });
+    // without names, who's first in the first game's scores is red
+    expect(now.players.red[0].id).toBe(BOB);
+    const last = matchState(match([duel(1, 2, 1), duel(2, 1, 2)], { bestOf: 3, firstPick: "red" }), slot);
+    expect([last.status, last.nextPick]).toEqual(["live", null]);
   });
+  it("can be later", () => expect(matchState({ ...match([]), result: undefined, at: 200 }, slot, 100).status).toBe("upcoming"));
 
-  it("adds up teams and goes by accuracy where the room does", () => {
-    const team = (user: number, s: number, side: "red" | "blue") => score(user, s, { team: side });
-    const s = matchState(
-      match([
-        game(1, [team(1, 400_000, "red"), team(2, 400_000, "red"), team(3, 700_000, "blue"), team(4, 50_000, "blue")], { teamType: "team-vs" }),
-        game(2, [team(1, 900_000, "red"), team(3, 800_000, "blue")], { teamType: "team-vs", scoring: "accuracy" }),
-      ]),
-      slotOf,
-    );
-    expect(s.games.map((g) => [g.red, g.blue, g.winner])).toEqual([
-      [800_000, 750_000, "red"],
-      [0.9, 0.8, "red"],
-    ]);
-    expect(s.players.red.map((p) => p.id)).toEqual([1, 2]);
+  it("can be between teams, and about accuracy", () => {
+    const team = (...all: [number, number, Side][]) => all.map((one) => score(...one));
+    const { games, players } = matchState(match([
+      game(1, team([1, 400, "red"], [2, 400, "red"], [3, 700, "blue"], [4, 50, "blue"]), { teamType: "team-vs" }),
+      game(2, team([1, 900, "red"], [3, 800, "blue"]), { teamType: "team-vs", scoring: "accuracy" }),
+    ]), slot);
+    expect(games.map(({ red, blue, winner }) => [red, blue, winner])).toEqual([[800, 750, "red"], [0.9, 0.8, "red"]]);
+    expect(players.red.map(({ id }) => id)).toEqual([1, 2]);
   });
 });
 
-describe("strengths", () => {
-  it("adds up each player's games by kind", () => {
-    const pool = {} as Pool;
-    const a = match([game(1, [score(10, 900_000), score(20, 800_000)]), game(3, [score(10, 700_000), score(20, 800_000)]), game(2, [score(10, 950_000), score(20, 600_000)])]);
-    const st = strengths([{ match: a, pool, state: matchState(a, slotOf) }]);
-    const alpha = st.get("alpha")!;
-    expect(alpha.get("RC")).toEqual({ played: 2, won: 2, acc: 0.9 + 0.95 });
-    expect(alpha.get("LN")).toEqual({ played: 1, won: 0, acc: 0.7 });
-    expect(st.get("Beta")!.get("LN")!.won).toBe(1);
+describe("all matches together", () => {
+  it("tell what someone's good at", () => {
+    const all = strengths([told(match([duel(1, 900, 800), duel(3, 700, 800), duel(2, 950, 600)]))]);
+    expect(Object.fromEntries(all.get("Ann")!)).toEqual({ RC: { played: 2, won: 2, acc: 1.85 }, LN: { played: 1, won: 0, acc: 0.7 } });
+    expect(all.get("Bob")!.get("LN")!.won).toBe(1);
   });
-});
-
-describe("picks and bans", () => {
-  it("counts each side's picks and bans by kind", () => {
-    const pool = {} as Pool;
-    const a = match([game(1, [score(10, 900_000), score(20, 800_000)]), game(3, [score(10, 700_000), score(20, 800_000)])], {
-      firstPick: "red",
-      bans: [{ side: "red", slot: "HB1" }, { side: "blue", slot: "RC2" }],
-      // set by hand, not played yet
-      picks: [{ side: "blue", slot: "LN2" }],
-    });
-    const ch = choices([{ match: a, pool, state: matchState(a, slotOf) }]);
-    expect(Object.fromEntries(ch.get("alpha")!)).toEqual({ HB: { picks: 0, bans: 1 }, RC: { picks: 1, bans: 0 } });
-    expect(Object.fromEntries(ch.get("Beta")!)).toEqual({ RC: { picks: 0, bans: 1 }, LN: { picks: 2, bans: 0 } });
-    // teams pick as one, by the name they were given
-    const team = (user: number, s: number, side: "red" | "blue") => score(user, s, { team: side });
-    const b = match([game(1, [team(1, 1, "red"), team(2, 1, "red"), team(3, 2, "blue")], { teamType: "team-vs" })], { red: "Reds", firstPick: "red" });
-    expect([...choices([{ match: b, pool, state: matchState(b, slotOf) }]).keys()]).toEqual(["Reds"]);
+  it("and what they pick and ban", () => {
+    const one = match([duel(1, 9, 8), duel(3, 7, 8)], { firstPick: "red", bans: [{ side: "red", slot: "HB1" }, { side: "blue", slot: "RC2" }], picks: [{ side: "blue", slot: "LN2" }] });
+    const all = choices([told(one)]);
+    expect(Object.fromEntries(all.get("Ann")!)).toEqual({ HB: { picks: 0, bans: 1 }, RC: { picks: 1, bans: 0 } });
+    expect(Object.fromEntries(all.get("Bob")!)).toEqual({ RC: { picks: 0, bans: 1 }, LN: { picks: 2, bans: 0 } });
+    // a team is one
+    const teams = match([game(1, [score(1, 1, "red"), score(2, 1, "red"), score(3, 9, "blue")], { teamType: "team-vs" })], { red: "Reds", firstPick: "red" });
+    expect([...choices([told(teams)]).keys()]).toEqual(["Reds"]);
   });
 });

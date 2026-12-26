@@ -1,184 +1,149 @@
-/* score-review.ts — what a play says when it's looked at afterwards: its replay judged the way
- * lazer judges it (lib/replay and the other rulesets'), where the accuracy went (a loss per second
- * and the worst stretches, with osu!mania's pattern names), and how the timing leaned.
- *
- * The loss of a judgement is what it fell short of the best result, as a share of it (a Great in
- * osu!mania loses 5/305, a Miss everything); a stretch's loss in accuracy points is its losses over
- * all judgements of the play. */
-import { type Judged, type Judgement, ManiaReplay, maniaWindows, MISS, playedNotes, playedOd } from "./replay";
+/* score-review.ts: a play looked at once it's over. Its replay is judged as osu! does it (replay.ts and those of the
+ * other rulesets), and here it's worked out where the accuracy was lost, and whether the hits were early or late.
+ * Every judgement below the best loses the part of it that's missing; all of them together make 1. */
 import { CatchReplay } from "./catch-replay";
 import { OsuReplay } from "./osu-replay";
+import { type Judged, type Judgement, ManiaReplay, maniaWindows, MISS, playedNotes, playedOd } from "./replay";
 import { TaikoReplay } from "./taiko-replay";
-import { OsuChart } from "../ui/osu/chart";
-import { CatchChart } from "../ui/catch/chart";
 import type { ChartData } from "./types";
+import { CatchChart } from "../ui/catch/chart";
+import { OsuChart } from "../ui/osu/chart";
 
-const OSU = 0;
-const TAIKO = 1;
-const CATCH = 2;
-const MANIA = 3;
+const OSU = 0, TAIKO = 1, CATCH = 2, MANIA = 3;
 
-/** what each result keeps of the best one, per ruleset (index: the result) */
-const KEEP: Record<number, readonly number[]> = {
-  [MANIA]: [1, 300 / 305, 200 / 305, 100 / 305, 50 / 305, 0],
+/** What each judgement is worth, from the best to a miss. */
+const WORTH: Record<number, number[]> = {
   [OSU]: [1, 1, 1, 1 / 3, 1 / 6, 0],
-  [TAIKO]: [1, 1, 1, 0.5, 1, 0],
+  [TAIKO]: [1, 1, 1, 1 / 2, 1, 0],
   [CATCH]: [1, 1, 1, 1, 1, 0],
+  [MANIA]: [305, 300, 200, 100, 50, 0].map((points) => points / 305),
 };
 
-/** a worst stretch is at most this long, s */
-const STRETCH = 4;
-/** a stretch is worth naming when it loses this many times an even share */
-const NOTABLE = 2.5;
-
+/** A part of the song in which much was lost. Times are ms in the song. */
 export interface LossStretch {
-  /** song ms */
   start: number;
   end: number;
-  /** accuracy points lost there (0–1 of the play's accuracy) */
   loss: number;
   misses: number;
-  /** judgements below the best result */
+  /** below the best, but no miss */
   slips: number;
-  /** osu!mania: what the chart does there */
+  /** in osu!mania */
   pattern: string | null;
 }
-
+/** In ms as they really passed. */
 export interface Timing {
-  /** real ms, + late */
+  /** below 0 is early */
   mean: number;
-  /** unstable rate (10 × the spread of the hit errors, real ms) */
+  /** ten times how much they differ, as osu! gives it */
   ur: number;
   early: number;
   late: number;
 }
-
 export interface Review {
   replay: Judged;
-  /** counts per result (index: the result) and the play's accuracy, as judged here */
-  counts: number[];
   accuracy: number;
-  /** song ms of every miss */
+  /** of each judgement */
+  counts: number[];
   misses: number[];
-  /** the accuracy lost in each second of the song (0–1 of the play's accuracy) */
+  /** in each second of the song */
   loss: number[];
-  /** the worst stretches, worst first */
+  /** the worst first */
   stretches: LossStretch[];
   timing: Timing | null;
 }
 
-/** The play's replay judged on its chart (the chart already built with the score's chart mods). */
-export function judge(d: ChartData, od: number, mods: string[], rate: number, frames: number[]): Judged | null {
-  if (d.mode === MANIA && d.keys > 0) {
-    const notes = playedNotes(d.notes, mods);
-    return new ManiaReplay(notes, d.keys, frames, maniaWindows(od, mods, rate));
-  }
-  if (d.mode === TAIKO && d.taiko) return new TaikoReplay(d.taiko, frames, playedOd(od, mods), mods);
-  if (d.mode === OSU && d.osu) return new OsuReplay(new OsuChart(d), frames, playedOd(od, mods), rate);
-  if (d.mode === CATCH && d.catch) return new CatchReplay(new CatchChart(d), frames);
-  return null;
+/** `chart` has the mods that change it already. Null if a replay of it can't be judged. */
+export function judge(chart: ChartData, od: number, mods: string[], rate: number, frames: number[]): Judged | null {
+  const { mode, keys, notes, taiko } = chart;
+  if (mode === MANIA && keys) return new ManiaReplay(playedNotes(notes, mods), keys, frames, maniaWindows(od, mods, rate));
+  if (mode === OSU && chart.osu) return new OsuReplay(new OsuChart(chart), frames, playedOd(od, mods), rate);
+  if (mode === TAIKO && taiko) return new TaikoReplay(taiko, frames, playedOd(od, mods), mods);
+  return mode === CATCH && chart.catch ? new CatchReplay(new CatchChart(chart), frames) : null;
 }
 
-/** Everything the score page shows about where the accuracy went. */
-export function review(d: ChartData, replay: Judged, rate: number): Review {
-  const js = replay.judgements as readonly Judgement[];
-  const stats = replay.stats(Infinity);
-  const keep = KEEP[d.mode] ?? KEEP[MANIA];
-  const seconds = Math.max(1, Math.ceil((d.analysis.end + 1000) / 1000));
-  const loss = new Array<number>(seconds).fill(0);
-  const misses: number[] = [];
-  const missAt = new Array<number>(seconds).fill(0);
-  const slipAt = new Array<number>(seconds).fill(0);
-  for (const j of js) {
-    const s = Math.min(seconds - 1, Math.max(0, Math.floor(j.time / 1000)));
-    const l = 1 - (keep[j.result] ?? 1);
-    if (j.result === MISS) {
-      misses.push(j.time);
-      missAt[s]++;
-    } else if (l > 0) slipAt[s]++;
-    loss[s] += l;
+export function review(chart: ChartData, replay: Judged, rate: number): Review {
+  const judgements = replay.judgements as readonly Judgement[];
+  const { counts, accuracy } = replay.stats(Infinity);
+  const worth = WORTH[chart.mode] ?? WORTH[MANIA];
+  const seconds = Math.max(1, Math.ceil(chart.analysis.end / 1000 + 1));
+  const [loss, missed, slipped] = [0, 1, 2].map(() => Array<number>(seconds).fill(0));
+  for (const { time, result } of judgements) {
+    const second = Math.max(0, Math.min(seconds - 1, Math.floor(time / 1000)));
+    const lost = 1 - (worth[result] ?? 1);
+    loss[second] += lost / judgements.length;
+    if (result === MISS) missed[second]++;
+    else if (lost) slipped[second]++;
   }
-  const total = js.length || 1;
-  for (let i = 0; i < seconds; i++) loss[i] /= total;
-  return { replay, counts: stats.counts, accuracy: stats.accuracy, misses, loss, stretches: stretches(d, loss, missAt, slipAt), timing: timing(js, rate) };
+  return {
+    replay, counts, accuracy, loss,
+    misses: judgements.filter(({ result }) => result === MISS).map(({ time }) => time),
+    stretches: stretches(chart, loss, missed, slipped),
+    timing: timing(judgements, rate),
+  };
 }
 
-/** The worst stretches of up to STRETCH seconds, apart from each other, worst first. */
-export function stretches(d: ChartData, loss: number[], missAt: number[], slipAt: number[], max = 3): LossStretch[] {
-  const sum = (a: number[], i: number) => a.slice(i, i + STRETCH).reduce((x, y) => x + y, 0);
-  const taken = new Array<boolean>(loss.length).fill(false);
-  const out: LossStretch[] = [];
-  const all = loss.reduce((a, b) => a + b, 0);
-  // what a stretch would lose if the losses were spread evenly over the song
-  const even = (all * STRETCH) / Math.max(1, loss.filter((_, i) => i * 1000 >= d.analysis.start - 1000).length);
-  while (out.length < max) {
-    let best = -1;
-    let bestLoss = 0;
-    for (let i = 0; i + 1 <= loss.length; i++) {
-      if (taken.slice(i, i + STRETCH).some(Boolean)) continue;
-      const l = sum(loss, i);
-      if (l > bestLoss + 1e-12) {
-        best = i;
-        bestLoss = l;
-      }
+// ── where it was lost ──
+
+/** seconds a part can be long */
+const LONG = 4;
+/** what it has to lose: so many times what it would if it was the same everywhere, and at least this */
+const TIMES = 2.5;
+const LEAST = 0.001;
+
+const total = (values: readonly number[], from = 0, to = values.length): number => values.slice(from, to).reduce((sum, value) => sum + value, 0);
+
+/** The worst parts, which don't overlap. All lists are by the second. */
+export function stretches(chart: ChartData, loss: number[], missed: number[], slipped: number[], most = 3): LossStretch[] {
+  const intro = Math.max(0, Math.ceil(chart.analysis.start / 1000 - 1));
+  const usual = (total(loss) / Math.max(1, loss.length - intro)) * LONG;
+  const left = [...loss];
+  const found: LossStretch[] = [];
+  while (found.length < most) {
+    let worst = { at: 0, sum: 0 };
+    for (let at = 0; at < left.length; at++) {
+      // the seconds of another part are NaN, and so is a sum with them
+      const sum = total(left, at, at + LONG);
+      if (sum > worst.sum + 1e-12) worst = { at, sum };
     }
-    // nothing left worth naming: not well above an even spread of the losses, or under 0.1 points
-    if (best < 0 || bestLoss < Math.max(NOTABLE * even, 0.001)) break;
-    // trim seconds without losses at both ends
-    let a = best;
-    let b = Math.min(loss.length, best + STRETCH) - 1;
-    while (a < b && loss[a] === 0) a++;
-    while (b > a && loss[b] === 0) b--;
-    for (let i = Math.max(0, a - STRETCH + 1); i <= b; i++) taken[i] = true;
-    out.push({
-      start: a * 1000,
-      end: (b + 1) * 1000,
-      loss: bestLoss,
-      misses: missAt.slice(a, b + 1).reduce((x, y) => x + y, 0),
-      slips: slipAt.slice(a, b + 1).reduce((x, y) => x + y, 0),
-      pattern: patternAt(d, a * 1000, (b + 1) * 1000),
-    });
+    if (worst.sum < Math.max(LEAST, usual * TIMES)) break;
+    // without what's fine at its ends
+    let [from, to] = [worst.at, Math.min(left.length, worst.at + LONG)];
+    while (!loss[from]) from++;
+    while (!loss[to - 1]) to--;
+    // the next one shouldn't end right where this begins
+    left.fill(NaN, Math.max(0, from - LONG + 1), to);
+    const [start, end] = [from * 1000, to * 1000];
+    found.push({ start, end, loss: worst.sum, misses: total(missed, from, to), slips: total(slipped, from, to), pattern: patternAt(chart, start, end) });
   }
-  return out;
+  return found;
 }
 
-/** osu!mania: the pattern most of a stretch is (ManiaMapAnalyser's seconds), else the analysis' windows. */
-export function patternAt(d: ChartData, start: number, end: number): string | null {
-  const rep = d.report;
+/** What's most in a part of an osu!mania chart. */
+export function patternAt({ report, analysis }: ChartData, start: number, end: number): string | null {
+  const { seconds, labels } = report ?? {};
+  const first = (labels && seconds && report?.start) ?? analysis.start;
+  const at = (second: number): string | null | undefined => (labels && seconds ? labels[seconds[second] ?? -1] : analysis.windows?.[second]);
   const count = new Map<string, number>();
-  if (rep?.seconds && rep.labels) {
-    const from = rep.start ?? d.analysis.start;
-    for (let t = start; t < end; t += 1000) {
-      const i = rep.seconds[Math.floor((t - from) / 1000)] ?? -1;
-      if (i >= 0 && rep.labels[i]) count.set(rep.labels[i], (count.get(rep.labels[i]) ?? 0) + 1);
-    }
-  } else if (d.analysis.windows) {
-    for (let t = start; t < end; t += 1000) {
-      const w = d.analysis.windows[Math.floor((t - d.analysis.start) / 1000)];
-      if (w) count.set(w, (count.get(w) ?? 0) + 1);
-    }
+  for (let time = start; time < end; time += 1000) {
+    const pattern = at(Math.floor((time - first) / 1000));
+    if (pattern) count.set(pattern, (count.get(pattern) ?? 0) + 1);
   }
-  let best: string | null = null;
-  let n = 0;
-  for (const [k, v] of count) if (v > n) [best, n] = [k, v];
-  return best;
+  return [...count].reduce<[string | null, number]>((best, one) => (one[1] > best[1] ? one : best), [null, 0])[0];
 }
 
-/** How the hits leaned: the mean error and the unstable rate, in real ms. */
-export function timing(js: readonly Judgement[], rate: number): Timing | null {
-  const off = js.filter((j) => !j.tail && j.result !== MISS && Number.isFinite(j.offset)).map((j) => j.offset / rate);
-  if (off.length < 10) return null;
-  const mean = off.reduce((a, b) => a + b, 0) / off.length;
-  const sd = Math.sqrt(off.reduce((a, b) => a + (b - mean) ** 2, 0) / off.length);
-  return { mean, ur: sd * 10, early: off.filter((o) => o < 0).length, late: off.filter((o) => o > 0).length };
+// ── how it was hit ──
+
+/** Null with fewer than ten hits. Where a long note is let go doesn't count. */
+export function timing(judgements: readonly Judgement[], rate: number): Timing | null {
+  const offs = judgements.filter(({ tail, result, offset }) => !tail && result !== MISS && Number.isFinite(offset)).map(({ offset }) => offset / rate);
+  if (offs.length < 10) return null;
+  const mean = total(offs) / offs.length;
+  const variance = total(offs.map((off) => (off - mean) ** 2)) / offs.length;
+  return { mean, ur: 10 * Math.sqrt(variance), early: offs.filter((off) => off < 0).length, late: offs.filter((off) => off > 0).length };
 }
 
-/** A rate worth trying next, from how the play went: faster when it was nearly perfect, slower to
- * practise when it was rough (osu!mania; null for the rest or when the play was fine). */
+/** The speed to try next in osu!mania: faster if it was almost perfect, slower if it was too hard. */
 export function rateHint(mode: number, accuracy: number, rate: number): number | null {
-  if (mode !== MANIA) return null;
-  const r = (v: number) => Math.round(v * 20) / 20;
-  if (accuracy >= 0.985 && rate < 2) return r(rate + 0.1);
-  if (accuracy < 0.93 && rate > 0.5) return r(rate - 0.1);
-  return null;
+  const step = mode !== MANIA ? 0 : accuracy >= 0.985 && rate < 2 ? 2 : accuracy < 0.93 && rate > 0.5 ? -2 : 0;
+  return step ? Math.round(rate * 20 + step) / 20 : null;
 }

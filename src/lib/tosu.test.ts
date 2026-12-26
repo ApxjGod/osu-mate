@@ -1,120 +1,82 @@
 import { describe, expect, it } from "vitest";
-import { HOLD_MAX, readTosu, STALL, StartHold, TosuClock } from "./tosu";
+import { HOLD_MAX, readTosu, StartHold, STALL, TosuClock } from "./tosu";
 
-const msg = (o: { live?: number; md5?: string; state?: number; mods?: unknown } = {}) => ({
-  state: { number: o.state ?? 2, name: "play" },
-  beatmap: { checksum: o.md5 ?? "ABC123", time: { live: o.live ?? 1000, firstObject: 0, lastObject: 0, mp3Length: 0 }, artist: "A", title: "T", version: "V" },
-  play: { mods: o.mods ?? { number: 0, name: "", array: [], rate: 1 } },
-});
+describe("a message from tosu", () => {
+  /** as small as one can be */
+  const raw = (play: object = {}, beatmap: object = {}): object => ({ state: { number: 2 }, beatmap: { checksum: "ABCDEF", time: { live: 1000 }, ...beatmap }, play });
+  const mods = (rate: number, ...array: object[]): object => raw({ mods: { rate, array } });
 
-describe("readTosu", () => {
-  it("reads the map, place and state", () => {
-    expect(readTosu(msg())).toMatchObject({ md5: "abc123", state: 2, live: 1000, rate: 1, pitch: false, artist: "A", title: "T", version: "V", paused: false, results: null });
+  it("is taken apart", () => {
+    const now = readTosu(raw(
+      { combo: { current: 40, max: 75 }, hits: { "0": 3, "300": 100, "100": 7, sliderBreaks: 2 }, healthBar: { normal: 55 }, rank: { current: "B" }, pp: { current: 12.5 } },
+      { title: "Song", isBreak: true, stats: { maxCombo: 900 } },
+    ));
+    expect(now).toMatchObject({ md5: "abcdef", state: 2, live: 1000, title: "Song", inBreak: true, mapCombo: 900, results: null });
+    expect(now?.play).toMatchObject({ combo: 40, maxCombo: 75, hits: 110, misses: 3, breaks: 2, health: 55, rank: "B", pp: 12.5 });
   });
 
-  it("reads the rate and whether the pitch goes with it", () => {
-    expect(readTosu(msg({ mods: { rate: 1.5, array: [{ acronym: "DT" }] } }))).toMatchObject({ rate: 1.5, pitch: false });
-    expect(readTosu(msg({ mods: { rate: 1.5, array: [{ acronym: "NC" }] } }))).toMatchObject({ rate: 1.5, pitch: true });
-    expect(readTosu(msg({ mods: { rate: 1.2, array: [{ acronym: "DT", settings: { adjust_pitch: true } }] } }))).toMatchObject({ pitch: true });
-    expect(readTosu(msg({ mods: { rate: 0 } }))).toMatchObject({ rate: 1 });
+  it("can have most of it missing", () => {
+    expect(readTosu(raw())).toMatchObject({ rate: 1, pitch: false, mapCombo: null, artist: "", play: { health: null, pp: null, modList: [], hits: 0 } });
   });
 
-  it("reads how the play goes", () => {
-    const m = msg();
-    Object.assign(m.play, { combo: { current: 312, max: 340 }, hits: { 0: 2, 300: 400, sliderBreaks: 1 }, healthBar: { normal: 64.5, smooth: 60 }, rank: { current: "A" } });
-    Object.assign(m.beatmap, { isBreak: true, stats: { maxCombo: 2330 } });
-    expect(readTosu(m)).toMatchObject({ mapCombo: 2330, inBreak: true, play: { combo: 312, maxCombo: 340, misses: 2, breaks: 1, hits: 402, health: 64.5, rank: "A" } });
-    expect(readTosu(msg())).toMatchObject({ mapCombo: null, inBreak: false, play: { health: null, breaks: 0, rank: "" } });
+  it("isn't one without a time", () => {
+    for (const other of [null, 3, "text", {}, { beatmap: { time: {} } }]) expect(readTosu(other)).toBeNull();
   });
 
-  it("isn't fooled by other messages", () => {
-    expect(readTosu(null)).toBeNull();
-    expect(readTosu({ beatmap: {} })).toBeNull();
-    expect(readTosu("hello")).toBeNull();
+  it("tells the speed, and if it changes how high it sounds", () => {
+    expect(readTosu(mods(1.5, { acronym: "DT" }))).toMatchObject({ rate: 1.5, pitch: false });
+    expect(readTosu(mods(1.5, { acronym: "NC" }))).toMatchObject({ pitch: true });
+    expect(readTosu(mods(0.9, { acronym: "HT", settings: { adjust_pitch: true } }))).toMatchObject({ rate: 0.9, pitch: true });
+    expect(readTosu(mods(0))).toMatchObject({ rate: 1 });
   });
 });
 
-describe("TosuClock", () => {
-  it("knows where but not that it moves from the first reading", () => {
-    const c = new TosuClock();
-    c.update(5000, 1, 0);
-    expect(c.running(10)).toBe(false);
-    expect(c.at(10)).toBe(5000);
-  });
+describe("the clock", () => {
+  const clock = new TosuClock();
 
-  it("runs on between readings, at the rate", () => {
-    const c = new TosuClock();
-    c.update(5000, 1.5, 0);
-    c.update(5150, 1.5, 100);
-    expect(c.running(200)).toBe(true);
-    expect(c.at(200)).toBeCloseTo(5150 + 100 * 1.5);
+  it("doesn't run until something moves", () => {
+    expect(clock.at(0)).toBeNaN();
+    clock.update(2000, 1.5, 0);
+    expect([clock.running(1), clock.at(50)]).toEqual([false, 2000]);
   });
-
-  it("stops when the time stops moving", () => {
-    const c = new TosuClock();
-    c.update(5000, 1, 0);
-    c.update(5100, 1, 100);
-    c.update(5100, 1, 300);
-    expect(c.running(100 + STALL + 1)).toBe(false);
-    expect(c.at(100 + STALL + 1)).toBe(5100);
+  it("goes on between two messages, as fast as the song", () => {
+    clock.update(2150, 1.5, 100);
+    expect([clock.running(140), clock.at(140)]).toEqual([true, 2210]);
+  });
+  it("stops with the song", () => {
+    clock.update(2150, 1.5, 300);
+    expect([clock.running(100 + STALL), clock.at(100 + STALL)]).toEqual([false, 2150]);
   });
 });
 
-describe("StartHold", () => {
-  it("waits through the menu's music, then for the start to move", () => {
-    const h = new StartHold();
-    h.begin(64000, 63900, 0);
-    expect(h.on).toBe(true);
-    h.update(64100, 100);
-    h.update(64900, 900);
-    expect(h.on).toBe(true);
-    // gameplay loads: back to the beginning, still for a moment
-    h.update(0, 1200);
-    h.update(0, 1300);
-    expect(h.on).toBe(true);
-    h.update(16, 1400);
-    expect(h.on).toBe(false);
-  });
+describe("the beginning of a map", () => {
+  /** Whether it's still waited for, after each of some times, which come every 100 ms. */
+  const waits = (before: number | null, ...times: number[]): boolean[] => {
+    const hold = new StartHold();
+    return times.map((live, i) => {
+      if (i) hold.update(live, i * 100);
+      else hold.begin(live, before, 0);
+      return hold.on;
+    });
+  };
 
-  it("knows lazer's lead-in below zero as the start", () => {
-    const h = new StartHold();
-    h.begin(52000, null, 0);
-    h.update(-1800, 500);
-    expect(h.on).toBe(true);
-    h.update(-1700, 600);
-    expect(h.on).toBe(false);
+  it("comes after the menu's music, and once the time goes on from there", () => {
+    expect(waits(50_000, 50_100, 50_200, 0, 0, 20)).toEqual([true, true, true, true, false]);
   });
-
-  it("isn't fooled by the preview looping back to its own point", () => {
-    const h = new StartHold();
-    h.begin(80000, null, 0);
-    h.update(52000, 200);
-    h.update(52100, 300);
-    expect(h.on).toBe(true);
+  it("can be before 0", () => {
+    expect(waits(null, 50_000, -1500, -1400)).toEqual([true, true, false]);
   });
-
-  it("starts at once when osu! is already back at the beginning", () => {
-    const h = new StartHold();
-    h.begin(0, 47000, 0);
-    h.update(0, 100);
-    expect(h.on).toBe(true);
-    h.update(30, 200);
-    expect(h.on).toBe(false);
+  it("isn't where the menu's music begins again", () => {
+    expect(waits(null, 90_000, 40_000, 40_100)).toEqual([true, true, true]);
   });
-
-  it("takes a start near the beginning as the start when there's no time from before", () => {
-    const h = new StartHold();
-    h.begin(100, null, 0);
-    h.update(100, 100);
-    expect(h.on).toBe(true);
-    h.update(250, 200);
-    expect(h.on).toBe(false);
+  it("can be there with the first message", () => {
+    expect(waits(50_000, 0, 0, 30)).toEqual([true, true, false]);
+    expect(waits(null, 200, 200, 350)).toEqual([true, true, false]);
   });
-
-  it("gives up waiting after a while", () => {
-    const h = new StartHold();
-    h.begin(64000, null, 0);
-    h.update(65000, HOLD_MAX + 1);
-    expect(h.on).toBe(false);
+  it("isn't waited for forever", () => {
+    const hold = new StartHold();
+    hold.begin(50_000, null, 0);
+    hold.update(60_000, HOLD_MAX + 1);
+    expect(hold.on).toBe(false);
   });
 });

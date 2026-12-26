@@ -7,8 +7,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { asApiError, osuCoverUrl } from "../lib/api";
 import { bpm, duration, esc, fixed, srColor, srInk } from "../lib/format";
 import { t } from "../lib/i18n";
-import { matchById, matchEvents, matchState, slotOfBeatmap, watchMatch, type Match, type MatchState, type Side } from "../lib/matches";
-import { kindInfo, kindOfSlot, modText, poolById, poolEvents, poolSlot, rateOf, slotChart, slotCodes, type Pool } from "../lib/pools";
+import { matchById, matchList, matchState, slotOfBeatmap, watchMatch, type Match, type MatchState, type Side } from "../lib/matches";
+import { kindInfo, kindOfSlot, modText, poolById, poolList, poolSlot, rateOf, slotChart, slotCodes, type Pool } from "../lib/pools";
 import { Emitter, events, store } from "../lib/store";
 import { closeAnimated, toast } from "../ui/controls";
 import { icon } from "../ui/icons";
@@ -62,8 +62,8 @@ export function initOverlay(): void {
     if (port) overlayEvents.emit("change", undefined);
   });
   const again = () => void push();
-  matchEvents.on("matches", again);
-  poolEvents.on("pools", again);
+  matchList.bus.on("changed", again);
+  poolList.bus.on("changed", again);
   events.on("library", again);
   events.on("library", () => void syncKeys());
 }

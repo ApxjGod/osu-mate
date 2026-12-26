@@ -84,7 +84,7 @@ export function aboutPage(page: Page): void {
     opens(t("Inspector"), t("WebKit's developer tools. Its Timelines show what makes osu!mate slow on this PC."), () => api.openInspector());
     opens(t("Render test"), t("A plain moving canvas in osu!mate's window with its frames per second, with or without the song that's loaded. Back to osu!mate with the button at the top."), () => {
       if (player.audio.currentSrc) sessionStorage.setItem("osu-mate.renderTestSong", player.audio.currentSrc);
-      location.href = "/canvas-test.html";
+      location.href = "/render-test.html";
     });
   }
 

@@ -1,83 +1,67 @@
-/* obs-rules.ts — when osu!mate switches OBS's scene and when it keeps a clip (docs/OBS.md, wired up
- * in views/obs-control.ts). Pure, so the rules can be tried without OBS or osu!. */
+/* obs-rules.ts: when OBS gets another scene and which tries become clips. Only the deciding is here; it's done in
+ * views/obs-control.ts. */
 import { STATE, type TosuNow } from "./tosu";
 
-/** What osu! shows, as far as scenes go. */
-export type OsuScene = "select" | "play" | "results" | "closed";
-
-export const OSU_SCENES: readonly OsuScene[] = ["select", "play", "results", "closed"];
+/** What osu! shows, as the user can have a scene for each. */
+export const OSU_SCENES = ["select", "play", "results", "closed"] as const;
+export type OsuScene = (typeof OSU_SCENES)[number];
 
 export function sceneOf(now: TosuNow | null): OsuScene {
   if (!now) return "closed";
-  if (now.state === STATE.play) return "play";
-  if (now.state === STATE.resultScreen) return "results";
-  return "select";
+  return now.state === STATE.play ? "play" : now.state === STATE.resultScreen ? "results" : "select";
 }
 
-/** ms a state has to hold before it counts: a map starting switches quickly, going back to song
- * select waits a moment (a retry from the results passes through it), osu! closing waits longer */
+/** ms osu! has to show it for that: between two maps it passes through others for a moment */
 export const HOLD: Record<OsuScene, number> = { play: 350, results: 600, select: 900, closed: 3000 };
 
-/**
- * One decision per state osu! settles in: switch to the scene set for it, unless it's on already,
- * nothing is set for it, or OBS shows a scene that isn't one of the four (a BRB scene, picked by
- * hand: left alone). A retry stays in "play", so it switches nothing; flicker shorter than HOLD
- * doesn't count.
- */
+/** Says once for each thing osu! shows what OBS should show, if anything. */
 export class SceneRules {
-  private seen: OsuScene | null = null;
-  private since = 0;
-  private done = false;
+  private shown: { scene: OsuScene; since: number; decided: boolean } | null = null;
 
-  /** The scene to switch to now, or null. `current` is OBS's (null when not known). */
-  decide(state: OsuScene, now: number, current: string | null, scenes: Record<OsuScene, string>): string | null {
-    if (state !== this.seen) {
-      this.seen = state;
-      this.since = now;
-      this.done = false;
-    }
-    if (this.done || now - this.since < HOLD[state]) return null;
-    this.done = true;
-    const target = scenes[state];
-    if (!target || current === target) return null;
-    const ours = new Set(OSU_SCENES.map((s) => scenes[s]).filter(Boolean));
-    if (current !== null && !ours.has(current)) return null;
-    return target;
+  /** `current` is OBS's scene now, null if it isn't known; `scenes` the user's for each, "" for none. */
+  decide(scene: OsuScene, now: number, current: string | null, scenes: Record<OsuScene, string>): string | null {
+    if (this.shown?.scene !== scene) this.shown = { scene, since: now, decided: false };
+    if (this.shown.decided || now - this.shown.since < HOLD[scene]) return null;
+    this.shown.decided = true;
+    // any other scene was picked by hand, such as for a break, and stays
+    const ours = !current || Object.values(scenes).includes(current);
+    return ours && scenes[scene] !== current && scenes[scene] ? scenes[scene] : null;
   }
 
-  /** Forget what was decided (the scenes were set anew, OBS came again). */
+  /** Decides again, also about what's there already. */
   reset(): void {
-    this.seen = null;
-    this.done = false;
+    this.shown = null;
   }
 }
 
-/** What a clip is kept for, the best reason first. */
+/** Why a try is worth a clip: a full combo, the best on its map, or just about passed. */
 export type ClipReason = "fc" | "best" | "close";
 
 export interface ClipFacts {
   pass: boolean;
   misses: number;
-  /** better than every pass before it on the map */
   newBest: boolean;
-  /** the least health during the try, 0–1 (null: not known) */
+  /** of 1, if it's known */
   leastHealth: number | null;
-  /** fails since the last pass on the map, before this try */
+  /** since the last pass */
   failsBefore: number;
 }
+/** a pass is a close one with less health than this at some time, or after so many fails */
+const CLOSE = { health: 0.1, fails: 3 };
 
-/** Why this try is worth a clip, with the triggers that are switched on; null: it isn't. */
-export function clipReason(f: ClipFacts, on: { fc: boolean; best: boolean; close: boolean }): ClipReason | null {
-  if (!f.pass) return null;
-  if (on.fc && f.misses === 0) return "fc";
-  if (on.best && f.newBest) return "best";
-  if (on.close && ((f.leastHealth !== null && f.leastHealth < 0.1) || f.failsBefore >= 3)) return "close";
-  return null;
+/** The best reason among those that are wanted. */
+export function clipReason({ pass, misses, newBest, leastHealth, failsBefore }: ClipFacts, wanted: Record<ClipReason, boolean>): ClipReason | null {
+  const reasons: Record<ClipReason, boolean> = {
+    fc: misses === 0,
+    best: newBest,
+    close: (leastHealth ?? 1) < CLOSE.health || failsBefore >= CLOSE.fails,
+  };
+  return (pass && (["fc", "best", "close"] as const).find((reason) => wanted[reason] && reasons[reason])) || null;
 }
 
-/** "Ready Steady [Hi-Fi] FC 2026-11-11 21-05-33" */
-export function clipName(title: string, version: string, word: string, at: Date): string {
-  const p = (n: number) => String(n).padStart(2, "0");
-  const when = `${at.getFullYear()}-${p(at.getMonth() + 1)}-${p(at.getDate())} ${p(at.getHours())}-${p(at.getMinutes())}-${p(at.getSeconds())}`;
-  return [title, version ? `[${version}]` : "", word, when].filter(Boolean).join(" ");
+/** A file's name: "Title [Version] FC 2026-12-25 21-05-33" */
+export function clipName(title: string, version: string, reason: string, at: Date): string {
+  const two = (...parts: number[]): string => parts.map((part) => `${part}`.padStart(2, "0")).join("-");
+  const when = `${two(at.getFullYear(), at.getMonth() + 1, at.getDate())} ${two(at.getHours(), at.getMinutes(), at.getSeconds())}`;
+  return [title, version && `[${version}]`, reason, when].filter(Boolean).join(" ");
 }

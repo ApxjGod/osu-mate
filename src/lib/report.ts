@@ -1,30 +1,25 @@
-/* report.ts — the system part of a performance report (the frame meter's Ctrl+Shift+F12): osu!mate's
- * version, what Linux and WebKit say about themselves (system_info), the graphics card as WebGL
- * names it, and the window. In English: reports go to the maker. The render test page builds the
- * same lines itself (canvas-test.ts runs on the website too, without osu!mate's modules). */
+/* report.ts: what this computer is, for the reports on how fast osu!mate runs. In English: they're sent to the maker. */
 import { getVersion } from "@tauri-apps/api/app";
 import { api } from "./api";
 
-/** The graphics card's name as WebGL reports it, when it says. */
+/** What the graphics card is called, if it may be known. */
 export function gpuName(): string | null {
   try {
     const gl = document.createElement("canvas").getContext("webgl");
-    const ext = gl?.getExtension("WEBGL_debug_renderer_info");
-    return (ext && gl?.getParameter(ext.UNMASKED_RENDERER_WEBGL)) || gl?.getParameter(gl.RENDERER) || null;
+    if (!gl) return null;
+    const exact = gl.getExtension("WEBGL_debug_renderer_info")?.UNMASKED_RENDERER_WEBGL;
+    return (exact && gl.getParameter(exact)) || gl.getParameter(gl.RENDERER) || null;
   } catch {
     return null;
   }
 }
 
-/** "Label: value" lines about this computer, for the top of a report. */
+/** Each as "name: value". */
 export async function systemLines(): Promise<string[]> {
-  const version = await getVersion().catch(() => "?");
-  const info = await api.systemInfo().catch(() => [] as [string, string][]);
-  const gpu = gpuName();
-  return [
-    `osu!mate: ${version}`,
-    ...info.map(([k, v]) => `${k}: ${v}`),
-    ...(gpu ? [`GPU (WebGL): ${gpu}`] : []),
-    `Screen: ${screen.width}×${screen.height} at ${devicePixelRatio}x · window ${innerWidth}×${innerHeight}`,
+  const [version, system] = await Promise.all([getVersion().catch(() => "?"), api.systemInfo().catch((): [string, string][] => [])]);
+  const all: [string, string | null][] = [
+    ["osu!mate", version], ...system, ["GPU (WebGL)", gpuName()],
+    ["Screen", `${screen.width}×${screen.height} at ${devicePixelRatio}x · window ${innerWidth}×${innerHeight}`],
   ];
+  return all.filter(([, value]) => value).map(([name, value]) => `${name}: ${value}`);
 }

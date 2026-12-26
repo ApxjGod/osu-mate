@@ -1,189 +1,146 @@
-/* goals.ts — what a goal is and how far along it is. Three kinds:
- *   skill    an osu!mania skillset (or overall) in a key mode (lib/skills.ts), e.g. Jumpstream 4K to 25.00
- *   chart    an accuracy on one difficulty, at a rate or faster, e.g. 96% at 1.10×
- *   profile  osu!'s pp or global rank in a ruleset (after the last sync)
- * Everything here is worked out from the play history; osu!mate stores the goals as they are
- * (src-tauri/src/goals.rs) and lib/goals-store.ts keeps them and marks the ones reached.
- */
+/* goals.ts: what the player wants to reach, and how far it is. A goal is one of: a skill in osu!mania (skills/) or in
+ * osu!standard (osu-standard.ts), an accuracy on a map, or pp or a rank. goals-store.ts has the player's own. */
 import { fixed, num, pct } from "./format";
-import { bestPerChart, changesChart, rateOf, SKILL_LABEL, skills, type LeftOut, type SkillSheet } from "./skills";
-import type { History, MapRow, MsdSkill, Play } from "./types";
 import { t } from "./i18n";
+import { bestPerChart, changesChart, type LeftOut, type MapIndex, rateOf, SKILL_LABEL, skills, type SkillSheet } from "./skills";
+import type { History, MapRow, MsdSkill, Play } from "./types";
 
-export const STD_SKILL_CURVE_SCALE = "map-reference-halfstar-v1" as const;
-
-export type Ruleset = "osu" | "taiko" | "fruits" | "mania";
-export const RULESETS: Ruleset[] = ["osu", "taiko", "fruits", "mania"];
-export const RULESET_LABEL: Record<Ruleset, string> = { osu: "osu!", taiko: "osu!taiko", fruits: "osu!catch", mania: "osu!mania" };
-
-/** what a skill goal measures: one of Etterna's skillsets, or overall */
+export const RULESET_LABEL = { osu: "osu!", taiko: "osu!taiko", fruits: "osu!catch", mania: "osu!mania" };
+export type Ruleset = keyof typeof RULESET_LABEL;
+export const RULESETS = Object.keys(RULESET_LABEL) as Ruleset[];
 export type GoalSkill = MsdSkill | "overall";
+
+/** How the skills in osu!standard are measured now. A goal from before that is a number of something else. */
+export const STD_SKILL_CURVE_SCALE = "map-reference-halfstar-v1";
+type OldScale = "pattern-demand-v1" | "pattern-demand-x5-v2" | "pattern-curve-136083-v3" | "pattern-reading-ratios-v4";
 
 export type GoalSpec =
   | { kind: "skill"; keys: number; skillset: GoalSkill; target: number }
-  | {
-      kind: "chart";
-      /** the library difficulty, and osu!'s id for it (plays osu! knows match on that too) */
-      map: string;
-      beatmapId?: number;
-      /** how it's called, kept for when it's gone from the library */
-      title: string;
-      version: string;
-      /** accuracy 0–1, at this rate or faster */
-      acc: number;
-      rate: number;
-    }
+  | { kind: "osu-skill"; skillset: string; label: string; target: number; scale?: OldScale | typeof STD_SKILL_CURVE_SCALE }
   | { kind: "profile"; ruleset: Ruleset; metric: "pp" | "rank"; target: number }
-  /** an osu!standard skillset (lib/osu-standard); `label` is kept so the title reads without the model */
-  | { kind: "osu-skill"; skillset: string; label: string; target: number; scale?: "pattern-demand-v1" | "pattern-demand-x5-v2" | "pattern-curve-136083-v3" | "pattern-reading-ratios-v4" | typeof STD_SKILL_CURVE_SCALE };
-
-/** Whether a goal belongs to the osu!standard tab: a standard skillset, or an osu! (standard)
- * profile pp/rank goal. Everything else (mania skills, charts, other rulesets' pp/rank) is mania's. */
-export const isStdGoal = (g: GoalSpec): boolean => g.kind === "osu-skill" || (g.kind === "profile" && g.ruleset === "osu");
+  /** so much accuracy (of 1) at this rate or a faster one; with the names, as the map can be deleted */
+  | { kind: "chart"; map: string; beatmapId?: number; title: string; version: string; acc: number; rate: number };
 
 export type Goal = GoalSpec & {
   id: string;
   /** unix ms */
   created: number;
-  /** where it stood when the goal was set (null: nowhere yet) */
-  start: number | null;
-  /** when it was reached (unix ms) */
   done?: number;
+  /** what it was then */
+  start: number | null;
 };
 
-/** What a goal is measured against. */
+const isRank = (goal: GoalSpec): boolean => goal.kind === "profile" && goal.metric === "rank";
+const targetOf = (goal: GoalSpec): number => (goal.kind === "chart" ? goal.acc : goal.target);
+
+/** Kept, but not shown: it can't be measured any more. The oldest were for a pattern instead of a skillset. */
+export const isRetired = (goal: GoalSpec): boolean =>
+  goal.kind === "osu-skill" ? goal.scale !== STD_SKILL_CURVE_SCALE : goal.kind === "skill" && !goal.skillset;
+/** It belongs to osu!standard's skills, all others to osu!mania's. */
+export const isStdGoal = (goal: GoalSpec): boolean => goal.kind === "osu-skill" || (goal.kind === "profile" && goal.ruleset === "osu");
+
+// ── where it is now ──
+
+/** What it's measured with. */
 export interface GoalContext {
   plays: Play[];
   maps: MapRow[];
-  mapIndex: (id: string | undefined) => number | undefined;
+  mapIndex: MapIndex;
   stats: History["stats"];
-  /** the skills in a key mode (worked out once per context) */
   skillsFor(keys: number): SkillSheet;
 }
-
-/** Skill goals from before the skills were Etterna's (a pattern in stars, no skillset) aren't
- * measured any more; they stay stored but aren't shown. */
-export const isRetired = (g: GoalSpec): boolean =>
-  (g.kind === "skill" && !(g as { skillset?: string }).skillset)
-  // Old targets are kept in storage, but cannot be compared to nonlinear averages of plays.
-  || (g.kind === "osu-skill" && g.scale !== STD_SKILL_CURVE_SCALE);
-
-/** A skill goal's skill in a sheet. */
-export const skillIn = (sheet: SkillSheet, skillset: GoalSkill): number | null =>
-  skillset === "overall" ? sheet.overall : (sheet.skills.find((s) => s.skillset === skillset)?.value ?? null);
-
-/** "Overall", "Jumpstream", … */
-export const skillName = (skillset: GoalSkill): string => (skillset === "overall" ? "Overall" : SKILL_LABEL[skillset]);
-
-export function goalContext(h: Pick<History, "plays" | "stats">, maps: MapRow[], mapIndex: GoalContext["mapIndex"], leftOut?: LeftOut): GoalContext {
-  const cache = new Map<number, SkillSheet>();
+export function goalContext({ plays, stats }: Pick<History, "plays" | "stats">, maps: MapRow[], mapIndex: MapIndex, leftOut?: LeftOut): GoalContext {
+  const sheets = new Map<number, SkillSheet>();
   return {
-    plays: h.plays,
-    maps,
-    mapIndex,
-    stats: h.stats,
+    plays, maps, mapIndex, stats,
     skillsFor(keys) {
-      let s = cache.get(keys);
-      if (!s) cache.set(keys, (s = skills(bestPerChart(h.plays, mapIndex, maps, keys, { leftOut }))));
-      return s;
+      const sheet = sheets.get(keys) ?? skills(bestPerChart(plays, mapIndex, maps, keys, { leftOut }));
+      sheets.set(keys, sheet);
+      return sheet;
     },
   };
 }
 
-/** The best accuracy on a difficulty: passes at the rate or faster, without mods that change it. */
-export function bestAcc(plays: Play[], spec: Pick<Extract<GoalSpec, { kind: "chart" }>, "map" | "beatmapId" | "rate">): number | null {
-  let best: number | null = null;
-  for (const p of plays) {
-    if (p.map !== spec.map && !(spec.beatmapId !== undefined && p.beatmapId === spec.beatmapId)) continue;
-    if (p.failed || changesChart(p) || rateOf(p) < spec.rate - 1e-6) continue;
-    if (best === null || p.acc > best) best = p.acc;
-  }
-  return best;
+export const skillIn = ({ overall, skills: list }: SkillSheet, wanted: GoalSkill): number | null =>
+  wanted === "overall" ? overall : list.find(({ skillset }) => skillset === wanted)?.value ?? null;
+
+/** The best accuracy on a map; null without a pass that counts. Another map with the same id at osu! is the same. */
+export function bestAcc(plays: Play[], { map, beatmapId, rate }: Pick<Extract<GoalSpec, { kind: "chart" }>, "map" | "beatmapId" | "rate">): number | null {
+  const passes = plays.filter((play) =>
+    (play.map === map || (beatmapId !== undefined && play.beatmapId === beatmapId)) && !play.failed && !changesChart(play) && rateOf(play) > rate - 1e-6);
+  return passes.length ? Math.max(...passes.map(({ acc }) => acc)) : null;
 }
 
-/** Where a goal stands now; null when there's nothing to go by yet. */
-export function goalNow(goal: GoalSpec, ctx: GoalContext): number | null {
-  switch (goal.kind) {
-    case "skill":
-      return skillIn(ctx.skillsFor(goal.keys), goal.skillset);
-    case "chart":
-      return bestAcc(ctx.plays, goal);
-    case "profile": {
-      const s = ctx.stats[goal.ruleset];
-      const v = goal.metric === "pp" ? s?.pp : s?.rank;
-      // osu! says rank 0 / null for players without one
-      return v ? v : null;
-    }
-    // osu!standard skills aren't in the mania context: the standard tab works these out itself
-    case "osu-skill":
-      return null;
-  }
+/** Null if there's nothing to say yet. What osu!standard's skills are is only known where they're shown. */
+export function goalNow(goal: GoalSpec, context: GoalContext): number | null {
+  if (goal.kind === "skill") return skillIn(context.skillsFor(goal.keys), goal.skillset);
+  if (goal.kind === "chart") return bestAcc(context.plays, goal);
+  // 0 is osu!'s way to say there's none
+  return goal.kind === "profile" ? context.stats[goal.ruleset]?.[goal.metric] || null : null;
 }
-
-const targetOf = (goal: GoalSpec): number => (goal.kind === "chart" ? goal.acc : goal.target);
-/** a lower number is better */
-const lowerIsBetter = (goal: GoalSpec): boolean => goal.kind === "profile" && goal.metric === "rank";
 
 export function isReached(goal: GoalSpec, now: number | null): boolean {
   if (now === null) return false;
-  const target = targetOf(goal);
-  return lowerIsBetter(goal) ? now <= target : now >= target - 1e-9;
+  return isRank(goal) ? now <= targetOf(goal) : now > targetOf(goal) - 1e-9;
 }
 
-/** How far from where it started to the target, 0–1. */
+/** Of 1. From where it was when the goal was set; for pp and ranks from a bit below the target, or one that was
+ * set close to it would look as if there was nothing yet. */
 export function progress(goal: Goal, now: number | null): number {
   if (goal.done || isReached(goal, now)) return 1;
   if (now === null) return 0;
   const target = targetOf(goal);
-  // a little way off the target (rank: from twice the target)
-  const base = goal.kind === "chart" ? Math.max(0, target - 0.1) : lowerIsBetter(goal) ? target * 2 : target * 0.8;
-  // skills/charts show how far you've come since setting the goal; pp/rank show nearness to the
-  // target, so a goal set just above where you already are doesn't read as empty
-  const start = goal.kind === "profile" ? base : (goal.start ?? base);
-  if (lowerIsBetter(goal)) {
-    // ranks move in proportions: #20,000 → #10,000 is as far as #2,000 → #1,000
-    const [s, t, n] = [start, target, now].map((v) => Math.log(Math.max(1, v)));
-    return s <= t ? 0 : clamp01((s - n) / (s - t));
+  if (isRank(goal)) {
+    // from 20,000 to 10,000 it's as far as from 2,000 to 1,000, and it begins at twice the rank
+    return share(Math.log2((target * 2) / now));
   }
-  return start >= target ? 0 : clamp01((now - start) / (target - start));
+  const below = goal.kind === "chart" ? target - 0.1 : target * 0.8;
+  const start = (goal.kind === "profile" ? null : goal.start) ?? Math.max(0, below);
+  return start < target ? share((now - start) / (target - start)) : 0;
 }
+const share = (value: number): number => Math.min(1, Math.max(0, value));
 
-const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
-
-/** A target a step beyond where things are now, for a skill, a chart's accuracy, pp or a rank. */
+/** A target for a new goal: one step more than it is. */
 export function suggestTarget(what: "skill" | "osu-skill" | "chart" | "pp" | "rank", now: number | null): number {
-  if (what === "osu-skill") return now === null ? 5 : Math.ceil((now + Math.max(0.5, now * 0.05)) * 100) / 100;
-  if (what === "skill") return now === null ? 15 : Math.ceil((now + 0.5) * 2) / 2;
-  if (what === "chart") return now === null || now < 0.955 ? 0.96 : Math.min(1, Math.ceil((now + 0.005) * 200) / 200);
-  if (what === "rank") return now === null ? 100_000 : roundSig(now * 0.8);
-  return now === null ? 1000 : Math.ceil((now + 50) / 100) * 100;
+  /** the next one that can be divided by `step` */
+  const up = (value: number, parts: number): number => Math.ceil(value * parts) / parts;
+  switch (what) {
+    case "skill": return now === null ? 15 : up(now + 0.5, 2);
+    case "osu-skill": return now === null ? 5 : up(now + Math.max(0.5, now / 20), 100);
+    case "chart": return now === null || now < 0.955 ? 0.96 : Math.min(1, up(now + 0.005, 200));
+    case "pp": return now === null ? 1000 : up(now + 50, 0.01);
+    case "rank": return now === null ? 100_000 : roundRank(now * 0.8);
+  }
+}
+/** 12,345 is 12,000 */
+function roundRank(rank: number): number {
+  const digits = Math.floor(Math.log10(Math.max(1, rank)));
+  const step = 10 ** Math.max(0, digits - 1);
+  return Math.max(1, Math.floor(rank / step) * step);
 }
 
-/** Two significant digits, down: 12,345 → 12,000. */
-const roundSig = (v: number) => {
-  const p = Math.pow(10, Math.max(0, Math.floor(Math.log10(v)) - 1));
-  return Math.max(1, Math.floor(v / p) * p);
-};
+// ── in words ──
 
-/* ---------- words ---------- */
+export const skillName = (skillset: GoalSkill): string => (skillset === "overall" ? "Overall" : SKILL_LABEL[skillset]);
 
-/** "Jumpstream 4K", "Hours [Feru's HD]", "osu!mania pp" */
 export function goalTitle(goal: GoalSpec): string {
-  if (goal.kind === "skill") return `${skillName(goal.skillset)} ${goal.keys}K`;
-  if (goal.kind === "osu-skill") return `${goal.label} · osu!standard`;
-  if (goal.kind === "chart") return `${goal.title} [${goal.version}]`;
-  return goal.metric === "pp" ? `${RULESET_LABEL[goal.ruleset]} pp` : t("{ruleset} rank", { ruleset: RULESET_LABEL[goal.ruleset] });
+  switch (goal.kind) {
+    case "skill": return `${skillName(goal.skillset)} ${goal.keys}K`;
+    case "osu-skill": return `${goal.label} · osu!standard`;
+    case "chart": return `${goal.title} [${goal.version}]`;
+    case "profile": {
+      const ruleset = RULESET_LABEL[goal.ruleset];
+      return isRank(goal) ? t("{ruleset} rank", { ruleset }) : `${ruleset} pp`;
+    }
+  }
 }
-
-/** A value of the goal's kind: "25.00", "96.00%", "1,500pp", "#10,000". */
-export function goalValue(goal: GoalSpec, v: number): string {
-  if (goal.kind === "skill" || goal.kind === "osu-skill") return fixed(v, 2);
-  if (goal.kind === "chart") return pct(v);
-  return goal.metric === "pp" ? `${num(Math.round(v))}pp` : `#${num(Math.round(v))}`;
+/** A number as it's written for this goal: "25.00", "96.00%", "1,500pp" or "#10,000". */
+export function goalValue(goal: GoalSpec, value: number): string {
+  if (goal.kind === "chart") return pct(value);
+  if (goal.kind !== "profile") return fixed(value, 2);
+  return isRank(goal) ? `#${num(Math.round(value))}` : `${num(Math.round(value))}pp`;
 }
-
-/** The target in words: "25.00", "96.00% at 1.10× or faster". */
 export function goalTarget(goal: GoalSpec): string {
-  if (goal.kind === "chart") return goal.rate !== 1 ? t("{acc} at {rate}× or faster", { acc: pct(goal.acc), rate: fixed(goal.rate, 2) }) : pct(goal.acc);
-  return goalValue(goal, goal.target);
+  const target = goalValue(goal, targetOf(goal));
+  return goal.kind === "chart" && goal.rate !== 1 ? t("{acc} at {rate}× or faster", { acc: target, rate: fixed(goal.rate, 2) }) : target;
 }

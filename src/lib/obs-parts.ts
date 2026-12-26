@@ -1,124 +1,101 @@
-/* obs-parts.ts — what osu!mate's window tells the OBS pages (docs/OBS.md), part by part: sent with
- * `obs_part` (src-tauri/src/overlay.rs), heard by the pages as server-sent events (src/obs/link.ts).
- * Each part is replaced whole when it changes. */
-import type { Attempt } from "./attempts";
-import { progress, stopSpot, tally } from "./attempts";
+/* obs-parts.ts: what the pages for OBS (src/obs) are told by the app, in parts that are each sent anew when they
+ * change. Most come from the window (views/obs-feed.ts, by way of src-tauri/src/overlay.rs); the keys and the
+ * pulse come from Rust. docs/OBS.md describes them for others. */
+import { type Attempt, progress, stopSpot, tally } from "./attempts";
 import type { HudPrefs } from "./hud-layout";
 import { SESSION_GAP } from "./live";
 import type { VisPrefs } from "./types";
 
-export type PartName = "config" | "map" | "tries" | "player" | "session" | "cue" | "keymap" | "keys" | "heart";
+/** Null for a part there's nothing of. */
+export type Parts = {
+  [Name in keyof Told]: Told[Name] | null;
+};
+interface Told {
+  config: ObsConfig;
+  map: ObsMap;
+  tries: ObsTries;
+  player: ObsPlayer;
+  session: ObsSession;
+  cue: ObsCue;
+  keymap: ObsKeymap;
+  keys: ObsKeys;
+  heart: ObsHeart;
+}
+export type PartName = keyof Parts;
 
 export interface ObsConfig {
-  /** tosu's websocket */
+  /** where tosu is */
   tosu: string;
   lang: "en" | "de";
-  /** osu!mate's accent, for a page without a cover */
   accent: string;
-  vis: VisPrefs;
   reduceMotion: boolean;
-  /** the live overlay's parts, where each sits */
+  vis: VisPrefs;
   hud: HudPrefs;
 }
 
-/** A best on a map, from the plays osu!mate knows. */
-export interface ObsBest {
-  accuracy: number;
-  rank: string | null;
-  pp: number | null;
-  score: number;
-}
-
-/** The difficulty osu! is on. */
-export interface ObsMap {
-  md5: string;
-  /** the library's difficulty, null when it isn't there (then only what tosu says) */
-  id: string | null;
+/** Of a map or a song. The files are by their keys, under /obs/art and /obs/audio; beats and kiai are ms. */
+interface Song {
   title: string;
   artist: string;
   version: string;
-  creator: string;
-  /** 0 osu!, 1 taiko, 2 catch, 3 mania */
-  mode: number;
-  keys: number | null;
-  /** the background's file key (served as /obs/art/<width>/<key>) */
   bg: string | null;
-  /** the song's file key (/obs/audio/<key>) */
   audio: string | null;
-  /** beats and kiai, song ms (lib/vis/beat) */
   beats: number[];
   kiai: number[];
-  /** stars at 1×, at 1.5× and at 0.75× */
+}
+
+/** The map that's on in osu!. */
+export interface ObsMap extends Song {
+  md5: string;
+  /** in the library; null if it isn't */
+  id: string | null;
+  creator: string;
+  mode: number;
+  /** in osu!mania */
+  keys: number | null;
+  dan: string | null;
+  /** what there's most of first */
+  patterns: string[];
+  /** and with Double Time and Half Time */
   sr: number | null;
   srDt: number | null;
   srHt: number | null;
   bpm: number;
-  /** ms at 1× */
+  /** ms */
   length: number;
-  /** mania: the dan as a short text ("Dan 7", "Reform 3") */
-  dan: string | null;
-  /** what the chart is made of, most first */
-  patterns: string[];
   best: ObsBest | null;
 }
+export interface ObsBest {
+  score: number;
+  accuracy: number;
+  rank: string | null;
+  pp: number | null;
+}
 
-/** Your tries at the map osu! is on (lib/attempts), as the pages show them. */
+/** The song in osu!mate, for when osu! doesn't play. */
+export interface ObsPlayer extends Song {
+  playing: boolean;
+  rate: number;
+  /** it was at `pos` s at `at`, unix ms */
+  pos: number;
+  at: number;
+}
+
+/** Everything tried on the map. Places are of 1. */
 export interface ObsTries {
   md5: string;
   count: number;
   passes: number;
   fails: number;
   left: number;
-  /** where the tries that didn't pass ended, 0–1 of the way through */
+  /** where those without a pass ended */
   ends: number[];
-  /** the furthest any try got, 0–1 (1 once passed); null without tries */
   furthest: number | null;
-  /** where most tries ended, song ms, and how many; null without such a place */
+  /** the part most end in, ms */
   spot: { a: number; b: number; stops: number } | null;
-  /** tries since the last pass (all of them when there's none) */
+  /** tries since the last pass */
   sincePass: number;
-  /** the best pass among them */
   best: ObsBest | null;
-}
-
-/** osu!mate's own player (followed when osu! isn't playing anything: music in a BRB scene). */
-export interface ObsPlayer {
-  playing: boolean;
-  /** when `pos` was true, unix ms */
-  at: number;
-  /** seconds of the song */
-  pos: number;
-  rate: number;
-  title: string;
-  artist: string;
-  version: string;
-  bg: string | null;
-  audio: string | null;
-  beats: number[];
-  kiai: number[];
-}
-
-/** One try in the session. */
-export interface ObsSessionTry {
-  md5: string;
-  /** unix ms */
-  at: number;
-  outcome: Attempt["outcome"];
-  /** 0–1 how far it got */
-  got: number;
-}
-
-/** A play worth showing in the session card. */
-export interface ObsSessionPlay {
-  title: string;
-  version: string;
-  bg: string | null;
-  rank: string | null;
-  accuracy: number;
-  pp: number | null;
-  /** better than everything before it on the map */
-  best: boolean;
-  fc: boolean;
 }
 
 export interface ObsSession {
@@ -128,99 +105,86 @@ export interface ObsSession {
   passes: number;
   fails: number;
   left: number;
-  /** every try, oldest first (at most the last 400) */
-  line: ObsSessionTry[];
-  top: ObsSessionPlay[];
-  /** the map that took the most tries */
-  costly: { title: string; version: string; bg: string | null; tries: number; fails: number; minutes: number; passed: boolean } | null;
   clips: number;
+  /** the last ones, the first of them first */
+  line: ObsSessionTry[];
+  /** the best plays */
+  top: ObsSessionPlay[];
+  /** the map that was tried most */
+  costly: { title: string; version: string; bg: string | null; tries: number; fails: number; minutes: number; passed: boolean } | null;
+}
+export interface ObsSessionTry {
+  md5: string;
+  at: number;
+  outcome: Attempt["outcome"];
+  /** how far, of 1 */
+  got: number;
+}
+export interface ObsSessionPlay {
+  title: string;
+  version: string;
+  bg: string | null;
+  rank: string | null;
+  accuracy: number;
+  pp: number | null;
+  fc: boolean;
+  /** the best on the map so far */
+  best: boolean;
 }
 
-/** Something to show right now (a button in Settings): `n` goes up with each. */
+/** Something that's to be shown at once; the number is another one each time. */
 export interface ObsCue {
   n: number;
   kind: "card" | "session";
 }
 
-/** lazer's key bindings as the key overlay reads them (src-tauri/src/keys.rs). Sent by osu!mate
- * itself, not the window. */
+/** Which keys play osu!. A key is its number on the keyboard. */
 export interface ObsKeymap {
-  /** "ruleset/variant" ("mania/4", "taiko/0", "fruits/0", "osu/0") → per action (a column) the
-   * keys that play it, by where they are on the keyboard (scan codes) */
+  /** by "mania/4", "taiko/0" and so on: for each column or button its keys */
   map: Record<string, number[][]>;
-  /** what each of those keys is called on this keyboard */
   names: Record<string, string>;
 }
-
-/** The keys held right now and how often each was pressed since the key overlay came on. */
 export interface ObsKeys {
   down: number[];
+  /** how often each was pressed */
   count: Record<string, number>;
 }
-
-/** The pulse from a heart rate monitor (src-tauri/src/heart.rs), sent by osu!mate itself with each
- * reading; null while there's none. */
 export interface ObsHeart {
   bpm: number;
-  /** the strap touches skin (when it says) */
   contact: boolean | null;
-  /** when it came, Unix ms */
   at: number;
 }
 
-export type Parts = {
-  config: ObsConfig | null;
-  map: ObsMap | null;
-  tries: ObsTries | null;
-  player: ObsPlayer | null;
-  session: ObsSession | null;
-  cue: ObsCue | null;
-  keymap: ObsKeymap | null;
-  keys: ObsKeys | null;
-  heart: ObsHeart | null;
-};
+// ── the parts that are worked out ──
 
-/** Your tries at a map as the pages show them (`list` newest first or not, any order). */
-export function triesPart(md5: string, list: readonly Attempt[]): ObsTries {
-  const tries = [...list].sort((a, b) => a.started - b.started);
-  const n = tally(tries);
-  const ends = tries
-    .filter((a) => a.outcome !== "pass")
-    .map((a) => progress(a))
-    .filter((p): p is number => p !== null);
-  const last = tries.map((a) => a.outcome).lastIndexOf("pass");
-  const spot = stopSpot(tries, Math.ceil(Math.max(0, ...tries.map((a) => a.lastObject ?? a.reached)) / 1000) + 1);
-  const passes = tries.filter((a) => a.outcome === "pass");
-  const top = passes.reduce<Attempt | null>((b, a) => (!b || better(a, b) ? a : b), null);
+/** More pp is better, or the higher score where it isn't known. */
+export function better(one: Pick<Attempt, "pp" | "score">, than: Pick<Attempt, "pp" | "score">): boolean {
+  const more = (one.pp !== null && than.pp !== null && one.pp - than.pp) || one.score - than.score;
+  return more > 0;
+}
+
+export function triesPart(md5: string, all: readonly Attempt[]): ObsTries {
+  const tries = [...all].sort((a, b) => a.started - b.started);
+  const { tries: count, pass, fail, left, furthest } = tally(tries);
+  const passed = tries.filter(({ outcome }) => outcome === "pass");
+  const top = passed.length ? passed.reduce((best, one) => (better(one, best) ? one : best)) : null;
+  const longest = Math.max(0, ...tries.map(({ lastObject, reached }) => lastObject ?? reached));
+  const spot = stopSpot(tries, Math.ceil(longest / 1000) + 1);
   return {
-    md5,
-    count: n.tries,
-    passes: n.pass,
-    fails: n.fail,
-    left: n.left,
-    ends,
-    furthest: n.furthest,
-    spot: spot ? { a: spot.section.a, b: spot.section.b, stops: spot.stops } : null,
-    sincePass: last < 0 ? tries.length : tries.length - 1 - last,
-    best: top ? { accuracy: top.accuracy, rank: top.rank, pp: top.pp, score: top.score } : null,
+    md5, count, left, furthest, passes: pass, fails: fail,
+    ends: tries.filter(({ outcome }) => outcome !== "pass").map(progress).filter((got) => got !== null),
+    spot: spot && { ...spot.section, stops: spot.stops },
+    sincePass: count - 1 - tries.findLastIndex(({ outcome }) => outcome === "pass"),
+    best: top && { score: top.score, accuracy: top.accuracy, rank: top.rank, pp: top.pp },
   };
 }
 
-/** Where the session began: the first try after the last hour without one (as on Home), not
- * before `from` ("New session"). No try for an hour: a new session starts now. */
+/** When the session began: at the first try with no long pause since. `from`: when a new one was wanted. */
 export function sessionStartOf(tries: readonly Pick<Attempt, "started" | "ended">[], now: number, from = 0): number {
-  const list = [...tries].sort((a, b) => b.started - a.started);
-  if (!list.length || now - list[0].ended >= SESSION_GAP) return Math.max(now, from);
-  let start = list[0].started;
-  for (let i = 1; i < list.length; i++) {
-    if (start - list[i].ended >= SESSION_GAP) break;
-    start = list[i].started;
+  let start = now;
+  for (const { started, ended } of [...tries].sort((a, b) => b.started - a.started)) {
+    if (start - ended >= SESSION_GAP) break;
+    start = started;
   }
-  return Math.max(start, from);
-}
-
-/** `a` beats `b`: more pp when both have them, else the higher score. */
-export function better(a: Pick<Attempt, "pp" | "score">, b: Pick<Attempt, "pp" | "score">): boolean {
-  if (a.pp !== null && b.pp !== null && a.pp !== b.pp) return a.pp > b.pp;
-  return a.score > b.score;
+  return Math.max(from, start);
 }

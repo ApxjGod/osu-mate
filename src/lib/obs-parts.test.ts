@@ -2,90 +2,41 @@ import { describe, expect, it } from "vitest";
 import type { Attempt } from "./attempts";
 import { better, sessionStartOf, triesPart } from "./obs-parts";
 
-const MD5 = "174589aaaaaaaaaaaaaaaaaaaaaaaaaa";
-const MIN = 60_000;
+const MINUTE = 60_000;
 
-let at = 1_000_000;
-/** a try at MD5 (first note at 0, last at 100 s), a minute after the one before */
-function attempt(p: Partial<Attempt>): Attempt {
-  at += MIN;
-  return {
-    md5: MD5,
-    mode: 3,
-    client: "lazer",
-    started: at,
-    ended: at + 30_000,
-    outcome: "fail",
-    reached: 0,
-    failedAt: null,
-    firstObject: 0,
-    lastObject: 100_000,
-    accuracy: 0.95,
-    score: 500_000,
-    maxCombo: 100,
-    misses: 5,
-    missesAt: [],
-    mods: "",
-    rate: 1,
-    pp: null,
-    scoreId: null,
-    rank: null,
-    ...p,
-  };
-}
+describe("the tries on a map", () => {
+  /** One after another, on a map of 100 s. */
+  const tries = ([
+    ["fail", 30_000, { missesAt: [28_500, 29_400] }], ["quit", 10_000, {}], ["fail", 31_000, { missesAt: [29_800, 30_600] }],
+    ["pass", 100_000, { accuracy: 0.97, score: 8, pp: 210, rank: "S" }], ["pass", 100_000, { accuracy: 0.99, score: 9, pp: 205, rank: "S" }], ["fail", 50_000, {}],
+  ] as const).map(([outcome, reached, more], i) => ({
+    md5: "m", started: i * MINUTE, outcome, reached, failedAt: outcome === "fail" ? reached : null, firstObject: 0, lastObject: 100_000, missesAt: [], ...more,
+  }) as unknown as Attempt);
 
-describe("tries at a map", () => {
-  const tries = [
-    attempt({ outcome: "fail", reached: 30_000, failedAt: 30_000, missesAt: [28_500, 29_400] }),
-    attempt({ outcome: "quit", reached: 10_000 }),
-    attempt({ outcome: "fail", reached: 31_000, failedAt: 31_000, missesAt: [29_800, 30_600] }),
-    attempt({ outcome: "pass", reached: 100_000, accuracy: 0.97, score: 800_000, pp: 210, rank: "S", misses: 2 }),
-    attempt({ outcome: "pass", reached: 100_000, accuracy: 0.96, score: 790_000, pp: 205, rank: "A", misses: 4 }),
-    attempt({ outcome: "fail", reached: 50_000, failedAt: 50_000 }),
-  ];
-
-  it("counts them, in any order", () => {
-    const part = triesPart(MD5, [...tries].reverse());
-    expect(part).toMatchObject({ md5: MD5, count: 6, passes: 2, fails: 3, left: 1, furthest: 1, sincePass: 1 });
-    // where the ones that didn't pass ended, oldest first
-    expect(part.ends).toEqual([0.3, 0.1, 0.31, 0.5]);
+  it("are counted, whatever their order", () => {
+    expect(triesPart("m", [...tries].reverse())).toEqual({
+      md5: "m", count: 6, passes: 2, fails: 3, left: 1, furthest: 1, sincePass: 1, ends: [0.3, 0.1, 0.31, 0.5],
+      spot: { a: 26_000, b: 32_000, stops: 2 }, best: { accuracy: 0.97, rank: "S", pp: 210, score: 8 },
+    });
   });
-
-  it("finds the part most tries ended at", () => {
-    expect(triesPart(MD5, tries).spot).toEqual({ a: 26_000, b: 32_000, stops: 2 });
+  it("can be without a pass, or none at all", () => {
+    expect(triesPart("m", tries.slice(0, 3))).toMatchObject({ best: null, sincePass: 3, furthest: 0.31 });
+    expect(triesPart("m", [])).toMatchObject({ count: 0, furthest: null, spot: null, sincePass: 0 });
   });
-
-  it("keeps the best pass", () => {
-    expect(triesPart(MD5, tries).best).toEqual({ accuracy: 0.97, rank: "S", pp: 210, score: 800_000 });
-    expect(triesPart(MD5, tries.slice(0, 3)).best).toBeNull();
-  });
-
-  it("weighs pp first, then score", () => {
-    expect(better({ pp: 200, score: 1 }, { pp: 190, score: 999 })).toBe(true);
-    expect(better({ pp: null, score: 2 }, { pp: 300, score: 1 })).toBe(true);
-    expect(better({ pp: 200, score: 1 }, { pp: 200, score: 2 })).toBe(false);
+  it("are better with more pp, or a higher score", () => {
+    const is = (pp: number | null, score: number, thanPp: number | null, thanScore: number) => better({ pp, score }, { pp: thanPp, score: thanScore });
+    expect([is(200, 1, 190, 9), is(null, 2, 300, 1), is(200, 1, 200, 2), is(200, 1, 200, 1)]).toEqual([true, true, false, false]);
   });
 });
 
 describe("the session", () => {
-  const now = 10_000 * MIN;
-  const tryAt = (min: number) => ({ started: now - min * MIN, ended: now - min * MIN + 2 * MIN });
-
-  it("starts now after an hour without a try", () => {
-    expect(sessionStartOf([], now)).toBe(now);
-    expect(sessionStartOf([tryAt(63)], now)).toBe(now);
+  const now = 1e9;
+  /** Tries of two minutes that began so many minutes ago. */
+  const start = (ago: number[], from?: number): number =>
+    (now - sessionStartOf(ago.map((minutes) => ({ started: now - minutes * MINUTE, ended: now - (minutes - 2) * MINUTE })), now, from === undefined ? 0 : now - from * MINUTE)) / MINUTE;
+  it("begins after an hour without a try", () => {
+    expect([start([]), start([63]), start([5, 50, 100, 200])]).toEqual([0, 0, 100]);
+    expect(start([200, 100, 50, 5])).toBe(100);
   });
-
-  it("reaches back to the last hour-long pause", () => {
-    // pauses of 48 minutes keep it going, 98 minutes end the one before
-    const tries = [300, 200, 150, 100, 50, 5].map(tryAt);
-    expect(sessionStartOf(tries, now)).toBe(now - 200 * MIN);
-    expect(sessionStartOf([...tries].reverse(), now)).toBe(now - 200 * MIN);
-  });
-
-  it("starts no earlier than New session", () => {
-    const tries = [100, 50, 5].map(tryAt);
-    expect(sessionStartOf(tries, now, now - 60 * MIN)).toBe(now - 60 * MIN);
-    expect(sessionStartOf(tries, now, now - 500 * MIN)).toBe(now - 100 * MIN);
-  });
+  it("or when it was begun by hand", () => expect([start([100, 50, 5], 60), start([100, 50, 5], 500)]).toEqual([60, 100]));
 });

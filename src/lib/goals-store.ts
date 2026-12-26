@@ -1,98 +1,94 @@
-/* goals-store.ts — the player's goals: loaded once, saved through osu!mate (src-tauri/src/goals.rs),
- * and checked whenever the plays or the library change. A goal that's been reached is marked with
- * the time and stays done, whatever happens to the numbers after. */
+/* goals-store.ts: the player's goals (goals.ts). They're looked at again whenever there are new plays; one that's
+ * reached stays that way, even if the number goes down again. */
 import { api, asApiError } from "./api";
-import { goalContext, goalNow, goalTarget, goalTitle, isReached, isRetired, STD_SKILL_CURVE_SCALE, type Goal, type GoalContext, type GoalSpec } from "./goals";
+import { type Goal, goalContext, type GoalContext, goalNow, type GoalSpec, goalTarget, goalTitle, isReached, isRetired, STD_SKILL_CURVE_SCALE } from "./goals";
 import { historyEvents, historyNow, loadHistory, mapIndexOf } from "./history";
-import { Emitter, events, store } from "./store";
-import { leftOutNow } from "./skills-left-out";
-import { toast } from "../ui/controls";
 import { t } from "./i18n";
+import { leftOutNow } from "./skills-left-out";
+import { Emitter, events, store } from "./store";
+import { toast } from "../ui/controls";
 
-export const goalEvents = new Emitter<{ goals: Goal[]; /** a goal was reached: what to say */ reached: string }>();
+/** `reached`: what to say about it */
+export const goalEvents = new Emitter<{ goals: Goal[]; reached: string }>();
 
 let goals: Goal[] | null = null;
 let loading: Promise<Goal[]> | null = null;
 let started = false;
 
+/** Null until they're loaded. */
 export const goalsNow = (): Goal[] | null => goals;
+function change(next: Goal[]): void {
+  goals = next;
+  goalEvents.emit("goals", next);
+}
+const complain = (doing: string) => (error: unknown): void => console.warn(`[goals] ${doing}:`, asApiError(error).message);
 
 export function loadGoals(): Promise<Goal[]> {
-  loading ??= api.getGoals().then(
-    (g) => {
-      const kept = g.filter((x) => !isRetired(x));
-      goals = kept;
-      goalEvents.emit("goals", kept);
-      check();
-      return kept;
-    },
-    (e) => {
-      loading = null;
-      throw e;
-    },
-  );
+  loading ??= api.getGoals().then((all) => {
+    change(all.filter((goal) => !isRetired(goal)));
+    look();
+    return goals!;
+  }).catch((error: unknown) => {
+    // the next one who asks tries again
+    loading = null;
+    throw error;
+  });
   return loading;
 }
 
-/** What goals are measured against right now; null until the plays and the library are there. */
+/** Null as long as the plays or the library aren't there. */
 export function currentContext(): GoalContext | null {
-  const h = historyNow();
-  const snap = store.snap;
-  return h && snap ? goalContext(h, snap.maps, mapIndexOf, leftOutNow()) : null;
+  const history = historyNow();
+  return history && store.snap ? goalContext(history, store.snap.maps, mapIndexOf, leftOutNow()) : null;
 }
 
-function changed(): void {
-  goalEvents.emit("goals", goals ?? []);
-}
-
-/** Sets a goal from where things stand now. */
 export async function addGoal(spec: GoalSpec): Promise<Goal> {
-  if (spec.kind === "osu-skill") spec = { ...spec, scale: STD_SKILL_CURVE_SCALE };
-  const ctx = currentContext();
-  const goal: Goal = { ...spec, id: crypto.randomUUID(), created: Date.now(), start: ctx ? goalNow(spec, ctx) : null };
+  const context = currentContext();
+  const goal: Goal = {
+    ...spec,
+    ...(spec.kind === "osu-skill" && { scale: STD_SKILL_CURVE_SCALE }),
+    id: crypto.randomUUID(),
+    created: Date.now(),
+    start: context && goalNow(spec, context),
+  };
   await api.putGoal(goal);
-  goals = [...(goals ?? []), goal];
-  changed();
+  change([...(goals ?? []), goal]);
   return goal;
 }
-
 export async function removeGoal(id: string): Promise<void> {
   await api.deleteGoal(id);
-  goals = (goals ?? []).filter((g) => g.id !== id);
-  changed();
+  change((goals ?? []).filter((goal) => goal.id !== id));
 }
 
-/** Marks the goals the plays have reached, with a toast each. */
-function check(): void {
-  const ctx = currentContext();
-  if (!goals || !ctx) return;
-  const reached = goals.filter((g) => !g.done && isReached(g, goalNow(g, ctx)));
+/** Finds those that have been reached. */
+function look(): void {
+  const context = currentContext();
+  if (!goals || !context) return;
+  const done = Date.now();
+  const reached = goals.filter((goal) => !goal.done && isReached(goal, goalNow(goal, context))).map((goal) => ({ ...goal, done }));
   if (!reached.length) return;
-  const now = Date.now();
-  goals = goals.map((g) => (reached.includes(g) ? { ...g, done: now } : g));
-  changed();
-  for (const g of goals.filter((g) => g.done === now)) {
-    const said = t("Goal reached: {goal}, {target}", { goal: goalTitle(g), target: goalTarget(g) });
-    toast(said, { kind: "success", timeout: 8000 });
-    goalEvents.emit("reached", said);
-    api.putGoal(g).catch((e) => console.warn("[goals] save", asApiError(e).message));
+  change(goals.map((goal) => reached.find(({ id }) => id === goal.id) ?? goal));
+  for (const goal of reached) {
+    const words = t("Goal reached: {goal}, {target}", { goal: goalTitle(goal), target: goalTarget(goal) });
+    toast(words, { kind: "success", timeout: 8000 });
+    goalEvents.emit("reached", words);
+    api.putGoal(goal).catch(complain("saving one"));
   }
 }
 
 export function initGoals(): void {
   if (started) return;
   started = true;
-  historyEvents.on("history", () => check());
-  events.on("library", () => check());
-  events.on("prefs", (p) => {
-    if ("skillsLeftOut" in p) {
-      changed();
-      check();
-    }
+  historyEvents.on("history", look);
+  events.on("library", look);
+  events.on("prefs", (changed) => {
+    if (!("skillsLeftOut" in changed)) return;
+    // what's left out isn't in the skills
+    change(goals ?? []);
+    look();
   });
-  loadGoals().then(
-    // open goals are checked against the plays, so those load now rather than when first shown
-    (g) => void (g.some((x) => !x.done) && loadHistory().catch(() => {})),
-    (e) => console.warn("[goals] load", asApiError(e).message),
-  );
+  loadGoals().then((all) => {
+    // without the plays nothing could be reached
+    if (all.some(({ done }) => !done)) loadHistory().catch(() => {});
+  }, complain("loading them"));
 }

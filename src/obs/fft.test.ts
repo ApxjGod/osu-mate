@@ -1,31 +1,20 @@
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import { spectrumDb } from "./fft";
 
-const N = 2048;
-const work = () => ({ out: new Float32Array(N / 2), re: new Float32Array(N), im: new Float32Array(N) });
+const SIZE = 2048;
+function spectrum(song: Float32Array, middle: number): Float32Array {
+  const out = new Float32Array(SIZE / 2);
+  spectrumDb(song, middle, SIZE, out, new Float32Array(SIZE), new Float32Array(SIZE));
+  return out;
+}
 
-describe("spectrumDb", () => {
-  it("puts a sine in its bin, about where Web Audio would (−13.5 dB for full scale)", () => {
-    const rate = 44100;
-    const bin = 93;
-    const hz = (bin * rate) / N;
-    const s = Float32Array.from({ length: rate }, (_, i) => Math.sin((2 * Math.PI * hz * i) / rate));
-    const { out, re, im } = work();
-    spectrumDb(s, rate, N, out, re, im);
-    const peak = out.indexOf(Math.max(...out));
-    expect(peak).toBe(bin);
-    expect(out[bin]).toBeGreaterThan(-14);
-    expect(out[bin]).toBeLessThan(-13);
-    // far from it the window keeps it quiet
-    expect(out[bin + 40]).toBeLessThan(-90);
-  });
-
-  it("hears silence before the song starts and after it ends", () => {
-    const s = new Float32Array(10_000).fill(0.5);
-    const { out, re, im } = work();
-    spectrumDb(s, 0, N, out, re, im);
-    expect(Math.max(...out)).toBe(-200);
-    spectrumDb(s, 30_000, N, out, re, im);
-    expect(Math.max(...out)).toBe(-200);
-  });
+it("a tone is where it belongs, as loud as a browser says", () => {
+  const all = spectrum(Float32Array.from({ length: 40_000 }, (_, i) => Math.sin((2 * Math.PI * 93 * i) / SIZE)), 20_000);
+  expect(all.indexOf(Math.max(...all))).toBe(93);
+  expect(all[93]).toBeCloseTo(-13.5, 0);
+  expect(all[133]).toBeLessThan(-90);
+});
+it("nothing is heard before and after the song", () => {
+  const song = new Float32Array(10_000).fill(0.5);
+  for (const at of [0, 30_000]) expect(Math.max(...spectrum(song, at))).toBe(-200);
 });

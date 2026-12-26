@@ -1,161 +1,135 @@
-/* Formatting + osu! domain colours. Colours here are *content* (difficulty, grade), not decoration. */
+/* format.ts: how numbers, times, names and osu!'s colours are written everywhere. */
 import { lang, locale, t } from "./i18n";
 import type { MapRow, SetRow } from "./types";
 
-export const MODE_LABEL = ["osu!", "osu!taiko", "osu!catch", "osu!mania"] as const;
-export const MODE_SHORT = ["osu!", "taiko", "catch", "mania"] as const;
+// ── numbers ──
 
-export const modeLabel = (mode: number, ruleset?: string): string =>
-  MODE_LABEL[mode as 0 | 1 | 2 | 3] ?? ruleset ?? t("Custom");
+const whole = new Intl.NumberFormat(locale);
+export const num = (value: number): string => whole.format(value);
 
-export const STATUS_LABEL: Record<number, string> = {
-  [-4]: t("Modified"),
-  [-3]: t("Local"),
-  [-2]: t("Graveyard"),
-  [-1]: t("WIP"),
-  0: t("Pending"),
-  1: t("Ranked"),
-  2: t("Approved"),
-  3: t("Qualified"),
-  4: t("Loved"),
+const decimals: Intl.NumberFormat[] = [];
+/** With exactly so many decimals, and nothing between the thousands. */
+export function fixed(value: number, digits: number): string {
+  decimals[digits] ??= new Intl.NumberFormat(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
+  return decimals[digits].format(value);
+}
+/** A share of 1 in percent. */
+export const pct = (share: number, digits = 2): string => fixed(share * 100, digits) + (lang === "de" ? " %" : "%");
+export const stars = (rating: number): string => fixed(rating, 2);
+export const bpm = (value: number): string => {
+  const round = Math.round(value);
+  return Math.abs(value - round) < 0.05 ? `${round}` : fixed(value, 1);
 };
-export const statusLabel = (s: number): string => STATUS_LABEL[s] ?? t("Local");
 
-const nf = new Intl.NumberFormat(locale);
-export const num = (n: number): string => nf.format(n);
-
-const fixedFormats = new Map<number, Intl.NumberFormat>();
-/** `v` with exactly `digits` decimals, as the language writes them (German: 5,23). */
-export function fixed(v: number, digits: number): string {
-  let f = fixedFormats.get(digits);
-  if (!f) fixedFormats.set(digits, (f = new Intl.NumberFormat(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false })));
-  return f.format(v);
-}
-
-export function duration(ms: number): string {
-  const total = Math.max(0, Math.round(ms / 1000));
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
-}
-
-export const bpm = (v: number): string => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : fixed(v, 1));
-export const stars = (sr: number): string => fixed(sr, 2);
-/** A size in bytes: 812 KB, 4.6 MB, 39.1 GB (in thousands). */
-export function bytes(n: number): string {
+/** How large a file is: "812 KB", "4.6 MB". */
+export function bytes(size: number): string {
   const units = ["B", "KB", "MB", "GB", "TB"];
-  let v = n;
-  let u = 0;
-  while (v >= 1000 && u < units.length - 1) {
-    v /= 1000;
-    u++;
+  let unit = 0;
+  for (; size >= 1000 && unit < units.length - 1; unit++) size /= 1000;
+  return `${unit && size < 100 ? fixed(size, 1) : Math.round(size)} ${units[unit]}`;
+}
+
+// ── times ──
+
+/** "3:07", "1:02:45" */
+export function duration(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  const two = (value: number): string => `${value}`.padStart(2, "0");
+  const [hours, minutes, rest] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, two(seconds % 60)];
+  return hours ? `${hours}:${two(minutes)}:${rest}` : `${minutes}:${rest}`;
+}
+
+const ago = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+/** the seconds in each, the longest first */
+const SPANS: [Intl.RelativeTimeFormatUnit, number][] = [
+  ["year", 31_557_600], ["month", 2_629_800], ["week", 604_800], ["day", 86_400], ["hour", 3600], ["minute", 60],
+];
+/** "3 days ago" */
+export function relativeTime(time: number, now = Date.now()): string {
+  const seconds = (time - now) / 1000;
+  const span = SPANS.find(([, length]) => Math.abs(seconds) >= length);
+  return span ? ago.format(Math.round(seconds / span[1]), span[0]) : t("just now");
+}
+
+const day = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" });
+export const date = (time: number): string => day.format(time);
+
+// ── words ──
+
+const ENTITIES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+/** For text that goes into HTML. */
+export const esc = (text: string | number | null | undefined): string => `${text ?? ""}`.replace(/[&<>"']/g, (sign) => ENTITIES[sign]);
+
+export const MODE_SHORT = ["osu!", "taiko", "catch", "mania"] as const;
+export const MODE_LABEL = ["osu!", "osu!taiko", "osu!catch", "osu!mania"] as const;
+export const modeLabel = (mode: number, ruleset?: string): string => MODE_LABEL[mode] ?? ruleset ?? t("Custom");
+/** What a difficulty is played with: "7K" in osu!mania, else the ruleset. */
+export const keysOrMode = ({ mode, cs, ruleset }: MapRow): string => (mode === 3 ? `${Math.round(cs)}K` : MODE_SHORT[mode] ?? ruleset ?? "?");
+
+/** from the status -4 on */
+const STATUS = [t("Modified"), t("Local"), t("Graveyard"), t("WIP"), t("Pending"), t("Ranked"), t("Approved"), t("Qualified"), t("Loved")];
+export const statusLabel = (status: number): string => STATUS[status + 4] ?? t("Local");
+
+/** A set's name, in the letters it was given in if that's wanted and known. */
+export const displayTitle = ({ title, titleUnicode }: SetRow, original: boolean): string => (original && titleUnicode) || title || titleUnicode || t("Untitled");
+export const displayArtist = ({ artist, artistUnicode }: SetRow, original: boolean): string => (original && artistUnicode) || artist || artistUnicode || t("Unknown artist");
+
+/** The analysis' tags for a chart, as one reads them. */
+export const patternWords = (tags: string): string => tags.split(" ").filter(Boolean).map((tag) => (tag === "ln" ? "LN" : tag)).join(", ");
+/** What kind of chart it is, in a word or two. */
+export const mapPatternText = ({ category, patterns = "" }: MapRow): string => category ?? patternWords(patterns);
+
+// ── a difficulty's figures ──
+
+/** Of 1, how much is held: long notes, sliders. */
+export const holdRatio = ({ holds, objects }: MapRow): number => (objects > 0 ? holds / objects : 0);
+export const nps = ({ objects, length }: MapRow): number => (length > 0 ? (objects * 1000) / length : 0);
+
+// ── osu!'s colours ──
+
+/** osu!'s colours for star ratings; between them it goes over evenly to the eye. */
+const SPECTRUM: [number, string][] = [
+  [0.1, "4290fb"], [1.25, "4fc0ff"], [2, "4fffd5"], [2.5, "7cff4f"], [3.3, "f6f05c"], [4.2, "ff8068"],
+  [4.9, "ff4e6f"], [5.8, "c645b8"], [6.7, "6563de"], [7.7, "18158e"], [9, "000000"],
+];
+const GAMMA = 2.2;
+const light = (colour: string): number[] => colour.match(/../g)!.map((part) => (parseInt(part, 16) / 255) ** GAMMA);
+const LIGHT = SPECTRUM.map(([rating, colour]) => ({ rating, light: light(colour) }));
+const known = new Map<number, string>();
+
+export function srColor(rating: number): string {
+  if (rating < LIGHT[0].rating) return "#aaaaaa";
+  if (rating >= 9) return "#000000";
+  const key = Math.round(rating * 100);
+  let colour = known.get(key);
+  if (!colour) {
+    const above = LIGHT.findIndex((stop) => rating <= stop.rating);
+    const [from, to] = [LIGHT[Math.max(above, 1) - 1], LIGHT[Math.max(above, 1)]];
+    const share = (rating - from.rating) / (to.rating - from.rating);
+    const parts = from.light.map((value, i) => Math.round((value + (to.light[i] - value) * share) ** (1 / GAMMA) * 255));
+    colour = `#${parts.map((part) => part.toString(16).padStart(2, "0")).join("")}`;
+    known.set(key, colour);
   }
-  return `${u === 0 || v >= 100 ? Math.round(v) : fixed(v, 1)} ${units[u]}`;
+  return colour;
 }
-/** "97.33%"; German puts a space before the sign: "97,33 %" */
-export const pct = (v: number, digits = 2): string => `${fixed(v * 100, digits)}${lang === "de" ? " %" : "%"}`;
-
-/** "7K" for mania, the ruleset name otherwise. */
-export function keysOrMode(map: MapRow): string {
-  return map.mode === 3 ? `${Math.round(map.cs)}K` : MODE_SHORT[map.mode as 0] ?? map.ruleset ?? "?";
-}
-
-/** Long-note share for mania; slider share elsewhere. */
-export const holdRatio = (map: MapRow): number => (map.objects > 0 ? map.holds / map.objects : 0);
-
-/** Average notes per second over the drain length. */
-export const nps = (map: MapRow): number => (map.length > 0 ? map.objects / (map.length / 1000) : 0);
-
-const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
-export function relativeTime(ms: number, now = Date.now()): string {
-  const diff = (ms - now) / 1000;
-  const abs = Math.abs(diff);
-  if (abs < 60) return t("just now");
-  const units: [Intl.RelativeTimeFormatUnit, number][] = [
-    ["minute", 60],
-    ["hour", 3600],
-    ["day", 86400],
-    ["week", 604800],
-    ["month", 2629800],
-    ["year", 31557600],
-  ];
-  let unit: Intl.RelativeTimeFormatUnit = "minute";
-  let size = 60;
-  for (const [u, s] of units) if (abs >= s) [unit, size] = [u, s];
-  return rtf.format(Math.round(diff / size), unit);
+/** What's written on such a colour. */
+export const srInk = (rating: number): string => (rating < 6.5 ? "rgb(0 0 0 / .78)" : "#ffd966");
+/** A star rating on its colour. The ones that are almost black get a ring ("deep"). */
+export function srChip(rating: number, className = "", before = ""): string {
+  const classes = ["sr-chip", className, rating >= 7.7 && "deep"].filter(Boolean).join(" ");
+  return `<span class="${classes}" style="--c:${srColor(rating)};--ink:${srInk(rating)}">${before}${stars(rating)}</span>`;
 }
 
-const df = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" });
-export const date = (ms: number): string => df.format(new Date(ms));
-
-export function displayTitle(set: SetRow, unicode: boolean): string {
-  return (unicode && set.titleUnicode) || set.title || set.titleUnicode || t("Untitled");
+export interface Rank {
+  label: string;
+  color: string;
+  /** with Hidden or Flashlight */
+  silver?: boolean;
 }
-export function displayArtist(set: SetRow, unicode: boolean): string {
-  return (unicode && set.artistUnicode) || set.artist || set.artistUnicode || t("Unknown artist");
-}
-
-// ── star rating colour (osu! difficulty spectrum, gamma-correct interpolation) ──
-const SR_DOMAIN = [0.1, 1.25, 2, 2.5, 3.3, 4.2, 4.9, 5.8, 6.7, 7.7, 9];
-const SR_RANGE = ["#4290fb", "#4fc0ff", "#4fffd5", "#7cff4f", "#f6f05c", "#ff8068", "#ff4e6f", "#c645b8", "#6563de", "#18158e", "#000000"].map(
-  (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)),
-);
-const srCache = new Map<number, string>();
-
-export function srColor(sr: number): string {
-  if (sr < 0.1) return "#aaaaaa";
-  if (sr >= 9) return "#000000";
-  const key = Math.round(sr * 100);
-  const hit = srCache.get(key);
-  if (hit) return hit;
-  let i = 0;
-  while (i < SR_DOMAIN.length - 2 && sr > SR_DOMAIN[i + 1]) i++;
-  const t = (sr - SR_DOMAIN[i]) / (SR_DOMAIN[i + 1] - SR_DOMAIN[i]);
-  const g = 2.2;
-  const c = SR_RANGE[i].map((a, k) => {
-    const b = SR_RANGE[i + 1][k];
-    const v = Math.pow(Math.pow(a / 255, g) * (1 - t) + Math.pow(b / 255, g) * t, 1 / g) * 255;
-    return Math.round(v).toString(16).padStart(2, "0");
-  });
-  const out = `#${c.join("")}`;
-  srCache.set(key, out);
-  return out;
-}
-
-/** Text colour on a star-rating chip. */
-export const srInk = (sr: number): string => (sr >= 6.5 ? "#ffd966" : "rgba(0, 0, 0, .78)");
-
-/** Star-rating chip. Very high ratings are near-black, so they get a faint ring on dark surfaces. */
-export function srChip(sr: number, extraClass = "", prefix = ""): string {
-  const cls = `sr-chip${extraClass ? " " + extraClass : ""}${sr >= 7.7 ? " deep" : ""}`;
-  return `<span class="${cls}" style="--c:${srColor(sr)};--ink:${srInk(sr)}">${prefix}${stars(sr)}</span>`;
-}
-
-// ── grades ──
-const RANKS: Record<number, { label: string; color: string; silver?: boolean }> = {
-  [-1]: { label: "F", color: "#ff5a5a" },
-  0: { label: "D", color: "#ff5a5a" },
-  1: { label: "C", color: "#ff8e5d" },
-  2: { label: "B", color: "#e3b130" },
-  3: { label: "A", color: "#88da20" },
-  4: { label: "S", color: "#02b5c3" },
-  5: { label: "S", color: "#c5d5dc", silver: true },
-  6: { label: "SS", color: "#de31ae" },
-  7: { label: "SS", color: "#d6d6e0", silver: true },
-};
-export const rankInfo = (rank: number) => RANKS[rank] ?? RANKS[-1];
-
-export const esc = (s: string | number | undefined | null): string =>
-  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-
-/** Display names for the chart analysis' pattern tags. */
-const PATTERN_WORDS: Record<string, string> = {
-  stream: "stream", jumpstream: "jumpstream", handstream: "handstream", chordjack: "chordjack",
-  jacks: "jacks", ln: "LN", stamina: "stamina",
-};
-export const patternWords = (tags: string): string =>
-  tags.split(" ").filter(Boolean).map((t) => PATTERN_WORDS[t] ?? t).join(", ");
-
-/** What a difficulty's chart is, in a few words: the pattern report's category, else the tags. */
-export const mapPatternText = (m: MapRow): string => m.category ?? (m.patterns ? patternWords(m.patterns) : "");
+const FAILED: Rank = { label: "F", color: "#ff5a5a" };
+/** from D up, as osu!lazer counts them */
+const RANKS: Rank[] = [
+  { label: "D", color: "#ff5a5a" }, { label: "C", color: "#ff8e5d" }, { label: "B", color: "#e3b130" }, { label: "A", color: "#88da20" },
+  { label: "S", color: "#02b5c3" }, { label: "S", color: "#c5d5dc", silver: true }, { label: "SS", color: "#de31ae" }, { label: "SS", color: "#d6d6e0", silver: true },
+];
+export const rankInfo = (rank: number): Rank => RANKS[rank] ?? FAILED;

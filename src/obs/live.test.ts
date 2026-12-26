@@ -1,119 +1,49 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { STATE, type TosuNow } from "../lib/tosu";
+import { MAP, message } from "../lib/tosu.fake";
 import { live, mapBegins } from "./live";
 
-/** a tosu message for an osu!mania map, as readTosu makes it */
-const msg = (state: number, at: number, o: { paused?: boolean; hits?: number; md5?: string } = {}): TosuNow => ({
-  beatmapId: 0,
-  setId: 0,
-  md5: o.md5 ?? "a",
-  state,
-  live: at,
-  rate: 1,
-  pitch: false,
-  artist: "",
-  title: "",
-  version: "",
-  paused: o.paused ?? false,
-  client: "lazer",
-  mode: 3,
-  keys: 4,
-  play: {
-    failed: false,
-    accuracy: 100,
-    score: 0,
-    maxCombo: o.hits ?? 0,
-    combo: o.hits ?? 0,
-    misses: 0,
-    breaks: 0,
-    hits: o.hits ?? 0,
-    judges: { geki: o.hits ?? 0, n300: 0, katu: 0, n100: 0, n50: 0, miss: 0 },
-    health: 100,
-    rank: "SS",
-    pp: 0,
-    mods: "",
-    modList: [],
-    player: "",
-    me: "",
-  },
-  firstObject: 886,
-  lastObject: 125_836,
-  mapCombo: null,
-  inBreak: false,
-  results: null,
-});
+const { play, selectPlay, resultScreen } = STATE;
+/** What osu! shows, where the song is, how much was hit, and if it stands still. */
+type Moment = [state: number, live: number, hits?: number, paused?: boolean];
+const said = ([state, at, hits = 0, paused = false]: Moment, md5 = MAP): TosuNow => message({ state, live: at, paused, md5, firstObject: 900, play: { hits, combo: hits } });
 
-const P = STATE.play;
-
-/** Feeds messages to the OBS pages' tosu line; the index of each one the map began with. */
-function begins(messages: TosuNow[]): number[] {
-  const at: number[] = [];
-  let i = 0;
-  const off = live.bus.on("begin", () => at.push(i));
-  for (; i < messages.length; i++) live.take(messages[i]);
+/** Which of the moments the map began at. */
+function begun(...moments: Moment[]): number[] {
+  const all: number[] = [];
+  let now = 0;
+  const off = live.bus.on("begin", () => all.push(now));
+  for (const moment of moments) {
+    live.take(said(moment));
+    now++;
+  }
   off();
-  return at;
+  return all;
 }
-
 afterEach(() => live.take(null));
 
-// Recorded with lazer 2026.1005.0 and tosu (docs/tosu.md): song select, the loading screen with the
-// menu's music running on, the music stopping, then the gameplay screen coming in.
-describe("a map begins when its gameplay screen comes in", () => {
-  it("with a lead-in: at the jump back to the start, not when the song moves at the first note", () => {
-    const seen = begins([
-      msg(STATE.selectPlay, 53133),
-      msg(P, 53282),
-      msg(P, 53435),
-      msg(P, 55262),
-      msg(P, 55379),
-      msg(P, 55379, { paused: true }),
-      // the gameplay screen: lazer's time back at the start, held there through the lead-in
-      msg(P, -13),
-      msg(P, -13, { paused: true }),
-      msg(P, -13, { paused: true }),
-      msg(P, -13, { paused: true }),
-      msg(P, 67),
-      msg(P, 212),
-      msg(P, 990, { hits: 1 }),
-    ]);
-    expect(seen).toEqual([6]);
+// As it's with osu!lazer 2026.1005 (docs/tosu.md): while the map loads the menu's music goes on, then stops,
+// and then the song is back at its start.
+describe("a map begins", () => {
+  it("when the song goes back to its start, even if that stands still for a while", () => {
+    expect(begun([selectPlay, 53_000], [play, 53_200], [play, 55_300], [play, 55_300, 0, true], [play, -10], [play, -10, 0, true], [play, 70], [play, 990, 1])).toEqual([4]);
+    expect(begun([selectPlay, 97_000], [play, 97_200], [play, 99_400, 0, true], [play, 80], [play, 260])).toEqual([3]);
   });
-
-  it("without a lead-in (the first note 2 s in or later): at the jump back too", () => {
-    expect(begins([msg(STATE.selectPlay, 97043), msg(P, 97192), msg(P, 99426), msg(P, 99426, { paused: true }), msg(P, 80), msg(P, 261)])).toEqual([4]);
+  it("not while it's still loading", () => {
+    expect(begun([selectPlay, 40_000], ...Array.from({ length: 120 }, (_, i): Moment => [play, 40_150 + i * 150]))).toEqual([]);
   });
-
-  it("not on the loading screen, however long it runs", () => {
-    const loading = [msg(STATE.selectPlay, 40_000)];
-    for (let t = 40_150; t < 60_000; t += 150) loading.push(msg(P, t));
-    expect(begins(loading)).toEqual([]);
+  it("not if it's over", () => {
+    expect(begun([resultScreen, 126_500, 1500, true], [play, 126_500, 1500, true], [play, 48_600], [selectPlay, 48_800])).toEqual([]);
   });
-
-  it("not when osu! leaves the results through a moment of playing", () => {
-    const seen = begins([
-      msg(STATE.resultScreen, 126_496, { paused: true, hits: 1517 }),
-      msg(P, 126_496, { paused: true, hits: 1517 }),
-      msg(P, 48_645),
-      msg(STATE.selectPlay, 48_835),
-    ]);
-    expect(seen).toEqual([]);
+  it("at the first hit, or when the song moves, if its start wasn't seen", () => {
+    expect(begun([selectPlay, 40], [play, 190], [play, 340], [play, 490, 1])).toEqual([3]);
+    live.take(null);
+    expect(begun([play, 47_500, 600], [play, 47_700, 600])).toEqual([1]);
   });
-
-  it("once a note is judged when the jump back wasn't seen", () => {
-    expect(begins([msg(STATE.selectPlay, 40), msg(P, 190), msg(P, 340), msg(P, 490), msg(P, 640, { hits: 1 })])).toEqual([4]);
+  it("once, also if it's tried again", () => {
+    expect(begun([selectPlay, 30_000], [play, 30_150], [play, -10], [play, 150], [play, 9000, 40], [play, -10], [play, 150])).toEqual([2]);
   });
-
-  it("joined in the middle of a map: once the song moves", () => {
-    expect(begins([msg(P, 47_548, { hits: 610 }), msg(P, 47_701, { hits: 610 })])).toEqual([1]);
-  });
-
-  it("once per map: a retry keeps it", () => {
-    const seen = begins([msg(STATE.selectPlay, 30_000), msg(P, 30_150), msg(P, -13), msg(P, 150), msg(P, 9000, { hits: 40 }), msg(P, -13), msg(P, 150)]);
-    expect(seen).toEqual([2]);
-  });
-
-  it("another map's start isn't this one's", () => {
-    expect(mapBegins(msg(P, -13, { md5: "b" }), msg(P, 50_000), true)).toBe(false);
+  it("not when it's another map", () => {
+    expect(mapBegins(said([play, -10], "f".repeat(32)), said([play, 50_000]), true)).toBe(false);
   });
 });

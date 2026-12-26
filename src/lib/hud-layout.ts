@@ -1,57 +1,34 @@
-/* hud-layout.ts — where the live overlay's parts sit (src/obs/hud.ts, docs/OBS.md). Skins put
- * their own numbers in different places, so each part goes where the skin leaves room: pinned at
- * a point of the source (0–1 of its width and height) by one of its corners, edges or its middle,
- * at a size of its own. Arranged in osu!mate (views/hud-editor.ts); the page follows at once. */
+/* hud-layout.ts: where the parts of the live overlay are (obs/hud.ts shows them, views/hud-editor.ts moves them). All
+ * places and sizes are of 1, of the overlay's width and height. A part is held at one of its own points, such as
+ * its right edge, so that it stays there when what it shows gets longer. */
 
-export type HudPartId = "bar" | "title" | "stars" | "combo" | "hp" | "acc" | "pp" | "lines" | "judges" | "keys" | "heart" | "rest" | "vis";
-
-/** words keep their shape and grow as a whole; a line stretches across (its width is set); an
- * area has its width and height set */
+/** "words" are as large as they are, times a size; a "line" has a width, an "area" a height too. */
 export type HudShape = "words" | "line" | "area";
+const SHAPES = {
+  bar: "line", title: "words", stars: "words", combo: "words", hp: "line", acc: "words", pp: "words",
+  lines: "words", judges: "words", keys: "area", heart: "words", rest: "words", vis: "area",
+} as const satisfies Record<string, HudShape>;
+export type HudPartId = keyof typeof SHAPES;
+export const HUD_PARTS = (Object.keys(SHAPES) as HudPartId[]).map((id) => ({ id, shape: SHAPES[id] as HudShape }));
+export const shapeOf = (id: HudPartId): HudShape => SHAPES[id];
 
-export const HUD_PARTS: readonly { id: HudPartId; shape: HudShape }[] = [
-  { id: "bar", shape: "line" },
-  { id: "title", shape: "words" },
-  { id: "stars", shape: "words" },
-  { id: "combo", shape: "words" },
-  { id: "hp", shape: "line" },
-  { id: "acc", shape: "words" },
-  { id: "pp", shape: "words" },
-  { id: "lines", shape: "words" },
-  { id: "judges", shape: "words" },
-  { id: "keys", shape: "area" },
-  { id: "heart", shape: "words" },
-  { id: "rest", shape: "words" },
-  { id: "vis", shape: "area" },
-];
-
-export const shapeOf = (id: HudPartId): HudShape => HUD_PARTS.find((p) => p.id === id)?.shape ?? "words";
-
-/** which of a part's points is pinned: 0 its left (top) edge, 0.5 its middle, 1 its right (bottom) */
+/** The point it's held at: its left or top, its middle, its right or bottom. */
 export type Pin = 0 | 0.5 | 1;
-
 export interface HudPart {
   on: boolean;
-  /** the pinned point, 0–1 of the source's width and height */
+  /** where that point is */
   x: number;
   y: number;
   ax: Pin;
   ay: Pin;
-  /** 1 = as made (a rem is 1/67.5 of the source's height) */
   size: number;
-  /** lines and areas: how wide, 0–1 of the source's width */
   w: number;
-  /** areas: how tall, 0–1 of the source's height */
   h: number;
 }
-
 export type HudLayout = Record<HudPartId, HudPart>;
-
 export interface HudPrefs {
   layout: HudLayout;
 }
-
-/** A place on the source, 0–1 of its width and height. */
 export interface Rect {
   x: number;
   y: number;
@@ -59,127 +36,120 @@ export interface Rect {
   h: number;
 }
 
-/** the margin along the source's edges: 3 rem, 48 px at 1080p */
-export const MARGIN_X = 48 / 1920;
-export const MARGIN_Y = 48 / 1080;
 export const SIZE_MIN = 0.4;
 export const SIZE_MAX = 3;
+const THINNEST = 0.02;
+/** 48 pixels in full HD */
+export const MARGIN_X = 48 / 1920;
+export const MARGIN_Y = 48 / 1080;
 
-const part = (x: number, y: number, ax: Pin, ay: Pin, o: Partial<HudPart> = {}): HudPart => ({ on: true, x, y, ax, ay, size: 1, w: 0.16, h: 0.12, ...o });
+const LEFT = { ax: 0, x: MARGIN_X } as const;
+const RIGHT = { ax: 1, x: 1 - MARGIN_X } as const;
+/** its top, or its bottom, is there */
+const from = (y: number) => ({ ay: 0, y }) as const;
+const upTo = (y: number) => ({ ay: 1, y }) as const;
+const part = (...given: Partial<HudPart>[]): HudPart => Object.assign({ on: true, x: 0, y: 0, ax: 0, ay: 0, size: 1, w: 0.16, h: 0.12 }, ...given);
 
-/** Where everything sits at first: the progress along the top edge, the map in the corners above,
- * the combo with its health on the left, accuracy and pp on the right, the lamps along the floor.
- * The middle stays free (mania's columns, osu!'s playfield). */
+/** The middle is free: that's where osu! is played. */
 export const DEFAULT_HUD: HudLayout = {
-  bar: part(0, 0, 0, 0, { w: 1 }),
-  title: part(MARGIN_X, 0.03, 0, 0),
-  stars: part(1 - MARGIN_X, 0.03, 1, 0),
-  combo: part(MARGIN_X, 0.69, 0, 1),
-  hp: part(MARGIN_X, 0.715, 0, 0, { w: 0.14 }),
-  lines: part(MARGIN_X, 0.745, 0, 0),
-  acc: part(1 - MARGIN_X, 0.69, 1, 1),
-  pp: part(1 - MARGIN_X, 0.77, 1, 1),
-  // beside the playfield: the judgements on the right, the keys on the left
-  judges: part(1 - MARGIN_X, 0.38, 1, 0),
-  keys: part(MARGIN_X, 0.3, 0, 0, { w: 0.13, h: 0.27 }),
-  // the pulse under pp (only there with a heart rate monitor)
-  heart: part(1 - MARGIN_X, 0.845, 1, 1),
-  // the pulse again while not playing (song select, menus): on its own, low on the left
-  rest: part(MARGIN_X, 0.86, 0, 1),
-  vis: part(0, 1, 0, 1, { w: 1, h: 0.135 }),
+  bar: part({ w: 1 }),
+  title: part(LEFT, from(0.03)),
+  stars: part(RIGHT, from(0.03)),
+  keys: part(LEFT, from(0.3), { w: 0.13, h: 0.27 }),
+  judges: part(RIGHT, from(0.38)),
+  combo: part(LEFT, upTo(0.69)),
+  acc: part(RIGHT, upTo(0.69)),
+  hp: part(LEFT, from(0.715), { w: 0.14 }),
+  lines: part(LEFT, from(0.745)),
+  pp: part(RIGHT, upTo(0.77)),
+  heart: part(RIGHT, upTo(0.845)),
+  rest: part(LEFT, upTo(0.86)),
+  vis: part(upTo(1), { w: 1, h: 0.135 }),
 };
-
 export const DEFAULT_HUD_PREFS: HudPrefs = { layout: DEFAULT_HUD };
 
-const num = (v: unknown, lo: number, hi: number, d: number): number => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
-const pin = (v: unknown, d: Pin): Pin => (v === 0 || v === 0.5 || v === 1 ? v : d);
+/** What was saved, or any part of it that isn't there or can't be right as it is by default. */
+export function hudPrefs(saved: unknown): HudPrefs {
+  const child = (of: unknown, name: string): unknown => (of && typeof of === "object" ? (of as Record<string, unknown>)[name] : undefined);
+  const number = (value: unknown, least: number, most: number, normal: number): number =>
+    typeof value === "number" && Number.isFinite(value) ? Math.min(most, Math.max(least, value)) : normal;
+  const pin = (value: unknown, normal: Pin): Pin => ([0, 0.5, 1] as const).find((one) => one === value) ?? normal;
 
-/** The overlay's settings from whatever was stored (missing or broken parts as they start). */
-export function hudPrefs(v: unknown): HudPrefs {
-  const o = (v && typeof v === "object" ? v : {}) as Partial<{ layout: Partial<Record<HudPartId, Partial<HudPart>>> }>;
-  const given = (o.layout && typeof o.layout === "object" ? o.layout : {}) as Partial<Record<HudPartId, Partial<HudPart>>>;
-  const layout = {} as HudLayout;
-  for (const { id } of HUD_PARTS) {
-    const d = DEFAULT_HUD[id];
-    const g = (given[id] && typeof given[id] === "object" ? given[id] : {}) as Partial<HudPart>;
-    layout[id] = {
-      on: typeof g.on === "boolean" ? g.on : d.on,
-      x: num(g.x, 0, 1, d.x),
-      y: num(g.y, 0, 1, d.y),
-      ax: pin(g.ax, d.ax),
-      ay: pin(g.ay, d.ay),
-      size: num(g.size, SIZE_MIN, SIZE_MAX, d.size),
-      w: num(g.w, 0.02, 1, d.w),
-      h: num(g.h, 0.02, 1, d.h),
-    };
-  }
-  return { layout };
+  const layout = Object.fromEntries(HUD_PARTS.map(({ id }): [string, HudPart] => {
+    const normal = DEFAULT_HUD[id];
+    const get = (name: keyof HudPart): unknown => child(child(child(saved, "layout"), id), name);
+    const on = get("on");
+    return [id, {
+      on: typeof on === "boolean" ? on : normal.on,
+      x: number(get("x"), 0, 1, normal.x),
+      y: number(get("y"), 0, 1, normal.y),
+      ax: pin(get("ax"), normal.ax),
+      ay: pin(get("ay"), normal.ay),
+      size: number(get("size"), SIZE_MIN, SIZE_MAX, normal.size),
+      w: number(get("w"), THINNEST, 1, normal.w),
+      h: number(get("h"), THINNEST, 1, normal.h),
+    }];
+  }));
+  return { layout: layout as HudLayout };
 }
 
-/** Where a part is, from its own measured size (words) or its set one (lines' width, areas). */
-export function rectOf(p: HudPart, shape: HudShape, measured: { w: number; h: number }): Rect {
-  const w = shape === "words" ? measured.w : p.w;
-  const h = shape === "area" ? p.h : measured.h;
-  return { x: p.x - p.ax * w, y: p.y - p.ay * h, w, h };
+// ── moving them ──
+
+/** Where a part is. `shown`: how large it is on the screen, which counts where nothing's set. */
+export function rectOf({ x, y, ax, ay, ...set }: HudPart, shape: HudShape, shown: { w: number; h: number }): Rect {
+  const w = shape === "words" ? shown.w : set.w;
+  const h = shape === "area" ? set.h : shown.h;
+  return { x: x - ax * w, y: y - ay * h, w, h };
 }
 
-/** The pins that suit a place: a part grows away from the edge it's nearest to (in the middle
- * third it stays centred), and down from the top half, up from the bottom one. */
-export function pinsFor(r: Rect): { ax: Pin; ay: Pin } {
-  const cx = r.x + r.w / 2;
-  const cy = r.y + r.h / 2;
-  return { ax: cx < 1 / 3 ? 0 : cx > 2 / 3 ? 1 : 0.5, ay: cy < 0.5 ? 0 : 1 };
+/** Where to hold something that's there: at the side it's closer to. */
+export function pinsFor({ x, y, w, h }: Rect): { ax: Pin; ay: Pin } {
+  const third = Math.floor((x + w / 2) * 3);
+  return { ax: third < 1 ? 0 : third < 2 ? 0.5 : 1, ay: y + h / 2 < 0.5 ? 0 : 1 };
 }
 
-/** `p` moved to `r` (what the editor shows), pinned the way that place suits. */
-export function placeAt(p: HudPart, shape: HudShape, r: Rect): HudPart {
-  const { ax, ay } = pinsFor(r);
-  const out: HudPart = { ...p, ax, ay, x: r.x + ax * r.w, y: r.y + ay * r.h };
-  if (shape !== "words") out.w = r.w;
-  if (shape === "area") out.h = r.h;
-  return out;
+/** The part, moved there. */
+export function placeAt(old: HudPart, shape: HudShape, { x, y, w, h }: Rect): HudPart {
+  const { ax, ay } = pinsFor({ x, y, w, h });
+  return { ...old, ax, ay, x: x + ax * w, y: y + ay * h, ...(shape !== "words" && { w }), ...(shape === "area" && { h }) };
+}
+
+// ── what they stick to ──
+
+interface Lines {
+  x: number[];
+  y: number[];
+}
+/** The beginning, middle and end of something. */
+const three = (at: number, size: number): number[] => [at, at + size / 2, at + size];
+
+/** Those of the overlay, with and without its margin, and of the other parts. */
+export const guides = (others: readonly Rect[]): Lines => ({
+  x: [0, MARGIN_X, 0.5, 1 - MARGIN_X, 1, ...others.flatMap(({ x, w }) => three(x, w))],
+  y: [0, MARGIN_Y, 0.5, 1 - MARGIN_Y, 1, ...others.flatMap(({ y, h }) => three(y, h))],
+});
+
+/** The line that's closest to one of some points, and how far it is there; null if none is within reach. */
+function closest(points: number[], lines: number[], reach: number): { line: number; by: number } | null {
+  return points.flatMap((point) => lines.map((line) => ({ line, by: line - point })))
+    .filter(({ by }) => Math.abs(by) <= reach)
+    .reduce<{ line: number; by: number } | null>((best, one) => (best && Math.abs(best.by) <= Math.abs(one.by) ? best : one), null);
 }
 
 export interface Snapped {
-  /** how far to move to sit on a guide (0 when none is near) */
+  /** how far it's moved */
   dx: number;
   dy: number;
-  /** the guides it sits on, 0–1 across (x) and down (y) */
+  /** the lines it's at then */
   gx: number | null;
   gy: number | null;
 }
-
-/** The lines a part snaps to: the edges, the margins, the middle, and the other parts' edges and middles. */
-export function guides(others: readonly Rect[]): { x: number[]; y: number[] } {
-  const x = [0, MARGIN_X, 0.5, 1 - MARGIN_X, 1];
-  const y = [0, MARGIN_Y, 0.5, 1 - MARGIN_Y, 1];
-  for (const o of others) {
-    x.push(o.x, o.x + o.w / 2, o.x + o.w);
-    y.push(o.y, o.y + o.h / 2, o.y + o.h);
-  }
-  return { x, y };
+export function snapRect({ x, y, w, h }: Rect, lines: Lines, reach: { x: number; y: number }): Snapped {
+  const [across, down] = [closest(three(x, w), lines.x, reach.x), closest(three(y, h), lines.y, reach.y)];
+  return { dx: across?.by ?? 0, dy: down?.by ?? 0, gx: across?.line ?? null, gy: down?.line ?? null };
 }
-
-function nearest(edges: number[], lines: number[], within: number): { d: number; at: number } | null {
-  let best: { d: number; at: number } | null = null;
-  for (const e of edges)
-    for (const l of lines) {
-      const d = l - e;
-      if (Math.abs(d) <= within && (!best || Math.abs(d) < Math.abs(best.d))) best = { d, at: l };
-    }
-  return best;
-}
-
-/** How `r` moves to sit on the nearest guide within `within` (0–1 of the width, of the height):
- * its left edge, middle or right edge on one across, its top, middle or bottom on one down. */
-export function snapRect(r: Rect, lines: { x: number[]; y: number[] }, within: { x: number; y: number }): Snapped {
-  const sx = nearest([r.x, r.x + r.w / 2, r.x + r.w], lines.x, within.x);
-  const sy = nearest([r.y, r.y + r.h / 2, r.y + r.h], lines.y, within.y);
-  return { dx: sx?.d ?? 0, dy: sy?.d ?? 0, gx: sx?.at ?? null, gy: sy?.at ?? null };
-}
-
-/** One edge being dragged (`at`, 0–1) onto the nearest guide within `within`. */
-export function snapEdge(at: number, lines: number[], within: number): { at: number; guide: number | null } {
-  const s = nearest([at], lines, within);
-  return s ? { at: s.at, guide: s.at } : { at, guide: null };
+/** The same for only one edge, while the size is changed. */
+export function snapEdge(at: number, lines: number[], reach: number): { at: number; guide: number | null } {
+  const line = closest([at], lines, reach)?.line;
+  return { at: line ?? at, guide: line ?? null };
 }

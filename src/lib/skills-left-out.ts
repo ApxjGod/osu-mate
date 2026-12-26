@@ -1,38 +1,31 @@
-/* skills-left-out.ts — charts the player took out of the skills (lib/skills' `LeftOut`), say one
- * MinaCalc rates too high. Kept in the UI prefs by chart key, so rate edits go with it, and with a
- * name to list it by, as it may leave the library. */
+/* skills-left-out.ts: charts the player doesn't want in their skills, for example because MinaCalc rates them too
+ * high. They're kept with a name, as they can be deleted, and by their notes, so that all speeds of one go. */
 import { displayArtist, displayTitle } from "./format";
 import { chartKey, type LeftOut } from "./skills";
 import { setPrefs, store } from "./store";
 import type { MapRow } from "./types";
 
-let memo: { from: UiLeftOut; set: LeftOut } | null = null;
-type UiLeftOut = typeof store.prefs.skillsLeftOut;
+const kept = (): typeof store.prefs.skillsLeftOut => store.prefs.skillsLeftOut ?? {};
+let last: { of: unknown; keys: LeftOut } | null = null;
 
-/** The chart keys left out now (the same set until that changes). */
+/** As long as nothing changes it's the same set, so what's worked out with it can be kept. */
 export function leftOutNow(): LeftOut {
-  const from = store.prefs.skillsLeftOut ?? {};
-  if (memo?.from !== from) memo = { from, set: new Set(Object.keys(from)) };
-  return memo.set;
+  const of = store.prefs.skillsLeftOut;
+  if (!last || last.of !== of) last = { of, keys: new Set(Object.keys(kept())) };
+  return last.keys;
 }
 
-/** The charts left out, the latest first. */
+/** The latest first. */
 export const leftOutList = (): { key: string; name: string; at: number }[] =>
-  Object.entries(store.prefs.skillsLeftOut ?? {})
-    .map(([key, v]) => ({ key, name: v.name, at: v.at }))
-    .sort((a, b) => b.at - a.at);
+  Object.entries(kept()).map(([key, { name, at }]) => ({ key, name, at })).sort((a, b) => b.at - a.at);
 
-/** Leaves a chart out; what it's listed as. */
+/** Gives back the name it's kept with. */
 export function leaveOut(map: MapRow): string {
   const set = store.snap?.sets[map.set];
   const name = set ? `${displayArtist(set, false)} - ${displayTitle(set, false)} [${map.version}]` : map.version;
-  setPrefs({ skillsLeftOut: { ...store.prefs.skillsLeftOut, [chartKey(map)]: { name, at: Date.now() } } });
+  setPrefs({ skillsLeftOut: { ...kept(), [chartKey(map)]: { name, at: Date.now() } } });
   return name;
 }
-
-/** Counts a chart again: its keys (its chart key and its id, as it may have been left out under either). */
 export function countAgain(...keys: string[]): void {
-  const next = { ...store.prefs.skillsLeftOut };
-  for (const k of keys) delete next[k];
-  setPrefs({ skillsLeftOut: next });
+  setPrefs({ skillsLeftOut: Object.fromEntries(Object.entries(kept()).filter(([key]) => !keys.includes(key))) });
 }

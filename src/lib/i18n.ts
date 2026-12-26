@@ -1,125 +1,97 @@
-/* i18n.ts — osu!mate in English and German.
- *
- * - The English text is the key: `t("Library")`, with `{name}` placeholders filled from `vars`
- *   (`t("Logged in as {name}", { name })`). Keys are plain string literals, so
- *   `i18n.test.ts` can find them all and check that German has each one.
- * - Counts: `tn(n, "{n} set", "{n} sets")`; `{n}` is the number as the language writes it.
- * - The language is the system's (German or else English) until one is picked in Settings. It's
- *   known before anything renders (the first lines of every view run at import): kept in
- *   localStorage too, next to the preference in osu!mate's settings. Changing it reloads the window.
- * - Numbers, dates and relative times follow the language (`locale`).
- * - What the Rust side says (errors, lazer's state, import rows) goes through `fromRust()`. */
-import "./saved-names";
+/* i18n.ts: osu!mate in more than one language. Texts are written in English where they're used, and the
+ * English is what the others are looked up by: t("Library"), t("Logged in as {name}", { name }),
+ * tn(count, "{n} set", "{n} sets"). They have to be plain strings, so i18n.test.ts finds them all and
+ * says which ones a language lacks. The language is decided before anything else runs, and another one
+ * starts the window again: texts are read all over the place, once. */
 import { de, rust } from "../locales/de";
+import "./saved-names";
 
-export type Lang = "en" | "de";
-export const LANGS: { id: Lang; label: string }[] = [
-  { id: "en", label: "English" },
-  { id: "de", label: "Deutsch" },
-];
+export const LANGS = [{ id: "en", label: "English" }, { id: "de", label: "Deutsch" }] as const;
+export type Lang = (typeof LANGS)[number]["id"];
+type Values = Record<string, string | number>;
 
-const KEY = "osu-mate.lang";
+/** Kept beside the settings too, as those are read too late. */
+const KEPT = "osu-mate.lang";
+const known = (value: unknown): value is Lang => LANGS.some(({ id }) => id === value);
 
-const isLang = (v: unknown): v is Lang => v === "en" || v === "de";
-
-function storedLang(): Lang | null {
+function kept(): Lang | null {
   try {
-    const v = localStorage.getItem(KEY);
-    return isLang(v) ? v : null;
+    const value = localStorage.getItem(KEPT);
+    return known(value) ? value : null;
   } catch {
     return null;
   }
 }
-
-/** The system's language, as far as osu!mate speaks it. */
-export function systemLang(): Lang {
-  return typeof navigator !== "undefined" && navigator.language.toLowerCase().startsWith("de") ? "de" : "en";
-}
-
-export const lang: Lang = storedLang() ?? systemLang();
-export const locale = lang === "de" ? "de-DE" : "en-GB";
-if (typeof document !== "undefined") document.documentElement.lang = lang;
-
-const dict: Record<string, string> | null = lang === "de" ? de : null;
-
-function fill(s: string, vars?: Record<string, string | number>): string {
-  if (!vars) return s;
-  return s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
-}
-
-/** `s` in the current language. */
-export function t(s: string, vars?: Record<string, string | number>): string {
-  return fill(dict?.[s] ?? s, vars);
-}
-
-/** Rust's texts with something filled in ("Beatmap {beatmap} wasn't found…"), as patterns. */
-let rustPatterns: { re: RegExp; to: string }[] | null = null;
-
-/**
- * A text from osu!mate's Rust side (an error, lazer's state, an import row) in the current
- * language: as it is, else by its pattern, the filled-in parts looked up too. Anything else
- * (lazer's own messages, the system's) stays as it came.
- */
-export function fromRust(s: string): string {
-  if (!dict) return s;
-  const exact = rust[s] ?? dict[s];
-  if (exact) return exact;
-  rustPatterns ??= Object.entries(rust)
-    .filter(([k]) => k.includes("{"))
-    .map(([k, to]) => ({
-      re: new RegExp(`^${k.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{(\w+)\}/g, "(?<$1>[\\s\\S]*?)").replace(/[{}]/g, "\\$&")}$`),
-      to,
-    }));
-  for (const { re, to } of rustPatterns) {
-    const m = re.exec(s);
-    if (!m) continue;
-    const vars: Record<string, string> = {};
-    for (const [k, v] of Object.entries(m.groups ?? {})) vars[k] = fromRust(v);
-    return fill(to, vars);
-  }
-  return s;
-}
-
-/** A label inside a sentence: lowercase in English ("long notes"), German nouns keep their capital. */
-export const lower = (s: string): string => (lang === "de" ? s : s.toLowerCase());
-
-const nf = new Intl.NumberFormat(locale);
-
-/** `one` or `other` by `n`, in the current language; `{n}` is `n` formatted (German: 1.234). */
-export function tn(n: number, one: string, other: string, vars?: Record<string, string | number>): string {
-  const tr = dict?.[`${one}|${other}`];
-  const [o, m] = tr ? (tr.split("|") as [string, string]) : [one, other];
-  return fill(n === 1 ? o : m, { n: nf.format(n), ...vars });
-}
-
-/**
- * Another language: kept for the next start, then the window starts again in it. `persist`
- * stores it in osu!mate's settings too.
- */
-export function switchLang(next: Lang, persist: (l: Lang) => Promise<void>): void {
-  if (next === lang) return;
+/** Keeps it; false if that isn't possible. */
+function keep(next: Lang): boolean {
   try {
-    localStorage.setItem(KEY, next);
-  } catch {
-    /* the setting still has it */
-  }
-  // the settings written first, or the old language would win again on the next start
-  void persist(next)
-    .catch(() => {})
-    .finally(() => location.reload());
-}
-
-/**
- * After osu!mate's settings are read: their language wins (localStorage may have been cleared);
- * returns true when the window restarts for it.
- */
-export function adoptLang(saved: unknown): boolean {
-  if (!isLang(saved) || saved === lang) return false;
-  try {
-    localStorage.setItem(KEY, saved);
+    localStorage.setItem(KEPT, next);
+    return true;
   } catch {
     return false;
   }
+}
+
+/** What the computer speaks, or English. */
+export const systemLang = (): Lang => (globalThis.navigator?.language?.toLowerCase().startsWith("de") ? "de" : "en");
+export const lang: Lang = kept() ?? systemLang();
+/** for numbers and dates */
+export const locale = { en: "en-GB", de: "de-DE" }[lang];
+const words: Record<string, string> | null = { en: null, de }[lang];
+if (globalThis.document) document.documentElement.lang = lang;
+
+const fill = (text: string, values: Values = {}): string => text.replace(/\{(\w+)\}/g, (hole, name: string) => (Object.hasOwn(values, name) ? `${values[name]}` : hole));
+
+export const t = (text: string, values?: Values): string => fill(words?.[text] ?? text, values);
+
+const count = new Intl.NumberFormat(locale);
+/** For one, or for any other number of something. */
+export function tn(n: number, one: string, more: string, values?: Values): string {
+  const [single, many] = words?.[`${one}|${more}`]?.split("|") ?? [one, more];
+  return fill(n === 1 ? single : many, { n: count.format(n), ...values });
+}
+
+/** A name within a sentence. German keeps the capital letter. */
+export const lower = (text: string): string => (lang === "de" ? text : text.toLowerCase());
+
+// ── what comes from Rust ──
+
+const literal = (text: string): string => text.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+/** The texts with something filled in, each as what finds it again and gets that out. */
+const patterns = (): [RegExp, string][] =>
+  Object.entries(rust).filter(([text]) => text.includes("{")).map(([text, translated]) => {
+    const parts = text.split(/\{(\w+)\}/).map((part, i) => (i % 2 ? `(?<${part}>[\\s\\S]*?)` : literal(part)));
+    return [new RegExp(`^${parts.join("")}$`), translated];
+  });
+let filled: [RegExp, string][] | undefined;
+
+/** Something Rust said, which is always in English and already filled in. What isn't osu!mate's own (lazer's, Windows') stays. */
+export function fromRust(text: string): string {
+  if (!words) return text;
+  const whole = rust[text] ?? words[text];
+  if (whole) return whole;
+  filled ??= patterns();
+  for (const [pattern, translated] of filled) {
+    const found = pattern.exec(text)?.groups;
+    // what was filled in can be such a text again
+    if (found) return fill(translated, Object.fromEntries(Object.entries(found).map(([name, value]) => [name, fromRust(value)])));
+  }
+  return text;
+}
+
+// ── another language ──
+
+/** Changes it. It's saved first, else the settings would bring the old one back. */
+export function switchLang(next: Lang, save: (lang: Lang) => Promise<void>): void {
+  if (next === lang) return;
+  keep(next);
+  const again = (): void => location.reload();
+  save(next).then(again, again);
+}
+
+/** Follows what the settings say; true if the window starts again for that. */
+export function adoptLang(saved: unknown): boolean {
+  if (!known(saved) || saved === lang || !keep(saved)) return false;
   location.reload();
   return true;
 }

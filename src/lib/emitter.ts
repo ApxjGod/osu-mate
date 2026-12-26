@@ -1,16 +1,15 @@
-/* emitter.ts — a tiny typed event bus (re-exported by store.ts), on its own so pure modules can
- * use it without the app's state. */
-type Handler<T> = (payload: T) => void;
+/* emitter.ts: tells whoever wants to know that something happened. Without the app's state, so anything can use it. */
+export class Emitter<Events extends object> {
+  private readonly listeners = new Map<keyof Events, Set<(value: never) => void>>();
 
-export class Emitter<E extends Record<string, unknown>> {
-  private handlers: { [K in keyof E]?: Set<Handler<E[K]>> } = {};
-
-  on<K extends keyof E>(evt: K, fn: Handler<E[K]>): () => void {
-    (this.handlers[evt] ??= new Set()).add(fn);
-    return () => this.handlers[evt]?.delete(fn);
+  /** Calls `listener` every time from now on; what's returned ends that. */
+  on<Name extends keyof Events>(name: Name, listener: (value: Events[Name]) => void): () => void {
+    const all = this.listeners.get(name) ?? new Set();
+    this.listeners.set(name, all.add(listener));
+    return () => void all.delete(listener);
   }
 
-  emit<K extends keyof E>(evt: K, payload: E[K]): void {
-    this.handlers[evt]?.forEach((fn) => fn(payload));
+  emit<Name extends keyof Events>(name: Name, value: Events[Name]): void {
+    for (const listener of this.listeners.get(name) ?? []) (listener as (value: Events[Name]) => void)(value);
   }
 }

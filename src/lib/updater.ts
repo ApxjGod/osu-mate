@@ -1,104 +1,87 @@
-/* osu!mate's signed updates come from the GitHub Releases endpoint in tauri.conf.json. The
- * updater checks after startup and every few hours; installing is always the player's choice. */
+/* updater.ts: newer versions of osu!mate, from its releases on GitHub. It looks by itself; the player says when to install. */
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { asApiError, isLinux, isMac } from "./api";
+import { bytes } from "./format";
 import { t } from "./i18n";
 import { Emitter, events } from "./store";
 
-/** the first look after start, and how often after that */
-const FIRST_CHECK = 8_000;
-const CHECK_EVERY = 6 * 60 * 60 * 1000;
+const MINUTE = 60_000;
+const LOOKS = { first: 8000, again: 6 * 60 * MINUTE, patience: 20_000 };
 
 export type UpdateState =
-  | { phase: "idle" }
-  | { phase: "checking" }
+  | { phase: "idle" | "checking" }
   | { phase: "current"; at: number }
   | { phase: "available"; version: string; notes?: string }
   | { phase: "downloading"; version: string; done: number; total?: number }
   | { phase: "installing"; version: string }
+  /** with a version it was the installing that failed */
   | { phase: "error"; message: string; version?: string };
 
+/** Only on Windows are the releases signed for it. */
+export const canUpdate = !(isMac || isLinux);
 export const updateEvents = new Emitter<{ change: UpdateState }>();
 
-let state: UpdateState = { phase: "idle" };
-let pending: Update | null = null;
-// the installer closes osu!mate: not while beatmaps are going into lazer
+let now: UpdateState = { phase: "idle" };
+let found: Update | null = null;
+export const updateState = (): UpdateState => now;
+const become = (next: UpdateState): void => updateEvents.emit("change", (now = next));
+const busy = (): boolean => ["checking", "downloading", "installing"].includes(now.phase);
+
+/** installing closes osu!mate, which mustn't happen while it writes into osu!'s library */
 let importing = false;
-events.on("importing", (v) => (importing = v));
+events.on("importing", (on) => (importing = on));
 
-export const updateState = (): UpdateState => state;
-
-function set(next: UpdateState): void {
-  state = next;
-  updateEvents.emit("change", state);
+function reason(error: unknown): string {
+  console.warn("[update]", error);
+  const message = typeof error === "string" ? error : asApiError(error).message;
+  if (/signature/i.test(message)) return t("The update's signature didn't match, so it wasn't installed.");
+  if (/connect|network|request|dns|timed? ?out/i.test(message)) return t("Couldn't reach the osu!mate update feed. Check your connection.");
+  return message || t("The update didn't work.");
 }
 
-const busy = () => state.phase === "checking" || state.phase === "downloading" || state.phase === "installing";
-
-/** Updating from within osu!mate: Windows for now (the macOS and Linux builds aren't signed for it yet). */
-export const canUpdate = !isMac && !isLinux;
-
-/** Asks whether there's a newer osu!mate. Quiet about failures unless `manual`. */
-export async function checkForUpdate(manual = false): Promise<void> {
-  if (busy() || !canUpdate) return;
-  const before = state;
-  set({ phase: "checking" });
+/** Looks for a newer version. When nobody `asked`, not getting through is nobody's concern. */
+export async function checkForUpdate(asked = false): Promise<void> {
+  if (!canUpdate || busy()) return;
+  const before = now;
+  become({ phase: "checking" });
   try {
-    const update = await check({ timeout: 20_000 });
-    pending = update;
-    set(update ? { phase: "available", version: update.version, notes: update.body } : { phase: "current", at: Date.now() });
-  } catch (e) {
-    console.warn("[update]", e);
-    // an automatic look that failed (offline, say) leaves things as they were
-    set(manual ? { phase: "error", message: updateError(e) } : before.phase === "checking" ? { phase: "idle" } : before);
+    found = await check({ timeout: LOOKS.patience });
+    become(found ? { phase: "available", version: found.version, notes: found.body } : { phase: "current", at: Date.now() });
+  } catch (error) {
+    const message = reason(error);
+    become(asked ? { phase: "error", message } : before);
   }
 }
 
-/** Downloads the pending update and runs its installer; osu!mate closes for it and opens again. */
+/** Gets the version found and starts its installer, which ends osu!mate and opens the new one. */
 export async function installUpdate(): Promise<void> {
-  const update = pending;
-  if (!update || busy()) return;
-  if (importing) {
-    set({ phase: "error", message: t("Wait for the beatmaps being added to lazer, then update."), version: update.version });
-    return;
-  }
-  const version = update.version;
-  let done = 0;
-  let total: number | undefined;
-  set({ phase: "downloading", version, done });
+  if (!found || busy()) return;
+  const { version } = found;
+  if (importing) return become({ phase: "error", version, message: t("Wait for the beatmaps being added to lazer, then update.") });
+  let [done, total]: [number, number | undefined] = [0, undefined];
+  const progress = (): void => become({ phase: "downloading", version, done, total });
+  progress();
   try {
-    await update.downloadAndInstall((e) => {
-      if (e.event === "Started") total = e.data.contentLength;
-      else if (e.event === "Progress") {
-        done += e.data.chunkLength;
-        set({ phase: "downloading", version, done, total });
-      } else set({ phase: "installing", version });
+    await found.downloadAndInstall((step) => {
+      if (step.event === "Finished") return become({ phase: "installing", version });
+      if (step.event === "Started") total = step.data.contentLength;
+      else done += step.data.chunkLength;
+      progress();
     });
-    // Windows closes osu!mate for the installer before this; elsewhere it's installed now
-    set({ phase: "installing", version });
-  } catch (e) {
-    console.warn("[update] install", e);
-    set({ phase: "error", message: updateError(e), version });
+    become({ phase: "installing", version });
+  } catch (error) {
+    become({ phase: "error", version, message: reason(error) });
   }
 }
 
-function updateError(e: unknown): string {
-  const raw = typeof e === "string" ? e : asApiError(e).message;
-  if (/signature/i.test(raw)) return t("The update's signature didn't match, so it wasn't installed.");
-  if (/network|connect|dns|timed? ?out|request/i.test(raw)) return t("Couldn't reach the osu!mate update feed. Check your connection.");
-  return raw || t("The update didn't work.");
-}
+/** How far a download is: in percent, or how much it is by now if nobody said how much there is. */
+export const downloadText = ({ done, total }: { done: number; total?: number }): string => (total ? `${Math.floor(Math.min(done / total, 1) * 100)}%` : bytes(done));
 
-/** "42%" of a download, or how much so far when the size isn't known. */
-export function downloadText(s: Extract<UpdateState, { phase: "downloading" }>): string {
-  return s.total ? `${Math.min(100, Math.floor((s.done / s.total) * 100))}%` : `${(s.done / 1048576).toFixed(1)} MB`;
-}
-
-/** Looks for updates now and then (not in a development build). */
 export function initUpdater(): void {
-  if (import.meta.env.DEV || !canUpdate) return;
-  setTimeout(() => void checkForUpdate(), FIRST_CHECK);
-  setInterval(() => {
-    if (state.phase === "idle" || state.phase === "current") void checkForUpdate();
-  }, CHECK_EVERY);
+  if (!canUpdate || import.meta.env.DEV) return;
+  const look = (): void => {
+    if (now.phase === "idle" || now.phase === "current") void checkForUpdate();
+  };
+  setTimeout(look, LOOKS.first);
+  setInterval(look, LOOKS.again);
 }

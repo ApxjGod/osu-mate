@@ -1,114 +1,66 @@
 import { describe, expect, it } from "vitest";
 import { playedOd, RESULTS } from "./replay";
 import { TaikoReplay, taikoWindows } from "./taiko-replay";
-import type { TaikoChartData } from "./types";
 
-/** legacy buttons: Left1 left centre, Left2 right centre, Right1 left rim, Right2 right rim */
-const K1 = 1;
-const K2 = 4;
-const M1 = 2;
-/** frames from [time, buttons] pairs */
-const frames = (...f: [number, number][]) => f.flatMap(([t, b]) => [t, 0, 0, b]);
+/** Two for the middle, one for the rim. */
+const [DON, KA, DON2] = [1, 2, 4];
+const [CENTRE, RIM, ROLL, SWELL] = [0, 1, 2, 3];
+const BIG = 1;
 
-/** a chart from [time, kind, end, flags, extra] objects */
-function chart(objects: number[][], ticks: number[] = [], spacing?: number[]): TaikoChartData {
-  return { objects: objects.flat(), ticks, spacing, scroll: [0, 1], bars: [], presses: [] };
+/** Things as time, kind, end, if they're big, and the hits a swell needs; and which keys are down from when on. */
+function play(things: number[][], keys: [number, number][], { ticks = [] as number[], spacing = [] as number[], mods = [] as string[] } = {}) {
+  const objects = things.flatMap(([time, kind = CENTRE, end = time, big = 0, needed = 0]) => [time, kind, end, big, needed]);
+  const replay = new TaikoReplay({ objects, ticks, spacing, scroll: [0, 1], bars: [], presses: [] }, keys.flatMap(([time, down]) => [time, 0, 0, down]), 5, mods);
+  return { replay, results: replay.judgements.map(({ result }) => RESULTS[result]) };
 }
-const results = (r: TaikoReplay) => r.judgements.map((j) => RESULTS[j.result]);
+/** Pressed for a moment. */
+const tap = (key: number, ...times: number[]): [number, number][] => times.flatMap((time): [number, number][] => [[time, key], [time + 5, 0]]);
 
-describe("osu!taiko hit windows", () => {
-  it("follows lazer's ranges", () => {
-    expect(taikoWindows(5)).toEqual([34.5, 79.5, 94.5]);
-    expect(taikoWindows(10)).toEqual([19.5, 49.5, 69.5]);
-    expect(playedOd(5, ["HR"])).toBe(7);
-    expect(playedOd(9, ["HR"])).toBe(10);
-    expect(playedOd(6, ["EZ"])).toBe(3);
+it("the windows get smaller with OD, which mods change", () => {
+  expect([taikoWindows(5), taikoWindows(10)]).toEqual([[34.5, 79.5, 94.5], [19.5, 49.5, 69.5]]);
+  expect([playedOd(5, ["HR"]), playedOd(9, ["HR"]), playedOd(6, ["EZ"])]).toEqual([7, 10, 3]);
+});
+
+describe("notes", () => {
+  it("are hit on time, with their colour", () => {
+    const { replay, results } = play([[1000], [2000], [3000], [4000, RIM], [5000, RIM]], [...tap(DON, 1010), ...tap(DON2, 1940), ...tap(DON, 4005), ...tap(KA, 5000)]);
+    expect(results).toEqual(["great", "ok", "miss", "miss", "great"]);
+    expect([replay.hitAt[0], replay.missAt[2]]).toEqual([1010, 3079.5]);
+    expect(replay.stats(9999).accuracy).toBeCloseTo(0.5);
+  });
+  it("can be missed by hitting early, but not too early", () => {
+    expect(play([[1000]], tap(DON, 910)).results).toEqual(["miss"]);
+    expect(play([[1000]], tap(DON, 890, 1000)).results).toEqual(["great"]);
+  });
+  it("are hit once by two keys together", () => {
+    const { replay, results } = play([[1000], [1060]], [...tap(DON | DON2, 1000), ...tap(DON, 1060)]);
+    expect([results, replay.hitAt[1]]).toEqual([["great", "great"], 1060]);
+  });
+  it.each([
+    ["soon after", [[1000, DON], [1025, DON | DON2]], 1025],
+    ["too late", [[1000, DON], [1040, DON | DON2]], NaN],
+    ["after letting go", [[1000, DON], [1010, 0], [1020, DON2]], NaN],
+  ] as [string, [number, number][], number][])("that are big take a second key: %s", (_, keys, at) => {
+    const { replay, results } = play([[1000, CENTRE, 1000, BIG]], [...keys, [1100, 0]]);
+    expect([results, replay.strongAt[0]]).toEqual([["great"], at]);
   });
 });
 
-describe("judging", () => {
-  it("judges notes by distance and colour, and misses the ones left alone", () => {
-    // centres at 1000 (10 late), 2000 (60 early), 3000 (left alone), a rim at 4000 hit with a centre
-    const c = chart([
-      [1000, 0, 1000, 0, 0],
-      [2000, 0, 2000, 0, 0],
-      [3000, 0, 3000, 0, 0],
-      [4000, 1, 4000, 0, 0],
-    ]);
-    const r = new TaikoReplay(c, frames([1010, K1], [1050, 0], [1940, K2], [1980, 0], [4005, K1], [4050, 0]), 5, []);
-    expect(results(r)).toEqual(["great", "ok", "miss", "miss"]);
-    expect(r.hitAt[0]).toBe(1010);
-    expect(r.missAt[2]).toBe(3000 + 79.5);
-    expect(r.stats(5000).accuracy).toBeCloseTo((300 + 150) / (4 * 300));
-  });
+it("a roll takes a hit for each tick, and doesn't count", () => {
+  const { replay, results } = play([[1000, ROLL, 1200]], [...tap(DON, 1000), ...tap(KA, 1130)], { ticks: [1000, 1100, 1200], spacing: [100] });
+  expect([...replay.tickAt]).toEqual([1000, 1130, NaN]);
+  expect([replay.tickRim[1], replay.tickMissAt[2], results]).toEqual([1, 1250, []]);
+});
 
-  it("an early press past Ok misses; one past the miss window does nothing", () => {
-    const c = chart([[1000, 0, 1000, 0, 0]]);
-    expect(results(new TaikoReplay(c, frames([910, K1], [950, 0]), 5, []))).toEqual(["miss"]);
-    const r = new TaikoReplay(c, frames([890, K1], [895, 0], [1000, K2], [1050, 0]), 5, []);
-    expect(results(r)).toEqual(["great"]);
+describe("a swell", () => {
+  const swell = (keys: [number, number][], mods: string[] = []) => play([[1000, SWELL, 2000, 0, 3]], keys, { mods }).replay;
+  it("is hit in turns, middle and rim", () => {
+    const replay = swell([...tap(DON, 900, 1100, 1200), ...tap(KA, 1300), ...tap(DON, 1400)]);
+    expect([replay.swellPressTimes(0), replay.cleared[0], replay.swellAt[0]]).toEqual([[1100, 1300, 1400], 1, 1400]);
   });
-
-  it("two keys in one frame judge one note", () => {
-    const c = chart([
-      [1000, 0, 1000, 0, 0],
-      [1060, 0, 1060, 0, 0],
-    ]);
-    // both centres at 1000: the second doesn't reach the note at 1060
-    const r = new TaikoReplay(c, frames([1000, K1 | K2], [1030, 0], [1060, K1], [1090, 0]), 5, []);
-    expect(results(r)).toEqual(["great", "great"]);
-    expect(r.hitAt[1]).toBe(1060);
+  it("isn't done otherwise, until its end", () => {
+    const replay = swell(tap(DON, 1100, 1200, 1300));
+    expect([replay.cleared[0], replay.swellAt[0]]).toEqual([0, 2000]);
   });
-
-  it("strong notes: the second key of the colour within 30 ms, while the first is down", () => {
-    const c = chart([
-      [1000, 0, 1000, 1, 0],
-      [2000, 0, 2000, 1, 0],
-      [3000, 0, 3000, 1, 0],
-    ]);
-    const r = new TaikoReplay(
-      c,
-      frames(
-        [1000, K1], [1025, K1 | K2], [1060, 0],
-        // too late
-        [2000, K1], [2040, K1 | K2], [2080, 0],
-        // the first key let go
-        [3000, K1], [3010, 0], [3020, K2], [3060, 0],
-      ),
-      5,
-      [],
-    );
-    expect(results(r)).toEqual(["great", "great", "great"]);
-    expect(r.strongAt[0]).toBe(1025);
-    expect(Number.isNaN(r.strongAt[1])).toBe(true);
-    expect(Number.isNaN(r.strongAt[2])).toBe(true);
-  });
-
-  it("drum rolls: a tick per press within half the spacing", () => {
-    // ticks at 1000, 1100, 1200 (spacing 100)
-    const c = chart([[1000, 2, 1200, 0, 0]], [1000, 1100, 1200], [100]);
-    const r = new TaikoReplay(c, frames([1000, K1], [1010, 0], [1130, M1], [1140, 0]), 5, []);
-    expect(r.tickAt[0]).toBe(1000);
-    expect(r.tickAt[1]).toBe(1130);
-    expect(r.tickRim[1]).toBe(1);
-    expect(Number.isNaN(r.tickAt[2])).toBe(true);
-    expect(r.tickMissAt[2]).toBe(1250);
-    // rolls aren't notes
-    expect(r.judgements).toEqual([]);
-  });
-
-  it("swells count presses alternating centre and rim, from their start", () => {
-    // 3 hits needed between 1000 and 2000
-    const c = chart([[1000, 3, 2000, 0, 3]]);
-    const alternating = new TaikoReplay(c, frames([900, K1], [950, 0], [1100, K1], [1150, 0], [1200, K1], [1250, 0], [1300, M1], [1350, 0], [1400, K1], [1450, 0]), 5, []);
-    expect(alternating.swellPressTimes(0)).toEqual([1100, 1300, 1400]);
-    expect(alternating.cleared[0]).toBe(1);
-    expect(alternating.swellAt[0]).toBe(1400);
-    const short = new TaikoReplay(c, frames([1100, K1], [1150, 0], [1200, K1], [1250, 0]), 5, []);
-    expect(short.cleared[0]).toBe(0);
-    expect(short.swellAt[0]).toBe(2000);
-    // Relax: no alternating needed
-    const relax = new TaikoReplay(c, frames([1100, K1], [1150, 0], [1200, K1], [1250, 0], [1300, K1], [1350, 0]), 5, ["RX"]);
-    expect(relax.cleared[0]).toBe(1);
-  });
+  it("doesn't need turns with Relax", () => expect(swell(tap(DON, 1100, 1200, 1300), ["RX"]).cleared[0]).toBe(1));
 });

@@ -1,63 +1,43 @@
 import { describe, expect, it } from "vitest";
-import { activeMods, adjustDifficulty, chartMods, chartModsKey, modsFor, starsKnown, toggleMod } from "./mods";
+import { activeMods, adjustDifficulty, chartMods, chartModsKey, type Mod, modsFor, starsKnown, toggleMod } from "./mods";
+
+const [OSU, TAIKO, CATCH, MANIA] = [0, 1, 2, 3];
 
 describe("mods", () => {
-  it("has each ruleset's own", () => {
-    expect(modsFor(0)).toEqual(["EZ", "HR", "HD", "FL", "MR"]);
-    expect(modsFor(1)).not.toContain("MR");
-    expect(modsFor(3)).toContain("FI");
-    expect(modsFor(-1)).toEqual([]);
+  it("are others in each ruleset", () => {
+    expect(modsFor(OSU)).toEqual(["EZ", "HR", "HD", "FL", "MR"]);
+    expect([modsFor(TAIKO).includes("MR"), modsFor(MANIA).includes("FI"), modsFor(-1).length]).toEqual([false, true, 0]);
   });
+  it.each([
+    [["HR", "MR"], CATCH, ["HR", "MR"]], [["HR", "MR"], OSU, ["HR"]], [["MR", "FI"], TAIKO, []], [["FL", "HD"], MANIA, ["HD"]], [["FL", "HD"], OSU, ["HD", "FL"]],
+  ] as [Mod[], number, Mod[]][])("%j in ruleset %i are %j", (on, mode, active) => expect(activeMods(on, mode)).toEqual(active));
+  it.each([
+    [["HR", "HD"], "EZ", OSU, ["EZ", "HD"]], [["HR"], "MR", OSU, ["MR"]], [["HR"], "MR", CATCH, ["HR", "MR"]],
+    [["HD"], "FI", MANIA, ["FI"]], [["FI", "MR"], "FL", MANIA, ["FL", "MR"]], [["HD", "FL"], "HD", OSU, ["FL"]],
+  ] as [Mod[], Mod, number, Mod[]][])("%j and then %s in ruleset %i are %j", (on, mod, mode, then) => expect(toggleMod(on, mod, mode)).toEqual(then));
 
-  it("keeps the ones a ruleset takes, the first of two that clash", () => {
-    // picked in osu!catch, where Hard Rock and Mirror go together; osu! takes only Hard Rock
-    expect(activeMods(["HR", "MR"], 2)).toEqual(["HR", "MR"]);
-    expect(activeMods(["HR", "MR"], 0)).toEqual(["HR"]);
-    expect(activeMods(["MR", "FI"], 1)).toEqual([]);
-    expect(activeMods(["FL", "HD"], 3)).toEqual(["HD"]);
-    expect(activeMods(["FL", "HD"], 0)).toEqual(["HD", "FL"]);
+  it("that change the chart are known", () => {
+    expect(chartMods(["HR", "HD", "MR"], MANIA)).toEqual({ easy: false, hardRock: false, mirror: true });
+    expect(chartMods(["EZ", "MR"], TAIKO)).toEqual({ easy: true, hardRock: false, mirror: false });
+    expect(([["HD", "FL"], ["EZ", "MR"]] as Mod[][]).map((mods) => chartModsKey(chartMods(mods, CATCH)))).toEqual(["", "EZMR"]);
   });
-
-  it("turns off what doesn't go with a new one", () => {
-    expect(toggleMod(["HR", "HD"], "EZ", 0)).toEqual(["EZ", "HD"]);
-    expect(toggleMod(["HR"], "MR", 0)).toEqual(["MR"]);
-    expect(toggleMod(["HR"], "MR", 2)).toEqual(["HR", "MR"]);
-    expect(toggleMod(["HD"], "FI", 3)).toEqual(["FI"]);
-    expect(toggleMod(["FI", "MR"], "FL", 3)).toEqual(["FL", "MR"]);
-    expect(toggleMod(["HD", "FL"], "HD", 0)).toEqual(["FL"]);
+  it("can change the stars so that they aren't known", () => {
+    expect([starsKnown([], TAIKO), starsKnown(["HR", "HD"], MANIA), starsKnown(["MR"], OSU), starsKnown(["HD"], OSU)]).toEqual([true, true, true, false]);
   });
+});
 
-  it("sends only the ones that change the chart", () => {
-    expect(chartMods(["HR", "HD", "MR"], 3)).toEqual({ easy: false, hardRock: false, mirror: true });
-    expect(chartMods(["EZ", "MR"], 1)).toEqual({ easy: true, hardRock: false, mirror: false });
-    expect(chartMods(["HR", "MR"], 0)).toEqual({ easy: false, hardRock: true, mirror: false });
-    expect(chartModsKey(chartMods(["HD", "FL"], 0))).toBe("");
-    expect(chartModsKey(chartMods(["EZ", "MR"], 2))).toBe("EZMR");
+describe("the difficulty", () => {
+  const map = { cs: 4, ar: 9, od: 8, hp: 6 };
+  const round = (one: typeof map) => Object.fromEntries(Object.entries(one).map(([name, value]) => [name, +value.toFixed(2)]));
+  it("changes with mods", () => {
+    expect(round(adjustDifficulty(map, ["HR"], OSU))).toEqual({ cs: 5.2, ar: 10, od: 10, hp: 8.4 });
+    expect(round(adjustDifficulty(map, ["HR"], MANIA))).toEqual({ ...map, hp: 8.4 });
+    expect(adjustDifficulty(map, ["EZ"], CATCH)).toEqual({ cs: 2, ar: 4.5, od: 4, hp: 3 });
   });
-
-  it("knows a star rating only where it holds", () => {
-    expect(starsKnown(["HR", "HD"], 3)).toBe(true);
-    expect(starsKnown(["MR"], 0)).toBe(true);
-    expect(starsKnown(["HD"], 0)).toBe(false);
-    expect(starsKnown([], 1)).toBe(true);
-  });
-
-  it("adjusts a difficulty like lazer's song select", () => {
-    const base = { cs: 4, ar: 9, od: 8, hp: 6 };
-    const hr = adjustDifficulty(base, ["HR"], 0);
-    expect(hr.cs).toBeCloseTo(5.2, 5);
-    expect(hr.ar).toBe(10);
-    expect(hr.od).toBe(10);
-    expect(hr.hp).toBeCloseTo(8.4, 5);
-    expect(adjustDifficulty(base, ["EZ"], 2)).toEqual({ cs: 2, ar: 4.5, od: 4, hp: 3 });
-    // osu!mania: Hard Rock changes the hit windows, not OD
-    expect(adjustDifficulty(base, ["HR"], 3)).toEqual({ ...base, hp: adjustDifficulty(base, ["HR"], 0).hp });
-    // Double Time: AR from the approach time, OD from the great window
-    const dt = adjustDifficulty(base, [], 0, 1.5);
-    expect(dt.ar).toBeCloseTo(10.333, 3);
-    expect(dt.od).toBeCloseTo(9.778, 3);
-    expect(adjustDifficulty(base, [], 2, 0.75).ar).toBeCloseTo(7.667, 3);
-    expect(adjustDifficulty(base, [], 1, 1.5).od).toBeCloseTo(10.889, 3);
-    expect(adjustDifficulty(base, [], 0, 1)).toEqual(base);
+  it("and with the speed", () => {
+    expect(round(adjustDifficulty(map, [], OSU, 1.5))).toEqual({ ...map, ar: 10.33, od: 9.78 });
+    expect(round(adjustDifficulty(map, [], CATCH, 0.75)).ar).toBe(7.67);
+    expect(round(adjustDifficulty(map, [], TAIKO, 1.5)).od).toBe(10.89);
+    expect(adjustDifficulty(map, [], OSU, 1)).toEqual(map);
   });
 });

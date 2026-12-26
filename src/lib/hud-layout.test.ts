@@ -1,58 +1,48 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_HUD, guides, hudPrefs, MARGIN_X, pinsFor, placeAt, rectOf, snapEdge, snapRect, SIZE_MAX } from "./hud-layout";
+import { DEFAULT_HUD, guides, HUD_PARTS, hudPrefs, MARGIN_X, pinsFor, placeAt, type Rect, rectOf, SIZE_MAX, SIZE_MIN, snapEdge, snapRect } from "./hud-layout";
 
-describe("hud layout", () => {
-  it("keeps the defaults as they are", () => {
-    expect(hudPrefs({ layout: DEFAULT_HUD })).toEqual({ layout: DEFAULT_HUD });
-  });
+const rect = (x: number, y: number, w = 0.1, h = 0.05): Rect => ({ x, y, w, h });
+const near = (one: Rect, other: Rect): void => (["x", "y", "w", "h"] as const).forEach((side) => expect(one[side]).toBeCloseTo(other[side]));
 
-  it("fills in what's missing and mends what's broken", () => {
-    const p = hudPrefs({ layout: { pp: { x: 4, size: 99, ax: 0.3, on: false }, combo: "no" } });
-    expect(p.layout.pp).toEqual({ ...DEFAULT_HUD.pp, x: 1, size: SIZE_MAX, on: false });
-    expect(p.layout.combo).toEqual(DEFAULT_HUD.combo);
-    expect(p.layout.vis).toEqual(DEFAULT_HUD.vis);
-    expect(hudPrefs(null).layout).toEqual(DEFAULT_HUD);
+describe("what was saved", () => {
+  it("stays as it is", () => {
+    const own = { ...DEFAULT_HUD, pp: { on: false, x: 0.2, y: 0.3, ax: 0.5, ay: 1, size: 2, w: 0.5, h: 0.5 } };
+    expect(hudPrefs({ layout: own }).layout).toEqual(own);
   });
+  it("is made right where it isn't", () => {
+    const { layout } = hudPrefs({ layout: { pp: { x: 4, y: -1, size: 99, ax: 0.3, on: "yes" }, acc: { size: 0, w: NaN }, combo: "no" } });
+    expect(layout.pp).toEqual({ ...DEFAULT_HUD.pp, x: 1, y: 0, size: SIZE_MAX });
+    expect(layout.acc).toEqual({ ...DEFAULT_HUD.acc, size: SIZE_MIN });
+    expect(layout.combo).toEqual(DEFAULT_HUD.combo);
+  });
+  it("can be nothing", () => {
+    for (const nothing of [null, 5, {}, { layout: [] }]) expect(hudPrefs(nothing).layout).toEqual(DEFAULT_HUD);
+  });
+});
 
-  it("finds a part from its pin and its size", () => {
-    const acc = { ...DEFAULT_HUD.acc, x: 0.9, y: 0.8, ax: 1 as const, ay: 1 as const };
-    expect(rectOf(acc, "words", { w: 0.1, h: 0.05 })).toEqual({ x: 0.8, y: 0.75, w: 0.1, h: 0.05 });
-    const vis = { ...DEFAULT_HUD.vis, x: 0, y: 1, ax: 0 as const, ay: 1 as const, w: 1, h: 0.2 };
-    expect(rectOf(vis, "area", { w: 0.5, h: 0.01 })).toEqual({ x: 0, y: 0.8, w: 1, h: 0.2 });
-    const bar = { ...DEFAULT_HUD.bar, w: 0.5 };
-    expect(rectOf(bar, "line", { w: 0.9, h: 0.01 })).toEqual({ x: 0, y: 0, w: 0.5, h: 0.01 });
+describe("a part", () => {
+  it("is as large as what it shows, or as it was made", () => {
+    const held = { ...DEFAULT_HUD.pp, x: 0.9, y: 0.8, ax: 1, ay: 1, w: 0.5, h: 0.4 } as const;
+    near(rectOf(held, "words", { w: 0.1, h: 0.05 }), rect(0.8, 0.75));
+    near(rectOf(held, "line", { w: 0.1, h: 0.05 }), rect(0.4, 0.75, 0.5));
+    near(rectOf(held, "area", { w: 0.1, h: 0.05 }), rect(0.4, 0.4, 0.5, 0.4));
   });
+  it("is held at the closest side", () => {
+    expect([rect(0.02, 0.7), rect(0.85, 0.02), rect(0.45, 0.4)].map(pinsFor)).toEqual([{ ax: 0, ay: 1 }, { ax: 1, ay: 0 }, { ax: 0.5, ay: 0 }]);
+  });
+  it("is where it was put, wherever it's held", () => {
+    for (const { id, shape } of HUD_PARTS) for (const place of [rect(0, 0.9), rect(0.4, 0.1), rect(0.8, 0.5)]) near(rectOf(placeAt(DEFAULT_HUD[id], shape, place), shape, place), place);
+  });
+});
 
-  it("pins a part to the edge it's nearest to", () => {
-    expect(pinsFor({ x: 0.02, y: 0.7, w: 0.1, h: 0.05 })).toEqual({ ax: 0, ay: 1 });
-    expect(pinsFor({ x: 0.85, y: 0.02, w: 0.1, h: 0.05 })).toEqual({ ax: 1, ay: 0 });
-    expect(pinsFor({ x: 0.45, y: 0.4, w: 0.1, h: 0.05 })).toEqual({ ax: 0.5, ay: 0 });
+describe("a part that's moved", () => {
+  const lines = guides([rect(0.7, 0.3, 0.2, 0.1)]);
+  const reach = { x: 0.01, y: 0.01 };
+  it("sticks to the margin and to others", () => {
+    const { dx, dy, gx, gy } = snapRect(rect(MARGIN_X + 0.006, 0.396), lines, reach);
+    [dx, dy, gx!, gy!].forEach((value, i) => expect(value).toBeCloseTo([-0.006, 0.004, MARGIN_X, 0.4][i]));
+    expect(snapRect(rect(0.448, 0.2), lines, reach).gx).toBe(0.5);
   });
-
-  it("stays where it was put when its pins change", () => {
-    const r = { x: 0.8, y: 0.1, w: 0.1, h: 0.04 };
-    const p = placeAt(DEFAULT_HUD.title, "words", r);
-    expect(p.ax).toBe(1);
-    expect(p.ay).toBe(0);
-    expect(rectOf(p, "words", { w: r.w, h: r.h })).toEqual(r);
-    const line = placeAt(DEFAULT_HUD.hp, "line", { x: 0.6, y: 0.9, w: 0.3, h: 0.01 });
-    expect(line.w).toBeCloseTo(0.3);
-    expect(rectOf(line, "line", { w: 0, h: 0.01 }).x).toBeCloseTo(0.6);
-  });
-
-  it("snaps to the margin, the middle and the other parts", () => {
-    const lines = guides([{ x: 0.7, y: 0.3, w: 0.2, h: 0.1 }]);
-    const within = { x: 0.01, y: 0.01 };
-    const s = snapRect({ x: MARGIN_X + 0.006, y: 0.396, w: 0.1, h: 0.05 }, lines, within);
-    expect(s.dx).toBeCloseTo(-0.006);
-    expect(s.gx).toBe(MARGIN_X);
-    expect(s.gy).toBeCloseTo(0.4);
-    expect(s.dy).toBeCloseTo(0.004);
-    const centred = snapRect({ x: 0.448, y: 0.2, w: 0.1, h: 0.05 }, lines, within);
-    expect(centred.gx).toBe(0.5);
-    const free = snapRect({ x: 0.2, y: 0.2, w: 0.1, h: 0.05 }, lines, within);
-    expect(free).toEqual({ dx: 0, dy: 0, gx: null, gy: null });
-    expect(snapEdge(0.995, lines.x, 0.01)).toEqual({ at: 1, guide: 1 });
-    expect(snapEdge(0.6, lines.x, 0.01)).toEqual({ at: 0.6, guide: null });
-  });
+  it("doesn't if it's too far", () => expect(snapRect(rect(0.2, 0.2), lines, reach)).toEqual({ dx: 0, dy: 0, gx: null, gy: null }));
+  it("can stick with one edge", () => expect([0.995, 0.6].map((at) => snapEdge(at, lines.x, 0.01))).toEqual([{ at: 1, guide: 1 }, { at: 0.6, guide: null }]));
 });

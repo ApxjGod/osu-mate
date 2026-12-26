@@ -1,141 +1,92 @@
-/* pp.ts — what a difficulty is worth in pp, as osu! works it out (the numbers come from
- * src-tauri/src/pp.rs): which judgements a play is entered in per ruleset, the mods that change
- * pp, and the plays the chart panel asks about at once (its play, accuracy steps and graph). */
+/* pp.ts: what the pp panel of a difficulty asks for (the sums are done in src-tauri/src/pp.rs): a play
+ * as it's typed in, some accuracies, and a line for every kind of judgement with more and more of them. */
 import type { PpHits } from "./types";
 
-export type PpKind = "great" | "good" | "ok" | "meh" | "miss" | "tinyMiss";
+/** Everything below the best judgement; what's left of the notes was hit perfectly. */
+const JUDGEMENTS = {
+  great: ["Great", "#66ccff"],
+  good: ["Good", "#b3d944"],
+  ok: ["Ok", "#88b300"],
+  meh: ["Meh", "#ffcc22"],
+  miss: ["Miss", "#ed1121"],
+  tinyMiss: ["Tiny droplet miss", "#ffcc22"],
+} as const;
+export type PpKind = keyof typeof JUDGEMENTS;
+export type PpCounts = Record<PpKind, number>;
+export const noCounts = (): PpCounts => ({ great: 0, good: 0, ok: 0, meh: 0, miss: 0, tinyMiss: 0 });
 
 export interface PpKindInfo {
   kind: PpKind;
   label: string;
-  /** OsuColour.ForHitResult */
   color: string;
 }
 
-const GREAT = "#66ccff";
-const GOOD = "#b3d944";
-const OK = "#88b300";
-const MEH = "#ffcc22";
-const MISS = "#ed1121";
+/** By ruleset: the judgements there are, the lines that are drawn at first, and whether the combo counts. */
+const RULESETS: { kinds: PpKind[]; first: PpKind[]; combo: boolean }[] = [
+  { kinds: ["ok", "meh", "miss"], first: ["ok", "miss"], combo: true },
+  { kinds: ["ok", "miss"], first: ["ok", "miss"], combo: false },
+  { kinds: ["miss", "tinyMiss"], first: ["miss", "tinyMiss"], combo: true },
+  { kinds: ["great", "good", "ok", "meh", "miss"], first: ["good", "miss"], combo: false },
+];
+const ruleset = (mode: number) => RULESETS[mode] ?? RULESETS[0];
+export const ppKinds = (mode: number): PpKindInfo[] => ruleset(mode).kinds.map((kind) => ({ kind, label: JUDGEMENTS[kind][0], color: JUDGEMENTS[kind][1] }));
+export const ppShownFirst = (mode: number): PpKind[] => [...ruleset(mode).first];
+export const ppTakesCombo = (mode: number): boolean => !!RULESETS[mode]?.combo;
 
-/** The judgements a play is entered in, by ruleset; the best one is whatever is left. */
-export function ppKinds(mode: number): PpKindInfo[] {
-  switch (mode) {
-    case 3:
-      return [
-        { kind: "great", label: "Great", color: GREAT },
-        { kind: "good", label: "Good", color: GOOD },
-        { kind: "ok", label: "Ok", color: OK },
-        { kind: "meh", label: "Meh", color: MEH },
-        { kind: "miss", label: "Miss", color: MISS },
-      ];
-    case 2:
-      return [
-        { kind: "miss", label: "Miss", color: MISS },
-        { kind: "tinyMiss", label: "Tiny droplet miss", color: MEH },
-      ];
-    case 1:
-      return [
-        { kind: "ok", label: "Ok", color: OK },
-        { kind: "miss", label: "Miss", color: MISS },
-      ];
-    default:
-      return [
-        { kind: "ok", label: "Ok", color: OK },
-        { kind: "meh", label: "Meh", color: MEH },
-        { kind: "miss", label: "Miss", color: MISS },
-      ];
-  }
-}
+export const PP_MOD_NAMES = { EZ: "Easy", NF: "No Fail", HT: "Half Time", HR: "Hard Rock", DT: "Double Time", HD: "Hidden", FL: "Flashlight" };
+export type PpMod = keyof typeof PP_MOD_NAMES;
+/** The mods that make a play worth more or less. In osu!mania that's only these. */
+export const ppModsFor = (mode: number): PpMod[] => (Object.keys(PP_MOD_NAMES) as PpMod[]).filter((mod) => mode !== 3 || !["HR", "HD", "FL"].includes(mod));
 
-/** The lines the graph shows to start with. */
-export function ppShownFirst(mode: number): PpKind[] {
-  if (mode === 3) return ["good", "miss"];
-  if (mode === 2) return ["miss", "tinyMiss"];
-  return ["ok", "miss"];
-}
-
-/** Whether a play's longest combo changes its pp (osu!, osu!catch). */
-export const ppTakesCombo = (mode: number): boolean => mode === 0 || mode === 2;
-
-export type PpMod = "EZ" | "NF" | "HT" | "HR" | "DT" | "HD" | "FL";
-
-export const PP_MOD_NAMES: Record<PpMod, string> = {
-  EZ: "Easy",
-  NF: "No Fail",
-  HT: "Half Time",
-  HR: "Hard Rock",
-  DT: "Double Time",
-  HD: "Hidden",
-  FL: "Flashlight",
-};
-
-/** The mods that change pp in a ruleset, in lazer's order (osu!mania: only these four do). */
-export function ppModsFor(mode: number): PpMod[] {
-  return mode === 3 ? ["EZ", "NF", "HT", "DT"] : ["EZ", "NF", "HT", "HR", "DT", "HD", "FL"];
-}
-
-/** Whether osu! gives pp for plays on a map with this status (ranked or approved). */
-export const givesPp = (status: number): boolean => status === 1 || status === 2;
-
-/** A count a play can't go past: the judgements a play has (osu!catch's tiny droplets apart). */
+/** Only ranked and approved maps give any. */
+export const givesPp = (status: number): boolean => [1, 2].includes(status);
+/** How many of a kind there can be. */
 export const ppLimit = (kind: PpKind, total: number, tiny: number): number => (kind === "tinyMiss" ? tiny : total);
 
-/** 1, 2, 2.5 or 5 times a power of ten, at least `v` */
-export function niceCeil(v: number): number {
-  if (v <= 1) return 1;
-  const p = 10 ** Math.floor(Math.log10(v));
-  for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return Math.round(m * p);
-  return Math.round(10 * p);
-}
+// ── the graph ──
 
-/** How far the graph's count axis goes: about 6% of the judgements, past the play entered. */
-export function graphReach(limit: number, count: number): number {
-  const want = Math.max(10, limit * 0.06, count * 1.3);
-  return Math.max(1, Math.min(limit, niceCeil(want)));
-}
+/** points on a line, besides the first */
+const POINTS = 48;
 
-/** The counts along the graph's axis: whole numbers, about 48 of them. */
+/** The next number that looks good at the end of an axis: 1, 2, 2.5, 5, 10, 20 … */
+export function niceCeil(value: number): number {
+  const size = 10 ** Math.floor(Math.log10(Math.max(value, 1)));
+  const step = [1, 2, 2.5, 5, 10].find((nice) => nice * size >= value) ?? 10;
+  return Math.round(step * size);
+}
+/** How many judgements the graph goes up to: a small part of all, but more than were typed in. */
+export const graphReach = (limit: number, typed: number): number => Math.max(1, Math.min(limit, niceCeil(Math.max(10, 0.06 * limit, 1.3 * typed))));
 export function graphSteps(reach: number): number[] {
-  const n = Math.min(reach, 48);
-  const out = new Set<number>();
-  for (let i = 0; i <= n; i++) out.add(Math.round((i / n) * reach));
-  return [...out];
+  const steps = Math.min(reach, POINTS);
+  return [...new Set(Array.from({ length: steps + 1 }, (_, i) => Math.round((reach * i) / steps)))];
 }
 
-/** The accuracies the panel lists under the perfect play. */
 export const PP_STEPS = [99, 98, 97, 95];
 
-export type PpCounts = Record<PpKind, number>;
-export const noCounts = (): PpCounts => ({ great: 0, good: 0, ok: 0, meh: 0, miss: 0, tinyMiss: 0 });
-
-/** What the panel asks pp.rs at once, and where each answer lands. */
+/** Everything asked at once; the numbers are places in `plays`. */
 export interface PpAsk {
   plays: PpHits[];
-  /** the play entered */
+  /** the play as typed in */
   play: number;
-  /** each accuracy step's index */
+  /** one for each of PP_STEPS */
   steps: number[];
-  /** per line: the counts along the axis and their plays' indices, and the play with one more */
+  /** `next`: the play with one more of the kind */
   lines: { kind: PpKind; xs: number[]; at: number[]; next: number }[];
 }
 
-/** The panel's questions: the play typed in, the accuracy steps, and each shown line from 0 to
- * `reach` (the other counts as typed in). */
-export function ppAsk(mode: number, counts: PpCounts, combo: number | null, shown: readonly PpKind[], reach: number): PpAsk {
+export function ppAsk(mode: number, typed: PpCounts, combo: number | null, shown: readonly PpKind[], reach: number): PpAsk {
   const plays: PpHits[] = [];
-  const hits = (c: PpCounts): PpHits => {
-    const h: PpHits = {};
-    for (const { kind } of ppKinds(mode)) if (c[kind]) h[kind] = c[kind];
-    if (combo !== null && ppTakesCombo(mode)) h.combo = combo;
-    return h;
+  const ask = (hits: PpHits): number => plays.push(hits) - 1;
+  const askWith = (changed: Partial<PpCounts> = {}): number => {
+    const counts = { ...typed, ...changed };
+    const hits: PpHits = Object.fromEntries(ruleset(mode).kinds.filter((kind) => counts[kind]).map((kind) => [kind, counts[kind]]));
+    return ask(combo !== null && ppTakesCombo(mode) ? { ...hits, combo } : hits);
   };
-  const add = (h: PpHits) => plays.push(h) - 1;
-  const play = add(hits(counts));
-  const steps = PP_STEPS.map((acc) => add({ acc }));
-  const lines = shown.map((kind) => {
-    const xs = graphSteps(reach);
-    return { kind, xs, at: xs.map((x) => add(hits({ ...counts, [kind]: x }))), next: add(hits({ ...counts, [kind]: counts[kind] + 1 })) };
-  });
-  return { plays, play, steps, lines };
+  const xs = graphSteps(reach);
+  return {
+    plays,
+    play: askWith(),
+    steps: PP_STEPS.map((acc) => ask({ acc })),
+    lines: shown.map((kind) => ({ kind, xs, at: xs.map((count) => askWith({ [kind]: count })), next: askWith({ [kind]: typed[kind] + 1 }) })),
+  };
 }

@@ -1,88 +1,46 @@
 import { describe, expect, it } from "vitest";
-import { judge, rateHint, review, stretches, timing } from "./score-review";
 import { rankNumber } from "./live";
+import { judge, rateHint, review, stretches, timing } from "./score-review";
 import type { ChartData } from "./types";
 
-/** a 1-key osu!mania chart: a note every 250 ms for 20 s */
-function chart(): ChartData {
-  const notes: number[] = [];
-  for (let t = 1000; t < 21000; t += 250) notes.push(t, 0, 0);
-  return {
-    mode: 3,
-    keys: 1,
-    notes,
-    beats: [0, 500, 4],
-    breaks: [],
-    kiai: [],
-    stars: [],
-    analysis: { start: 1000, end: 20750, drain: 19750, notes: notes.length / 3, holds: 0, npsAvg: 4, npsPeak: 4, density: [], longestBurst: 0, lanes: [], chords: [0, 0, 0, 0], jackRatio: 1, lnTime: 0, patterns: [], tags: [] },
-    report: { category: "Jacks", mode: "RC", lnRatio: 0, svAmount: 0, clusters: [], start: 1000, labels: ["Jacks", "Stream"], seconds: Array.from({ length: 20 }, (_, i) => (i >= 10 && i < 14 ? 0 : 1)) },
-  };
-}
+/** One key in osu!mania, four notes a second from 1 to 21 s; jacks from 11 to 15 s, else streams. */
+const times = Array.from({ length: 80 }, (_, i) => 1000 + i * 250);
+const chart = {
+  mode: 3, keys: 1, notes: times.flatMap((time) => [time, 0, 0]), analysis: { start: 1000, end: 20_750 },
+  report: { start: 1000, labels: ["Jacks", "Stream"], seconds: Array.from({ length: 20 }, (_, i) => (i >= 10 && i < 14 ? 0 : 1)) },
+} as unknown as ChartData;
+/** Every note right on time, but for those that are left out. */
+const played = (left: (time: number) => boolean) =>
+  review(chart, judge(chart, 8, [], 1, times.filter((time) => !left(time)).flatMap((time) => [time, 1, 0, 0, time + 40, 0, 0, 0]))!, 1);
 
-/** presses on every note (`late` ms late), skipping the ones in `skip` (s of song) */
-function frames(d: ChartData, late: (t: number) => number, skip: (t: number) => boolean): number[] {
-  const out: number[] = [];
-  for (let i = 0; i < d.notes.length; i += 3) {
-    const t = d.notes[i];
-    if (skip(t)) continue;
-    out.push(t + late(t), 1, 0, 0, t + late(t) + 40, 0, 0, 0);
-  }
-  return out;
-}
-
-describe("a play looked at afterwards", () => {
-  it("finds where the accuracy went, with the pattern there", () => {
-    const d = chart();
-    // perfect, except misses from 11 s to 13 s (the jacks)
-    const r = judge(d, 8, [], 1, frames(d, () => 0, (t) => t >= 11000 && t < 13000))!;
-    const rv = review(d, r, 1);
-    expect(rv.misses.length).toBe(8);
-    expect(rv.accuracy).toBeCloseTo(72 / 80, 6);
-    expect(rv.stretches[0]).toMatchObject({ start: 11000, misses: 8, pattern: "Jacks" });
-    expect(rv.stretches[0].end).toBeGreaterThanOrEqual(13000);
-    expect(rv.stretches[0].loss).toBeCloseTo(8 / 80, 6);
-    // the losses add up to what the accuracy lost
-    expect(rv.loss.reduce((a, b) => a + b, 0)).toBeCloseTo(1 - rv.accuracy, 6);
+describe("a play", () => {
+  it("shows where accuracy was lost, and in what", () => {
+    const { misses, accuracy, stretches: [worst, ...more], loss } = played((time) => time >= 11_000 && time < 13_000);
+    expect([misses.length, more.length]).toEqual([8, 0]);
+    expect(accuracy).toBeCloseTo(0.9);
+    expect(worst).toMatchObject({ start: 11_000, end: 13_000, misses: 8, slips: 0, pattern: "Jacks" });
+    expect(worst.loss).toBeCloseTo(0.1);
+    expect(loss.reduce((sum, one) => sum + one)).toBeCloseTo(0.1);
   });
+  it("can be perfect", () => expect(played(() => false)).toMatchObject({ accuracy: 1, stretches: [], misses: [] }));
+  it("isn't judged without its chart", () => expect(judge({ ...chart, mode: 1 } as ChartData, 5, [], 1, [])).toBeNull());
 
-  it("names nothing when nothing went wrong", () => {
-    const d = chart();
-    const rv = review(d, judge(d, 8, [], 1, frames(d, () => 0, () => false))!, 1);
-    expect(rv.accuracy).toBe(1);
-    expect(rv.stretches).toEqual([]);
+  it("can have more than one bad part", () => {
+    const loss = Array<number>(60).fill(0);
+    Object.assign(loss, { 3: 0.05, 4: 0.05, 15: 0.03 });
+    expect(stretches(chart, loss, loss, loss).map(({ start, end }) => [start, end])).toEqual([[3000, 5000], [15_000, 16_000]]);
+    expect(stretches(chart, loss, loss, loss, 1)).toHaveLength(1);
   });
-
-  it("measures the lean and spread in real time", () => {
-    const js = Array.from({ length: 20 }, (_, i) => ({ time: i * 100, result: 0 as const, offset: i % 2 ? 12 : 8, col: 0, obj: i, tail: false }));
-    const tm = timing(js, 1.5)!;
-    expect(tm.mean).toBeCloseTo(10 / 1.5, 6);
-    expect(tm.ur).toBeCloseTo((2 / 1.5) * 10, 6);
-    expect(tm.late).toBe(20);
-    expect(timing(js.slice(0, 5), 1)).toBeNull();
-  });
-
-  it("keeps worst stretches apart", () => {
-    const d = chart();
-    // a minute long, so the two stand out from an even spread
-    const loss = new Array(60).fill(0);
-    loss[3] = 0.05;
-    loss[4] = 0.05;
-    loss[15] = 0.03;
-    const s = stretches(d, loss, new Array(60).fill(0), new Array(60).fill(1));
-    expect(s.map((x) => [x.start, x.end])).toEqual([
-      [3000, 5000],
-      [15000, 16000],
-    ]);
-  });
-
-  it("ranks and rates", () => {
-    expect(rankNumber("XH")).toBe(7);
-    expect(rankNumber("A")).toBe(3);
-    expect(rankNumber(null)).toBe(-1);
-    expect(rateHint(3, 0.99, 1)).toBe(1.1);
-    expect(rateHint(3, 0.9, 1.2)).toBe(1.1);
-    expect(rateHint(3, 0.95, 1)).toBeNull();
-    expect(rateHint(0, 0.99, 1)).toBeNull();
+  it("shows how early or late it was, at any speed", () => {
+    const hits = Array.from({ length: 20 }, (_, i) => ({ time: i, result: 0 as const, offset: i % 2 ? 12 : 8, col: 0, obj: i, tail: false }));
+    const { mean, ur, early, late } = timing(hits, 2)!;
+    expect([mean, ur, early, late]).toEqual([5, 10, 0, 20]);
+    expect(timing(hits.slice(0, 9), 1)).toBeNull();
   });
 });
+
+it("the next speed is one that isn't too easy or too hard", () => {
+  expect([[0.99, 1], [0.9, 1.2], [0.95, 1], [0.99, 2]].map(([acc, rate]) => rateHint(3, acc, rate))).toEqual([1.1, 1.1, null, null]);
+  expect(rateHint(0, 0.99, 1)).toBeNull();
+});
+it("ranks have an order", () => expect(["XH", "A", null].map(rankNumber)).toEqual([7, 3, -1]));

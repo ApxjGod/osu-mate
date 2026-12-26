@@ -1,111 +1,83 @@
-/* router.ts — in-memory navigation with back/forward (mouse buttons 4/5, Alt+←/→). */
-import { Emitter } from "./store";
+/* router.ts: which page is open, and the way back from it. */
+import { Emitter } from "./emitter";
+import type { FoundSet } from "./types";
 
-/** Settings' categories (views/settings) */
 export type SettingsSection = "osu" | "library" | "collections" | "appearance" | "listening" | "play" | "companion" | "connect" | "stream" | "about";
 
+/** The pages that are only themselves. */
+type Plain = "home" | "profile" | "library" | "history" | "insights" | "friends" | "browse" | "pp-farm" | "care" | "welcome";
+
 export type Route =
-  | { name: "home" }
-  | { name: "profile" }
-  | { name: "library" }
-  | { name: "history" }
+  | { name: Plain }
   | { name: "skills"; mode?: "mania" | "standard" }
   | { name: "training"; tab?: "today" | "later" | "courses" | "fun" }
-  | { name: "insights" }
-  | { name: "friends" }
-  | { name: "browse" }
-  | { name: "pp-farm" }
-  | { name: "care" }
-  /** id: one pool (else the list), on a tab; match: one of its matches */
+  /** all pools; or one of them, on one of its tabs, there with one match open */
   | { name: "pools"; id?: string; tab?: "slots" | "matches" | "players" | "scout"; match?: string }
-  /** similar: open the difficulty's similar maps */
-  | { name: "set"; id: string; map?: string; similar?: boolean }
-  /** a beatmap set found online, opened in the Library-style detail view */
-  | { name: "online-set"; set: import("./types").FoundSet; map?: number }
   | { name: "collection"; id: string }
-  /** a play that just happened (its replay file in lazer's files) */
+  /** a set of the library, at one difficulty, with the maps like it */
+  | { name: "set"; id: string; map?: string; similar?: boolean }
+  /** a set that's only on the web */
+  | { name: "online-set"; set: FoundSet; map?: number }
+  /** a play, by its replay file */
   | { name: "score"; id: string }
-  /** your tries at a difficulty (views/tries), `at`: the one in focus */
+  /** all tries at a difficulty, from the one that began `at` */
   | { name: "tries"; md5: string; at?: number }
-  /** section: the category to open (else the one open last) */
-  | { name: "settings"; section?: SettingsSection }
-  | { name: "welcome" };
+  /** without a section it's the one that was open last */
+  | { name: "settings"; section?: SettingsSection };
 
-const stack: Route[] = [{ name: "home" }];
-let pos = 0;
-
-/** How the page on screen was reached: another section, deeper into one, or back out (its transition). */
+/** How one got to the page: somewhere else entirely, further in, or back out. The page comes in accordingly. */
 export type Travel = "section" | "in" | "out";
-let travel: Travel = "section";
-export const lastTravel = (): Travel => travel;
+
+/** nobody goes back further than this */
+const REMEMBERED = 100;
+
+let path: Route[] = [{ name: "home" }];
+let at = 0;
+let way: Travel = "section";
 
 export const router = new Emitter<{ change: Route }>();
+export const current = (): Route => path[at];
+/** The page the way here began on. */
+export const sectionRoot = (): Route => path[0];
+export const lastTravel = (): Travel => way;
+export const canGoBack = (): boolean => at > 0;
 
-export const current = (): Route => stack[pos];
-
-/** The section the current page was reached from (sidebar highlighting). */
-export const sectionRoot = (): Route => stack[0];
-
-export const canGoBack = (): boolean => pos > 0;
-
-function same(a: Route, b: Route): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
+function arrive(how: Travel): void {
+  way = how;
+  router.emit("change", current());
 }
 
-export function go(route: Route, opts: { replace?: boolean } = {}): void {
-  if (same(route, stack[pos])) return;
-  travel = opts.replace ? "section" : "in";
-  if (opts.replace) {
-    stack[pos] = route;
-  } else {
-    stack.splice(pos + 1);
-    stack.push(route);
-    if (stack.length > 100) stack.shift();
-    pos = stack.length - 1;
-  }
-  router.emit("change", route);
+/** Opens a page; with `replace` in the place of this one, so back leads past it. */
+export function go(route: Route, { replace = false } = {}): void {
+  if (JSON.stringify(route) === JSON.stringify(current())) return;
+  path = [...path.slice(0, replace ? at : at + 1), route, ...(replace ? path.slice(at + 1) : [])].slice(-REMEMBERED);
+  if (!replace) at = path.length - 1;
+  arrive(replace ? "section" : "in");
 }
 
-/** Top-level sections reset the history so "back" never leads somewhere unexpected. */
+/** Opens a page from the menu. The way back begins there. */
 export function goSection(route: Route): void {
-  stack.splice(0, stack.length, route);
-  pos = 0;
-  travel = "section";
-  router.emit("change", route);
+  path = [route];
+  at = 0;
+  arrive("section");
 }
 
-export function back(): void {
-  if (pos === 0) return;
-  pos--;
-  travel = "out";
-  router.emit("change", stack[pos]);
+function step(by: 1 | -1): void {
+  if (!path[at + by]) return;
+  at += by;
+  arrive(by > 0 ? "in" : "out");
 }
+export const back = (): void => step(-1);
+export const forward = (): void => step(1);
 
-export function forward(): void {
-  if (pos >= stack.length - 1) return;
-  pos++;
-  travel = "in";
-  router.emit("change", stack[pos]);
-}
-
+/** The mouse's side buttons, and Alt with the arrows. */
 export function initRouterInput(): void {
-  window.addEventListener("mouseup", (e) => {
-    if (e.button === 3) {
-      e.preventDefault();
-      back();
-    } else if (e.button === 4) {
-      e.preventDefault();
-      forward();
-    }
-  });
-  window.addEventListener("keydown", (e) => {
-    if (!e.altKey) return;
-    if (e.key === "ArrowLeft") {
-      e.preventDefault();
-      back();
-    } else if (e.key === "ArrowRight") {
-      e.preventDefault();
-      forward();
-    }
-  });
+  const steps: Record<string, () => void> = { 3: back, 4: forward, ArrowLeft: back, ArrowRight: forward };
+  const take = (event: Event, key: string | number): void => {
+    if (!steps[key]) return;
+    event.preventDefault();
+    steps[key]();
+  };
+  window.addEventListener("mouseup", (event) => take(event, event.button));
+  window.addEventListener("keydown", (event) => event.altKey && take(event, event.key));
 }

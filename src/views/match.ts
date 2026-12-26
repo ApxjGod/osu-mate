@@ -9,10 +9,10 @@ import { osuCoverUrl, thumbUrl } from "../lib/api";
 import { esc, num, pct, relativeTime, srChip } from "../lib/format";
 import { locale, t } from "../lib/i18n";
 import {
-  deleteMatch, matchById, matchEvents, matchProblem, matchState, refreshMatch, watchMatch, setMatchRoom, slotOfBeatmap, updateMatch, type Choice, type Match, type MatchState,
+  deleteMatch, matchById, matchList, matchProblem, matchState, refreshMatch, watchMatch, setMatchRoom, slotOfBeatmap, updateMatch, type Choice, type Match, type MatchState,
   type PlayedGame, type Side,
 } from "../lib/matches";
-import { kindInfo, kindOfSlot, poolById, poolEvents, poolSlot, slotChart, slotCodes, type Pool } from "../lib/pools";
+import { kindInfo, kindOfSlot, poolById, poolList, poolSlot, slotChart, slotCodes, type Pool } from "../lib/pools";
 import { go } from "../lib/router";
 import { events } from "../lib/store";
 import { openMenu, toast, uiConfirm, uiPrompt, type MenuEntry } from "../ui/controls";
@@ -44,8 +44,8 @@ export class MatchView {
     this.el = document.createElement("section");
     this.el.className = "view match-view";
     this.offs.push(
-      matchEvents.on("matches", () => this.render()),
-      poolEvents.on("pools", () => this.render()),
+      matchList.bus.on("changed", () => this.render()),
+      poolList.bus.on("changed", () => this.render()),
       events.on("library", () => this.render()),
     );
     this.bind();

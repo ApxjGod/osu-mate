@@ -1,52 +1,59 @@
-/* scan.ts — runs a library import and reports progress in words. */
+/* scan.ts: reads osu!'s library in. One at a time: who asks while it runs waits for the same one. */
 import { api, asApiError, onScanProgress } from "./api";
+import { t } from "./i18n";
 import { events, refreshStatus, reloadLibrary, store } from "./store";
 import type { ApiError, ScanProgress } from "./types";
-import { t } from "./i18n";
 
-const STAGES: Record<string, { label: string; from: number; to: number }> = {
-  copy: { label: t("Copying lazer's database"), from: 0, to: 0.06 },
-  sets: { label: t("Reading beatmaps"), from: 0.06, to: 0.78 },
-  scores: { label: t("Reading scores"), from: 0.78, to: 0.86 },
-  collections: { label: t("Reading collections"), from: 0.86, to: 0.9 },
-  import: { label: t("Saving"), from: 0.9, to: 0.94 },
-  stable: { label: t("Reading osu!stable"), from: 0.94, to: 1 },
+type Outcome = { ok: true } | { ok: false; error: ApiError };
+
+/** The steps in their order, with about how many percent of the time each takes. */
+const STEPS = [
+  { stage: "copy", percent: 6, label: t("Copying lazer's database") },
+  { stage: "sets", percent: 72, label: t("Reading beatmaps") },
+  { stage: "scores", percent: 8, label: t("Reading scores") },
+  { stage: "collections", percent: 4, label: t("Reading collections") },
+  { stage: "import", percent: 4, label: t("Saving") },
+  { stage: "stable", percent: 6, label: t("Reading osu!stable") },
+];
+
+export function describeScan(now: ScanProgress | null): { label: string; fraction: number } {
+  if (!now) return { label: t("Starting"), fraction: 0 };
+  const done = now.total > 0 ? Math.min(now.done / now.total, 1) : 0;
+  let before = 0;
+  for (const { stage, percent, label } of STEPS) {
+    if (stage === now.stage) return { label, fraction: (before + percent * done) / 100 };
+    before += percent;
+  }
+  return { label: t("Working"), fraction: done };
+}
+
+let running: Promise<Outcome> | null = null;
+export const isScanning = (): boolean => !!running;
+
+const tell = (now: ScanProgress | null): void => {
+  store.scan = now;
+  events.emit("scan", now);
 };
 
-export function describeScan(p: ScanProgress | null): { label: string; fraction: number } {
-  if (!p) return { label: t("Starting"), fraction: 0 };
-  const st = STAGES[p.stage] ?? { label: t("Working"), from: 0, to: 1 };
-  const inner = p.total > 0 ? Math.min(1, p.done / p.total) : 0;
-  return { label: st.label, fraction: st.from + (st.to - st.from) * inner };
+async function read(): Promise<Outcome> {
+  const quiet = await onScanProgress(tell);
+  tell({ stage: "copy", done: 0, total: 1 });
+  try {
+    await api.scanLibrary();
+    await reloadLibrary();
+    await refreshStatus();
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: asApiError(error) };
+  } finally {
+    quiet();
+    // told as finished only once it is: who hears it may start the next one
+    running = null;
+    tell(null);
+  }
 }
 
-let running: Promise<{ ok: true } | { ok: false; error: ApiError }> | null = null;
-
-/** Imports the lazer library and swaps in the new snapshot. Concurrent calls share one run. */
-export function runScan(): Promise<{ ok: true } | { ok: false; error: ApiError }> {
-  if (running) return running;
-  running = (async () => {
-    const stop = await onScanProgress((p) => {
-      store.scan = p;
-      events.emit("scan", p);
-    });
-    store.scan = { stage: "copy", done: 0, total: 1 };
-    events.emit("scan", store.scan);
-    try {
-      await api.scanLibrary();
-      await reloadLibrary();
-      await refreshStatus();
-      return { ok: true as const };
-    } catch (e) {
-      return { ok: false as const, error: asApiError(e) };
-    } finally {
-      stop();
-      store.scan = null;
-      events.emit("scan", null);
-      running = null;
-    }
-  })();
+export function runScan(): Promise<Outcome> {
+  running ??= read();
   return running;
 }
-
-export const isScanning = (): boolean => running !== null;

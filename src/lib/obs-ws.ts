@@ -1,174 +1,164 @@
-/* obs-ws.ts — talking to OBS through obs-websocket 5 (built into OBS 28 and later): the handshake
- * with its password, requests and their answers, the events osu!mate listens to (scenes, the replay
- * buffer, the recording). What osu!mate does with it is in views/obs-control.ts. */
+/* obs-ws.ts: osu!mate's connection to OBS, over the WebSocket server that's in OBS (from 28 on). What it's used
+ * for is in views/obs-control.ts. How it works: github.com/obsproject/obs-websocket, docs/generated/protocol.md */
 import { Emitter } from "./emitter";
 
 export type ObsLinkState =
   | { kind: "off" }
   | { kind: "connecting" }
-  /** connected; OBS's own version once known */
+  /** OBS's version, "" until it said it */
   | { kind: "on"; version: string }
-  /** OBS wants a password, or the one kept is wrong */
+  /** it wants one, or another one */
   | { kind: "password" }
-  /** nothing answers there: OBS closed, or its websocket server is off */
+  /** OBS isn't open, or its server is off */
   | { kind: "away" };
 
+type Data = Record<string, unknown>;
 export interface ObsEvent {
   type: string;
-  data: Record<string, unknown>;
+  data: Data;
 }
 
-const OP = { hello: 0, identify: 1, identified: 2, event: 5, request: 6, response: 7 } as const;
-/** what osu!mate hears of: scenes (1 << 2) and outputs, the replay buffer and recording (1 << 6) */
+/** The kinds of messages. */
+const HELLO = 0, IDENTIFY = 1, IDENTIFIED = 2, EVENT = 5, REQUEST = 6, ANSWER = 7;
+/** Of what osu!mate wants to know: scenes, and outputs such as the recording. */
 export const EVENTS = (1 << 2) | (1 << 6);
-/** obs-websocket closes with this when the password is wrong */
-const AUTH_FAILED = 4009;
-/** ms between looks for OBS while it isn't there */
-const RETRY = 5000;
-/** ms OBS gets to answer a request */
-const ANSWER = 5000;
+/** how it closes after a wrong password */
+const WRONG_PASSWORD = 4009;
+/** ms until it's tried again, and how long a request can take */
+const AGAIN = 5000;
+const PATIENCE = 5000;
 
-async function sha256(text: string): Promise<string> {
-  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  let s = "";
-  for (const b of new Uint8Array(d)) s += String.fromCharCode(b);
-  return btoa(s);
-}
-
-/** obs-websocket's answer to its challenge: base64(sha256(base64(sha256(password + salt)) + challenge)). */
+/** What's sent instead of the password. */
 export async function authAnswer(password: string, salt: string, challenge: string): Promise<string> {
-  return sha256((await sha256(password + salt)) + challenge);
+  const hash = async (text: string): Promise<string> => btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))));
+  return hash((await hash(password + salt)) + challenge);
 }
+export const identify = (authentication: string | null): { op: number; d: Data } =>
+  ({ op: IDENTIFY, d: { rpcVersion: 1, eventSubscriptions: EVENTS, ...(authentication && { authentication }) } });
 
-/** The message that says who osu!mate is and what it wants to hear. */
-export function identify(auth: string | null): { op: number; d: Record<string, unknown> } {
-  return { op: OP.identify, d: { rpcVersion: 1, eventSubscriptions: EVENTS, ...(auth ? { authentication: auth } : {}) } };
+interface Waiting {
+  done(answer: Data): void;
+  failed(why: Error): void;
+  timer: number;
 }
 
 export class ObsSocket {
   readonly bus = new Emitter<{ state: ObsLinkState; event: ObsEvent }>();
   state: ObsLinkState = { kind: "off" };
   private url: string | null = null;
-  private ws: WebSocket | null = null;
-  private retry = 0;
-  private n = 0;
-  private pending = new Map<string, { ok: (v: Record<string, unknown>) => void; fail: (e: Error) => void; timer: number }>();
+  private socket: WebSocket | null = null;
+  private timer = 0;
+  private asked = 0;
+  private readonly waiting = new Map<string, Waiting>();
 
+  /** `password` is only asked for when OBS wants one. */
   constructor(private readonly password: () => Promise<string | null>) {}
-
-  /** Talks to OBS at `url` (again: the password changed); null stops. */
-  use(url: string | null): void {
-    clearTimeout(this.retry);
-    this.url = url;
-    const ws = this.ws;
-    this.ws = null;
-    ws?.close();
-    this.flush();
-    if (!url) return this.set({ kind: "off" });
-    this.open();
-  }
 
   get on(): boolean {
     return this.state.kind === "on";
   }
 
-  /** One of obs-websocket's requests; its answer's data. */
-  request<T = Record<string, unknown>>(type: string, data: Record<string, unknown> = {}): Promise<T> {
-    const ws = this.ws;
-    if (!ws || !this.on) return Promise.reject(new Error("OBS isn't connected"));
-    const id = `osu-mate-${++this.n}`;
-    return new Promise<T>((ok, fail) => {
-      const timer = window.setTimeout(() => {
-        this.pending.delete(id);
-        fail(new Error("OBS didn't answer"));
-      }, ANSWER);
-      this.pending.set(id, { ok: ok as (v: Record<string, unknown>) => void, fail, timer });
-      ws.send(JSON.stringify({ op: OP.request, d: { requestType: type, requestId: id, requestData: data } }));
+  /** Connects to `url`, anew if it is already; null ends it. */
+  use(url: string | null): void {
+    clearTimeout(this.timer);
+    this.url = url;
+    this.drop();
+    if (url) this.connect();
+    else this.tell({ kind: "off" });
+  }
+
+  request<Answer = Data>(requestType: string, requestData: Data = {}): Promise<Answer> {
+    const { socket } = this;
+    if (!socket || !this.on) return Promise.reject(new Error("OBS isn't connected"));
+    const requestId = `${++this.asked}`;
+    return new Promise((done, failed) => {
+      const timer = window.setTimeout(() => this.answered(requestId)?.failed(new Error("OBS didn't answer")), PATIENCE);
+      this.waiting.set(requestId, { done: done as Waiting["done"], failed, timer });
+      socket.send(JSON.stringify({ op: REQUEST, d: { requestType, requestId, requestData } }));
     });
   }
-
-  private set(s: ObsLinkState): void {
-    if (JSON.stringify(s) === JSON.stringify(this.state)) return;
-    this.state = s;
-    this.bus.emit("state", s);
+  private answered(id: string): Waiting | undefined {
+    const one = this.waiting.get(id);
+    clearTimeout(one?.timer);
+    this.waiting.delete(id);
+    return one;
   }
 
-  private flush(): void {
-    for (const p of this.pending.values()) {
-      clearTimeout(p.timer);
-      p.fail(new Error("OBS went"));
-    }
-    this.pending.clear();
+  private tell(state: ObsLinkState): void {
+    if (JSON.stringify(state) === JSON.stringify(this.state)) return;
+    this.state = state;
+    this.bus.emit("state", state);
   }
 
-  private open(): void {
-    const url = this.url;
-    if (!url) return;
-    let ws: WebSocket;
+  /** There's no connection from here on, and nothing that's asked gets an answer. */
+  private drop(): void {
+    const { socket } = this;
+    this.socket = null;
+    socket?.close();
+    for (const id of [...this.waiting.keys()]) this.answered(id)?.failed(new Error("OBS isn't there any more"));
+  }
+
+  private connect(): void {
+    if (!this.url) return;
+    const again = (): void => {
+      this.timer = window.setTimeout(() => this.connect(), AGAIN);
+    };
+    let socket: WebSocket;
     try {
-      ws = new WebSocket(url);
+      socket = new WebSocket(this.url);
     } catch {
-      this.set({ kind: "away" });
-      this.retry = window.setTimeout(() => this.open(), RETRY);
-      return;
+      this.tell({ kind: "away" });
+      return again();
     }
-    this.ws = ws;
-    if (this.state.kind !== "away" && this.state.kind !== "password") this.set({ kind: "connecting" });
-    ws.onmessage = (e) => void this.read(ws, e.data);
-    ws.onclose = (e) => {
-      if (this.ws !== ws) return;
-      this.ws = null;
-      this.flush();
-      if (e.code === AUTH_FAILED) {
-        // the same password won't do better: until another is given
-        this.set({ kind: "password" });
+    this.socket = socket;
+    // while it isn't there it shouldn't say something else every few seconds
+    if (this.state.kind !== "away" && this.state.kind !== "password") this.tell({ kind: "connecting" });
+    socket.onmessage = ({ data }) => {
+      let message: { op?: number; d?: Data };
+      try {
+        message = JSON.parse(String(data));
+      } catch {
         return;
       }
-      if (this.state.kind !== "password") this.set({ kind: "away" });
-      this.retry = window.setTimeout(() => this.open(), RETRY);
+      void this.read(socket, message.op, message.d ?? {});
+    };
+    socket.onclose = ({ code }) => {
+      if (this.socket !== socket) return;
+      this.drop();
+      // with the same password it wouldn't be any better
+      if (code === WRONG_PASSWORD) return this.tell({ kind: "password" });
+      this.tell({ kind: "away" });
+      again();
     };
   }
 
-  private async read(ws: WebSocket, raw: unknown): Promise<void> {
-    let msg: { op?: number; d?: Record<string, unknown> };
-    try {
-      msg = JSON.parse(String(raw));
-    } catch {
-      return;
+  private async read(socket: WebSocket, kind: number | undefined, d: Data): Promise<void> {
+    if (this.socket !== socket) return;
+    if (kind === HELLO) return this.greet(socket, d.authentication as { salt: string; challenge: string } | undefined);
+    if (kind === IDENTIFIED) {
+      this.tell({ kind: "on", version: "" });
+      const { obsVersion = "" } = await this.request<{ obsVersion?: string }>("GetVersion").catch(() => ({ obsVersion: "" }));
+      if (this.socket === socket && this.on) this.tell({ kind: "on", version: obsVersion });
+    } else if (kind === EVENT) this.bus.emit("event", { type: String(d.eventType ?? ""), data: (d.eventData ?? {}) as Data });
+    else if (kind === ANSWER) {
+      const { result, code = "?", comment } = (d.requestStatus ?? {}) as { result?: boolean; code?: number; comment?: string };
+      const one = this.answered(String(d.requestId));
+      if (result) one?.done((d.responseData ?? {}) as Data);
+      else one?.failed(new Error(comment || `OBS said no (${code})`));
     }
-    const d = msg.d ?? {};
-    if (msg.op === OP.hello) {
-      const auth = d.authentication as { salt: string; challenge: string } | undefined;
-      let answer: string | null = null;
-      if (auth) {
-        const pw = await this.password();
-        if (this.ws !== ws) return;
-        if (!pw) {
-          this.set({ kind: "password" });
-          this.ws = null;
-          ws.close();
-          return;
-        }
-        answer = await authAnswer(pw, auth.salt, auth.challenge);
+  }
+
+  private async greet(socket: WebSocket, wants?: { salt: string; challenge: string }): Promise<void> {
+    let answer: string | null = null;
+    if (wants) {
+      const password = await this.password();
+      if (this.socket !== socket) return;
+      if (!password) {
+        this.drop();
+        return this.tell({ kind: "password" });
       }
-      if (this.ws === ws) ws.send(JSON.stringify(identify(answer)));
-    } else if (msg.op === OP.identified) {
-      this.set({ kind: "on", version: "" });
-      void this.request<{ obsVersion?: string }>("GetVersion")
-        .then((v) => {
-          if (this.ws === ws && this.on) this.set({ kind: "on", version: v.obsVersion ?? "" });
-        })
-        .catch(() => {});
-    } else if (msg.op === OP.event) {
-      this.bus.emit("event", { type: String(d.eventType ?? ""), data: (d.eventData as Record<string, unknown>) ?? {} });
-    } else if (msg.op === OP.response) {
-      const p = this.pending.get(String(d.requestId));
-      if (!p) return;
-      this.pending.delete(String(d.requestId));
-      clearTimeout(p.timer);
-      const status = (d.requestStatus ?? {}) as { result?: boolean; code?: number; comment?: string };
-      if (status.result) p.ok((d.responseData as Record<string, unknown>) ?? {});
-      else p.fail(new Error(status.comment || `OBS said no (${status.code ?? "?"})`));
+      answer = await authAnswer(password, wants.salt, wants.challenge);
     }
+    if (this.socket === socket) socket.send(JSON.stringify(identify(answer)));
   }
 }

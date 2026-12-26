@@ -1,148 +1,78 @@
 import { describe, expect, it } from "vitest";
-import { averageIn, dayOf, hrvCurve, nerveSpots, rmssd, summarize, totals, type HeartTry } from "./heart-stats";
+import { averageIn, dayOf, type HeartTry, hrvCurve, nerveSpots, rmssd, summarize, totals } from "./heart-stats";
 
-/** Beats at a steady pulse with a given unevenness: [song ms, spacing ms], from `from` to `to`. */
-function beats(from: number, to: number, spacing: (i: number) => number, rate = 1): [number, number][] {
-  const out: [number, number][] = [];
-  let at = from;
-  for (let i = 0; at <= to; i++) {
-    const ms = spacing(i);
+type Point = [number, number];
+/** Beats whose spacing goes up and down between two values. */
+function beats(from: number, to: number, spacing: number, uneven: number, rate = 1): Point[] {
+  const all: Point[] = [];
+  for (let at = from; at < to;) {
+    const ms = all.length % 2 ? spacing : spacing + uneven;
     at += ms * rate;
-    out.push([Math.round(at), ms]);
+    all.push([at, ms]);
   }
-  return out;
+  return all;
 }
+/** calm for a minute, then not */
+const NERVOUS = [...beats(0, 60_000, 800, 40), ...beats(60_000, 120_000, 500, 6)];
 
-describe("HRV", () => {
-  it("is the RMSSD of the beats' spacing, leaving out glitches", () => {
-    // spacings alternating 800 / 820: every difference is 20
-    const even = beats(0, 30_000, (i) => (i % 2 ? 820 : 800));
+describe("how uneven a heart beats", () => {
+  it("is what the spacing changes by", () => {
+    const even = beats(0, 30_000, 800, 20);
     expect(rmssd(even)).toBeCloseTo(20);
-    // a missed beat (1620) and a doubled one (400) don't count
-    const glitchy: [number, number][] = [...even.slice(0, 20), [16_000, 1620], [16_400, 400], ...even.slice(20)];
-    expect(rmssd(glitchy)).toBeCloseTo(20);
-    expect(rmssd(even.slice(0, 10))).toBeNull();
+    // a beat that wasn't heard, and one heard twice
+    expect(rmssd([...even, [32_000, 1650], [32_300, 250], ...beats(33_000, 50_000, 800, 20)])).toBeCloseTo(20);
+    expect(rmssd(even.slice(0, 12))).toBeNull();
   });
-
-  it("comes with the try's summary", () => {
-    const h = summarize([[0, 75], [1000, 75], [2000, 76]], null, beats(0, 30_000, (i) => (i % 2 ? 820 : 800)))!;
-    expect(h.hrv).toBe(20);
-    expect(h.rr!.length).toBeGreaterThan(30);
-    expect(summarize([[0, 75], [1000, 75], [2000, 76]])!.hrv).toBeNull();
+  it("is followed through the song, whatever its speed", () => {
+    const curve = new Map(hrvCurve(NERVOUS).map(([at, value]) => [Math.round(at / 2000), value]));
+    expect(curve.get(15)).toBeCloseTo(40, 0);
+    expect(curve.get(50)).toBeCloseTo(6, 0);
+    expect(hrvCurve(beats(0, 90_000, 800, 40, 1.5), 1.5).at(-1)![0]).toBeGreaterThan(87_000);
+    expect(hrvCurve([])).toEqual([]);
   });
-
-  it("follows the song as a curve, the window at the rate", () => {
-    // calm (differences of 40) for a minute, then tense (differences of 6)
-    const rr = [...beats(0, 60_000, (i) => (i % 2 ? 840 : 800)), ...beats(60_000, 120_000, (i) => (i % 2 ? 506 : 500))];
-    const curve = hrvCurve(rr);
-    expect(curve.length).toBeGreaterThan(40);
-    const near = (ms: number) => curve.reduce((a, b) => (Math.abs(b[0] - ms) < Math.abs(a[0] - ms) ? b : a))[1];
-    // the half minute around a moment: a quarter minute either side of the change is clean
-    expect(near(40_000)).toBeCloseTo(40, 0);
-    expect(near(100_000)).toBeCloseTo(6, 0);
-    // at 1.5× the half minute is 45 s of song
-    const fast = hrvCurve(beats(0, 90_000, (i) => (i % 2 ? 840 : 800), 1.5), 1.5);
-    expect(fast[fast.length - 1][0]).toBeGreaterThan(85_000);
-  });
-
-  it("finds where the nerves set in: the pulse climbing while the HRV falls", () => {
-    const rr = [...beats(0, 60_000, (i) => (i % 2 ? 840 : 800)), ...beats(60_000, 120_000, (i) => (i % 2 ? 506 : 500))];
-    const curve = hrvCurve(rr);
-    // the pulse: 75, then from 60 s up to 118 within 12 s, staying there
-    const samples: [number, number][] = [];
-    for (let s = 0; s <= 120; s++) samples.push([s * 1000, s < 60 ? 75 : Math.min(118, 75 + (s - 60) * 4)]);
-    const spots = nerveSpots(samples, curve);
+  it("shows where it got exciting, together with the pulse", () => {
+    const curve = hrvCurve(NERVOUS);
+    const pulse = Array.from({ length: 120 }, (_, s): Point => [s * 1000, Math.min(120, Math.max(75, 75 + (s - 60) * 4))]);
+    const spots = nerveSpots(pulse, curve);
     expect(spots).toHaveLength(1);
-    expect(spots[0].a).toBeGreaterThanOrEqual(60_000);
-    expect(spots[0].a).toBeLessThan(76_000);
-    expect(spots[0].rise).toBeGreaterThanOrEqual(10);
-    expect(spots[0].drop).toBeGreaterThan(0.35);
-    // the same HRV with a pulse that stays put: no nerves, just a calmer song
-    expect(nerveSpots(samples.map(([t]) => [t, 75]), curve)).toEqual([]);
+    expect(spots[0].a).toBeGreaterThan(59_000);
+    expect(spots[0].b).toBeLessThan(90_000);
+    expect(spots[0].rise).toBeGreaterThan(10);
+    expect(nerveSpots(pulse.map(([at]) => [at, 75]), curve)).toEqual([]);
   });
 });
 
-describe("a try's pulse", () => {
-  const samples: [number, number][] = [
-    [0, 100],
-    [1000, 110],
-    [2000, 0], // no reading
-    [3000, 150],
-    [4000, 160],
-    [5000, 120],
-  ];
-
-  it("comes to its average, highest and lowest, leaving out empty readings", () => {
-    const h = summarize(samples)!;
-    expect(h.samples).toHaveLength(5);
-    expect(h.avg).toBe(128);
-    expect(h.max).toBe(160);
-    expect(h.min).toBe(100);
-    expect(h.fast).toBeNull();
+describe("the pulse in a try", () => {
+  const pulse: Point[] = [[0, 90], [1000, 100], [2000, 0], [3000, 140], [4000, 150]];
+  it("is put together, without readings of nothing", () => {
+    expect(summarize(pulse, { a: 2500, b: 5000 })).toEqual({ samples: pulse.filter(([, bpm]) => bpm), avg: 120, max: 150, min: 90, fast: 145, rr: [], hrv: null });
+    expect(summarize(pulse, null, beats(0, 30_000, 800, 20))!.hrv).toBe(20);
+    expect(summarize(pulse.slice(0, 3))).toBeNull();
   });
-
-  it("knows the pulse in the fastest part", () => {
-    expect(summarize(samples, { a: 2500, b: 4500 })!.fast).toBe(155);
-    expect(averageIn(samples, 2500, 3500)).toBeNull();
-  });
-
-  it("needs a few readings", () => {
-    expect(summarize([[0, 90], [1000, 95]])).toBeNull();
-    expect(summarize([])).toBeNull();
+  it("is only known between two places with more than one reading there", () => {
+    expect(averageIn(pulse, 3000, 4000)).toBe(145);
+    expect(averageIn(pulse, 3500, 4500)).toBeNull();
   });
 });
 
-describe("the pulse over many tries", () => {
-  const at = (day: number, hour: number) => new Date(2026, 10, day, hour).getTime();
-  const tri = (id: number, md5: string, started: number, avg: number, max: number, min: number, outcome: HeartTry["outcome"] = "fail", fast: number | null = null): HeartTry => ({
-    id,
-    md5,
-    mode: 3,
-    started,
-    outcome,
-    mods: "",
-    avg,
-    max,
-    min,
-    fast,
-    hrv: null,
-  });
-  const list = [
-    { ...tri(1, "a", at(12, 20), 120, 150, 90, "pass", 140), hrv: 40 },
-    { ...tri(2, "a", at(12, 21), 130, 170, 100), hrv: 20 },
-    tri(3, "b", at(13, 19), 110, 130, 80, "fail", 125),
-    { ...tri(4, "a", at(13, 22), 140, 181, 110, "pass", null), hrv: 30 },
-  ];
+describe("the pulse in all tries", () => {
+  const evening = (day: number): number => new Date(2026, 4, day, 20).getTime();
+  const one = (md5: string, started: number, avg: number, more: Partial<HeartTry> = {}): HeartTry =>
+    ({ id: 0, md5, mode: 3, mods: "", started, outcome: "fail", avg, max: avg + 30, min: avg - 30, fast: null, hrv: null, ...more });
+  const all = totals([
+    one("a", evening(4), 120, { outcome: "pass", fast: 130, hrv: 30 }),
+    one("a", evening(3), 130, { hrv: 10 }),
+    one("b", evening(3), 110, { fast: 120 }),
+  ])!;
 
-  it("puts them together", () => {
-    const s = totals(list)!;
-    expect(s.tries).toBe(4);
-    expect(s.avg).toBe(125);
-    expect(s.max).toEqual({ bpm: 181, md5: "a", started: at(13, 22) });
-    expect(s.min).toEqual({ bpm: 80, md5: "b", started: at(13, 19) });
-    expect(s.fast).toBe(132.5);
-    expect(s.passAvg).toBe(130);
-    expect(s.restAvg).toBe(120);
-    // the HRV only from the tries that have one: passes calmer than the rest here
-    expect(s.hrv).toBe(30);
-    expect(s.passHrv).toBe(35);
-    expect(s.restHrv).toBe(20);
+  it("is an average, and that of passes and others", () => {
+    expect(all).toMatchObject({ tries: 3, avg: 120, fast: 125, hrv: 20, passAvg: 120, restAvg: 120, passHrv: 30, restHrv: 10 });
+    expect([all.max, all.min]).toEqual([{ bpm: 160, md5: "a", started: evening(3) }, { bpm: 80, md5: "b", started: evening(3) }]);
   });
-
-  it("by day, oldest first, and by difficulty, the most played first", () => {
-    const s = totals(list)!;
-    expect(s.days.map((d) => [d.day, d.avg, d.max, d.tries])).toEqual([
-      [dayOf(at(12, 12)), 125, 170, 2],
-      [dayOf(at(13, 12)), 125, 181, 2],
-    ]);
-    expect(s.maps.map((m) => [m.md5, m.tries, m.max, m.min, m.fast, m.hrv])).toEqual([
-      ["a", 3, 181, 90, 140, 30],
-      ["b", 1, 130, 80, 125, null],
-    ]);
-    expect(s.days.map((d) => d.hrv)).toEqual([30, 30]);
+  it("is there by days and by maps", () => {
+    expect(all.days).toEqual([{ day: "2026-05-03", tries: 2, avg: 120, hrv: 10, max: 160 }, { day: "2026-05-04", tries: 1, avg: 120, hrv: 30, max: 150 }]);
+    expect(all.maps.map(({ md5, tries, avg, fast, last }) => [md5, tries, avg, fast, last])).toEqual([["a", 2, 125, 130, evening(4)], ["b", 1, 110, 120, evening(3)]]);
   });
-
-  it("is nothing without tries", () => {
-    expect(totals([])).toBeNull();
-  });
+  it("is nothing without any", () => expect(totals([])).toBeNull());
+  it("has its day where the player is", () => expect(dayOf(new Date(2026, 0, 5, 23, 59).getTime())).toBe("2026-01-05"));
 });

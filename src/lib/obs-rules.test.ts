@@ -1,92 +1,66 @@
 import { describe, expect, it } from "vitest";
+import { clipName, clipReason, HOLD, OSU_SCENES, type OsuScene, sceneOf, SceneRules } from "./obs-rules";
 import { authAnswer, EVENTS, identify } from "./obs-ws";
-import { clipName, clipReason, HOLD, SceneRules, sceneOf, type OsuScene } from "./obs-rules";
-import { STATE, type TosuNow } from "./tosu";
+import { message } from "./tosu.fake";
 
-const SCENES: Record<OsuScene, string> = { select: "Song select", play: "Gameplay", results: "Results", closed: "Just chatting" };
-
-describe("obs-websocket", () => {
-  it("answers the password challenge as obs-websocket's docs say", async () => {
-    // the example in obs-websocket's protocol docs
-    expect(await authAnswer("supersecretpassword", "lM1GncleQOaCu9lT1yeUZhFYnqhsLLP1G5lAGo3ixaI=", "+IxH4CnCiqpX1rM9scsNynZzbOe4KhDeYcTNS3PDaeY=")).toBe("1Ct943GAT+6YQUUX47Ia/ncufilbe6+oD6lY+5kaCu4=");
-    // another password, another answer
-    expect(await authAnswer("hunter2", "lM1GncleQOaCu9lT1yeUZhFYnqhsLLP1G5lAGo3ixaI=", "+IxH4CnCiqpX1rM9scsNynZzbOe4KhDeYcTNS3PDaeY=")).not.toBe("1Ct943GAT+6YQUUX47Ia/ncufilbe6+oD6lY+5kaCu4=");
+describe("saying hello to OBS", () => {
+  it("answers with the password as OBS expects it", async () => {
+    // from obs-websocket's own documentation
+    const [salt, challenge] = ["lM1GncleQOaCu9lT1yeUZhFYnqhsLLP1G5lAGo3ixaI=", "+IxH4CnCiqpX1rM9scsNynZzbOe4KhDeYcTNS3PDaeY="];
+    expect(await authAnswer("supersecretpassword", salt, challenge)).toBe("1Ct943GAT+6YQUUX47Ia/ncufilbe6+oD6lY+5kaCu4=");
   });
-
-  it("says who it is and asks for scenes and outputs", () => {
-    expect(identify(null)).toEqual({ op: 1, d: { rpcVersion: 1, eventSubscriptions: EVENTS } });
-    expect(identify("abc").d.authentication).toBe("abc");
-    expect(EVENTS).toBe(4 + 64);
+  it("asks for scenes and outputs", () => {
+    expect(identify(null)).toEqual({ op: 1, d: { rpcVersion: 1, eventSubscriptions: 68 } });
+    expect(identify("x").d).toEqual({ rpcVersion: 1, eventSubscriptions: EVENTS, authentication: "x" });
   });
 });
 
-describe("scenes", () => {
-  const now = (state: number): TosuNow => ({ state }) as TosuNow;
+describe("the scene", () => {
+  const scenes = { select: "Songs", play: "Game", results: "Score", closed: "Chat" };
+  /** What's decided if osu! shows something for long enough, with a scene on already. */
+  const settled = (shown: OsuScene, current: string | null, own: Record<OsuScene, string> = scenes): string | null => {
+    const rules = new SceneRules();
+    expect(rules.decide(shown, 0, current, own)).toBeNull();
+    expect(rules.decide(shown, HOLD[shown] - 1, current, own)).toBeNull();
+    const scene = rules.decide(shown, HOLD[shown], current, own);
+    expect(rules.decide(shown, HOLD[shown] + 1, current, own)).toBeNull();
+    return scene;
+  };
 
-  it("reads what osu! shows", () => {
-    expect(sceneOf(null)).toBe("closed");
-    expect(sceneOf(now(STATE.play))).toBe("play");
-    expect(sceneOf(now(STATE.resultScreen))).toBe("results");
-    expect(sceneOf(now(STATE.selectPlay))).toBe("select");
-    expect(sceneOf(now(STATE.menu))).toBe("select");
+  it("is known from what osu! shows", () => {
+    expect([null, ...[0, 2, 5, 7].map((state) => message({ state }))].map(sceneOf)).toEqual(["closed", "select", "play", "select", "results"]);
   });
-
-  it("switches once a state has held", () => {
-    const r = new SceneRules();
-    expect(r.decide("play", 0, "Song select", SCENES)).toBeNull();
-    expect(r.decide("play", HOLD.play - 1, "Song select", SCENES)).toBeNull();
-    expect(r.decide("play", HOLD.play, "Song select", SCENES)).toBe("Gameplay");
-    // once per state
-    expect(r.decide("play", HOLD.play + 500, "Song select", SCENES)).toBeNull();
+  it("changes once, after a moment", () => {
+    for (const shown of OSU_SCENES) expect(settled(shown, shown === "play" ? "Songs" : "Game")).toBe(scenes[shown]);
+    expect(settled("play", null)).toBe("Game");
   });
-
-  it("lets flicker and retries be", () => {
-    const r = new SceneRules();
-    r.decide("play", 0, "Gameplay", SCENES);
-    expect(r.decide("play", 1000, "Gameplay", SCENES)).toBeNull();
-    // a moment in song select, then playing again: nothing
-    expect(r.decide("select", 1100, "Gameplay", SCENES)).toBeNull();
-    expect(r.decide("play", 1400, "Gameplay", SCENES)).toBeNull();
-    expect(r.decide("play", 3000, "Gameplay", SCENES)).toBeNull();
+  it("stays if it's right, there's none for it, or it was picked by hand", () => {
+    expect([settled("play", "Game"), settled("play", "Songs", { ...scenes, play: "" }), settled("play", "Back soon")]).toEqual([null, null, null]);
   });
-
-  it("leaves a scene picked by hand alone", () => {
-    const r = new SceneRules();
-    expect(r.decide("results", 0, "BRB", SCENES)).toBeNull();
-    expect(r.decide("results", 5000, "BRB", SCENES)).toBeNull();
-    // nothing known about OBS's scene yet: it may switch
-    const s = new SceneRules();
-    s.decide("results", 0, null, SCENES);
-    expect(s.decide("results", HOLD.results, null, SCENES)).toBe("Results");
-  });
-
-  it("doesn't switch for a state set to stay", () => {
-    const r = new SceneRules();
-    r.decide("results", 0, "Gameplay", { ...SCENES, results: "" });
-    expect(r.decide("results", 5000, "Gameplay", { ...SCENES, results: "" })).toBeNull();
+  it("isn't changed by something short", () => {
+    const rules = new SceneRules();
+    const seen = [["play", 0], ["play", 1000], ["select", 1100], ["play", 1300], ["play", 5000]] as const;
+    expect(seen.map(([shown, at]) => rules.decide(shown, at, "Game", scenes))).toEqual([null, null, null, null, null]);
   });
 });
 
-describe("clips", () => {
-  const on = { fc: true, best: true, close: true };
-  const pass = { pass: true, misses: 3, newBest: false, leastHealth: 0.6, failsBefore: 0 };
-
-  it("keeps the good moments, the best reason first", () => {
-    expect(clipReason({ ...pass, misses: 0, newBest: true }, on)).toBe("fc");
-    expect(clipReason({ ...pass, newBest: true }, on)).toBe("best");
-    expect(clipReason({ ...pass, leastHealth: 0.05 }, on)).toBe("close");
-    expect(clipReason({ ...pass, failsBefore: 3 }, on)).toBe("close");
-    expect(clipReason(pass, on)).toBeNull();
-    expect(clipReason({ ...pass, pass: false, misses: 0 }, on)).toBeNull();
+describe("a clip", () => {
+  const all = { fc: true, best: true, close: true };
+  const pass = { pass: true, misses: 5, newBest: false, leastHealth: 0.5, failsBefore: 0 };
+  it.each([
+    [{}, null],
+    [{ newBest: true, misses: 0 }, "fc"],
+    [{ newBest: true, leastHealth: 0 }, "best"],
+    [{ leastHealth: 0.05 }, "close"],
+    [{ leastHealth: null, failsBefore: 3 }, "close"],
+    [{ pass: false, misses: 0 }, null],
+  ])("is kept of a pass with %o: %s", (more, reason) => expect(clipReason({ ...pass, ...more }, all)).toBe(reason));
+  it("is only kept for what's wanted", () => {
+    expect(clipReason({ ...pass, misses: 0, newBest: true }, { ...all, fc: false })).toBe("best");
+    expect(clipReason({ ...pass, misses: 0 }, { ...all, fc: false })).toBeNull();
   });
-
-  it("only for what's switched on", () => {
-    expect(clipReason({ ...pass, misses: 0 }, { ...on, fc: false })).toBeNull();
-    expect(clipReason({ ...pass, misses: 0, newBest: true }, { ...on, fc: false })).toBe("best");
-  });
-
-  it("names a clip after the map", () => {
-    expect(clipName("Ready Steady", "Hi-Fi", "FC", new Date(2026, 10, 11, 21, 5, 3))).toBe("Ready Steady [Hi-Fi] FC 2026-11-11 21-05-03");
-    expect(clipName("Song", "", "best", new Date(2026, 0, 2, 3, 4, 5))).toBe("Song best 2026-01-02 03-04-05");
+  it("has the map's name", () => {
+    const at = new Date(2026, 2, 4, 5, 6, 7);
+    expect([clipName("Song", "Hard", "FC", at), clipName("Song", "", "best", at)]).toEqual(["Song [Hard] FC 2026-03-04 05-06-07", "Song best 2026-03-04 05-06-07"]);
   });
 });

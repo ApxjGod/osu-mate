@@ -1,109 +1,70 @@
-/* mods.ts — lazer's mods as osu!mate's playfield plays them (MIT, ppy Pty Ltd): which ones each ruleset
- * has, which don't go together, what they do to a difficulty's numbers, and which of them change
- * the chart itself (Easy, Hard Rock, Mirror: built in Rust, src-tauri/src/mods.rs; the playfield
- * draws Hidden, Fade In and Flashlight). Rate mods are the player's rate. */
+/* mods.ts: osu!'s mods on the playfield: which there are in each ruleset, which exclude each other,
+ * and what a difficulty's numbers are with them. Speed isn't one of them, that's the player's. */
 import { t } from "./i18n";
 
-export type Mod = "EZ" | "HR" | "HD" | "FI" | "FL" | "MR";
+/** in the order osu!lazer lists them */
+export const MOD_ORDER = ["EZ", "HR", "HD", "FI", "FL", "MR"] as const;
+export type Mod = (typeof MOD_ORDER)[number];
+export const MOD_NAMES: Record<Mod, string> = { EZ: "Easy", HR: "Hard Rock", HD: "Hidden", FI: "Fade In", FL: "Flashlight", MR: "Mirror" };
 
-/** lazer's order (reductions, increases, conversions) */
-export const MOD_ORDER: readonly Mod[] = ["EZ", "HR", "HD", "FI", "FL", "MR"];
+type PerRuleset<T> = readonly [osu: T, taiko: T, catch_: T, mania: T];
+const [OSU, TAIKO, CATCH, MANIA] = [0, 1, 2, 3];
 
-/** Each ruleset's mods, by mode (0 osu!, 1 osu!taiko, 2 osu!catch, 3 osu!mania). */
-const BY_RULESET: Record<number, readonly Mod[]> = {
-  0: ["EZ", "HR", "HD", "FL", "MR"],
-  1: ["EZ", "HR", "HD", "FL"],
-  2: ["EZ", "HR", "HD", "FL", "MR"],
-  3: ["EZ", "HR", "HD", "FI", "FL", "MR"],
+/** What each does in each ruleset; those without words aren't there. */
+const EFFECTS: Record<Mod, PerRuleset<string | null>> = {
+  EZ: [t("CS, AR, OD and HP halved"), t("Slower scroll, OD and HP halved"), t("CS, AR, OD and HP halved"), t("Wider hit windows, HP halved")],
+  HR: [
+    t("CS ×1.3, AR, OD and HP ×1.4, flipped top to bottom"), t("Faster scroll, OD and HP ×1.4"),
+    t("CS ×1.3, AR, OD and HP ×1.4, fruits pushed further apart"), t("Tighter hit windows, HP ×1.4"),
+  ],
+  HD: [t("No approach circles, objects fade out"), t("Notes fade out on their way"), t("Fruits fade out as they fall"), t("Notes fade out before the hit line, more as the combo grows")],
+  FI: [null, null, null, t("Notes appear out of nowhere, later as the combo grows")],
+  FL: [
+    t("Only around the cursor, smaller as the combo grows"), t("Only around the hit target, smaller as the combo grows"),
+    t("Only around the catcher, smaller as the combo grows"), t("Only a band across the middle"),
+  ],
+  MR: [t("Flipped left to right"), null, t("Fruits flipped left to right"), t("Columns flipped")],
 };
+export const modEffect = (mod: Mod, mode: number): string => EFFECTS[mod][mode] ?? "";
+export const modsFor = (mode: number): Mod[] => MOD_ORDER.filter((mod) => EFFECTS[mod][mode]);
 
-export const modsFor = (mode: number): readonly Mod[] => BY_RULESET[mode] ?? [];
+/** Of each of these only one can be on. */
+const ONE_OF: PerRuleset<Mod[][]> = [
+  [["EZ", "HR"], ["HR", "MR"]],
+  [["EZ", "HR"]],
+  [["EZ", "HR"]],
+  [["EZ", "HR"], ["HD", "FI", "FL"]],
+];
+const together = (a: Mod, b: Mod, mode: number): boolean => a === b || !ONE_OF[mode]?.some((group) => group.includes(a) && group.includes(b));
 
-export const MOD_NAMES: Record<Mod, string> = {
-  EZ: "Easy",
-  HR: "Hard Rock",
-  HD: "Hidden",
-  FI: "Fade In",
-  FL: "Flashlight",
-  MR: "Mirror",
-};
-
-/** What a mod does in a ruleset, for its tooltip. */
-export function modEffect(m: Mod, mode: number): string {
-  switch (m) {
-    case "EZ":
-      return mode === 1 ? t("Slower scroll, OD and HP halved") : mode === 3 ? t("Wider hit windows, HP halved") : t("CS, AR, OD and HP halved");
-    case "HR":
-      if (mode === 0) return t("CS ×1.3, AR, OD and HP ×1.4, flipped top to bottom");
-      if (mode === 1) return t("Faster scroll, OD and HP ×1.4");
-      if (mode === 2) return t("CS ×1.3, AR, OD and HP ×1.4, fruits pushed further apart");
-      return t("Tighter hit windows, HP ×1.4");
-    case "HD":
-      if (mode === 0) return t("No approach circles, objects fade out");
-      if (mode === 1) return t("Notes fade out on their way");
-      if (mode === 2) return t("Fruits fade out as they fall");
-      return t("Notes fade out before the hit line, more as the combo grows");
-    case "FI":
-      return t("Notes appear out of nowhere, later as the combo grows");
-    case "FL":
-      if (mode === 0) return t("Only around the cursor, smaller as the combo grows");
-      if (mode === 1) return t("Only around the hit target, smaller as the combo grows");
-      if (mode === 2) return t("Only around the catcher, smaller as the combo grows");
-      return t("Only a band across the middle");
-    case "MR":
-      return mode === 3 ? t("Columns flipped") : mode === 2 ? t("Fruits flipped left to right") : t("Flipped left to right");
-  }
+/** What of the chosen ones is on in a ruleset. If two exclude each other it's the first of them. */
+export function activeMods(chosen: readonly Mod[], mode: number): Mod[] {
+  const on: Mod[] = [];
+  for (const mod of modsFor(mode)) if (chosen.includes(mod) && on.every((other) => together(mod, other, mode))) on.push(mod);
+  return on;
 }
 
-/** Mods lazer won't take together in a ruleset. */
-function clash(a: Mod, b: Mod, mode: number): boolean {
-  const pair = (x: Mod, y: Mod) => (a === x && b === y) || (a === y && b === x);
-  if (pair("EZ", "HR")) return true;
-  if (mode === 0 && pair("HR", "MR")) return true;
-  // osu!mania: the covers and the flashlight are one each
-  return mode === 3 && (pair("HD", "FI") || pair("HD", "FL") || pair("FI", "FL"));
+/** The chosen ones after pressing one: off if it was on, else on without those it excludes. */
+export function toggleMod(chosen: readonly Mod[], pressed: Mod, mode: number): Mod[] {
+  const was = chosen.includes(pressed);
+  return MOD_ORDER.filter((mod) => (mod === pressed ? !was : chosen.includes(mod) && (was || together(mod, pressed, mode))));
 }
 
-const ordered = (mods: Iterable<Mod>): Mod[] => {
-  const set = new Set(mods);
-  return MOD_ORDER.filter((m) => set.has(m));
-};
-
-/** The picked mods that work in a ruleset; of two that don't go together, the first in lazer's order. */
-export function activeMods(mods: readonly Mod[], mode: number): Mod[] {
-  const own = modsFor(mode);
-  const out: Mod[] = [];
-  for (const m of ordered(mods)) if (own.includes(m) && !out.some((o) => clash(o, m, mode))) out.push(m);
-  return out;
-}
-
-/** Turns a mod on or off in a ruleset; turning one on turns off those it doesn't go with there. */
-export function toggleMod(mods: readonly Mod[], m: Mod, mode: number): Mod[] {
-  if (mods.includes(m)) return ordered(mods.filter((x) => x !== m));
-  return ordered([...mods.filter((x) => !clash(x, m, mode)), m]);
-}
-
-/** The mods that change the chart itself in a ruleset, as the backend takes them. */
+/** The mods after which the chart itself is another one; Rust makes it (src-tauri/src/mods.rs). */
 export interface ChartMods {
   easy: boolean;
   hardRock: boolean;
   mirror: boolean;
 }
-
-export function chartMods(mods: readonly Mod[], mode: number): ChartMods {
-  const on = activeMods(mods, mode);
-  return {
-    easy: mode !== 3 && on.includes("EZ"),
-    hardRock: mode !== 3 && on.includes("HR"),
-    mirror: mode !== 1 && on.includes("MR"),
-  };
+export function chartMods(chosen: readonly Mod[], mode: number): ChartMods {
+  const on = activeMods(chosen, mode);
+  const sizes = mode !== MANIA;
+  return { easy: sizes && on.includes("EZ"), hardRock: sizes && on.includes("HR"), mirror: on.includes("MR") };
 }
+export const chartModsKey = ({ easy, hardRock, mirror }: ChartMods): string => [easy && "EZ", hardRock && "HR", mirror && "MR"].filter(Boolean).join("");
 
-export const chartModsKey = (c: ChartMods): string => (c.easy ? "EZ" : "") + (c.hardRock ? "HR" : "") + (c.mirror ? "MR" : "");
-
-/** Whether a star rating holds with these mods: osu!mania's doesn't change with them (osu!mate works
- * out its rates); for the others only lazer's own number is known, without difficulty mods. */
-export const starsKnown = (mods: readonly Mod[], mode: number): boolean => mode === 3 || activeMods(mods, mode).every((m) => m === "MR");
+/** Whether the star rating without mods is still right with them. */
+export const starsKnown = (chosen: readonly Mod[], mode: number): boolean => mode === MANIA || !activeMods(chosen, mode).some((mod) => mod !== "MR");
 
 export interface Difficulty {
   cs: number;
@@ -112,35 +73,32 @@ export interface Difficulty {
   hp: number;
 }
 
-/** IBeatmapDifficultyInfo.DifficultyRange and its inverse */
-const range = (d: number, min: number, mid: number, max: number): number => (d > 5 ? mid + ((max - mid) * (d - 5)) / 5 : d < 5 ? mid - ((mid - min) * (5 - d)) / 5 : mid);
-const inverse = (v: number, min: number, mid: number, max: number): number =>
-  Math.sign(v - mid) === Math.sign(max - mid) ? 5 + (5 * (v - mid)) / (max - mid) : 5 - (5 * (mid - v)) / (mid - min);
-const f32 = Math.fround;
+/** ms at 0, at 5 and at 10: how long before its time an object appears, and how far off a hit is still a great one */
+type Times = readonly [number, number, number];
+const APPROACH: Times = [1800, 1200, 450];
+const GREAT: Partial<Record<number, Times>> = { [OSU]: [80, 50, 20], [TAIKO]: [50, 35, 20] };
 
-/**
- * A difficulty's settings with mods and a rate, as lazer's song select shows them: Easy halves,
- * Hard Rock ×1.4 (CS ×1.3) up to 10 (osu!mania: only HP, its hit windows change instead); at a
- * rate, AR from the approach time (osu!, osu!catch) and OD from the great window (osu!, osu!taiko).
- */
-export function adjustDifficulty(d: Difficulty, mods: readonly Mod[], mode: number, rate = 1): Difficulty {
-  const on = activeMods(mods, mode);
-  const hr = on.includes("HR");
-  const ez = on.includes("EZ");
-  const scale = (v: number, ratio = 1.4) => (hr ? Math.min(f32(f32(v) * f32(ratio)), 10) : ez ? f32(v) * 0.5 : v);
-  const out: Difficulty = { ...d };
-  out.hp = scale(d.hp);
-  if (mode !== 3) {
-    out.od = scale(d.od);
-    if (mode === 0 || mode === 2) {
-      out.cs = scale(d.cs, 1.3);
-      out.ar = scale(d.ar);
-    }
-  }
-  if (rate !== 1) {
-    if (mode === 0 || mode === 2) out.ar = inverse(range(out.ar, 1800, 1200, 450) / rate, 1800, 1200, 450);
-    if (mode === 0) out.od = inverse(range(out.od, 80, 50, 20) / rate, 80, 50, 20);
-    if (mode === 1) out.od = inverse(range(out.od, 50, 35, 20) / rate, 50, 35, 20);
-  }
-  return out;
+/** What a number becomes when everything goes faster: its time gets shorter, and that's another number. */
+function faster(value: number, [easy, middle, hard]: Times, rate: number): number {
+  const time = (value > 5 ? middle + ((hard - middle) * (value - 5)) / 5 : middle + ((easy - middle) * (5 - value)) / 5) / rate;
+  return time < middle ? 5 + (5 * (middle - time)) / (middle - hard) : 5 - (5 * (time - middle)) / (easy - middle);
+}
+
+/** The numbers with mods and at a speed, as osu!lazer's song select shows them. */
+export function adjustDifficulty(plain: Difficulty, chosen: readonly Mod[], mode: number, rate = 1): Difficulty {
+  const on = activeMods(chosen, mode);
+  // osu!lazer calculates with single precision there, which shows in the last digit
+  const { fround } = Math;
+  const change = (value: number, factor: number): number =>
+    on.includes("HR") ? Math.min(10, fround(fround(value) * fround(factor))) : on.includes("EZ") ? fround(value) / 2 : value;
+  const sized = mode === OSU || mode === CATCH;
+  const now: Difficulty = {
+    cs: sized ? change(plain.cs, 1.3) : plain.cs,
+    ar: sized ? change(plain.ar, 1.4) : plain.ar,
+    od: mode === MANIA ? plain.od : change(plain.od, 1.4),
+    hp: change(plain.hp, 1.4),
+  };
+  if (rate === 1) return now;
+  const great = GREAT[mode];
+  return { ...now, ar: sized ? faster(now.ar, APPROACH, rate) : now.ar, od: great ? faster(now.od, great, rate) : now.od };
 }

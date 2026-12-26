@@ -1,129 +1,71 @@
 import { describe, expect, it } from "vitest";
 import { OsuChart } from "../ui/osu/chart";
 import { OsuReplay, osuWindows } from "./osu-replay";
-import { MISS, playedOd, RESULTS } from "./replay";
+import { playedOd, RESULTS } from "./replay";
 import type { OsuSliderData } from "./types";
 
-/** legacy buttons: M1 / K1 left (1 / 5), M2 / K2 right (2 / 10) */
-const L = 1;
-const R = 2;
-/** frames from [time, x, y, buttons] */
-const frames = (...f: [number, number, number, number][]) => f.flat();
+const [LEFT, RIGHT] = [1, 2];
+type Frame = [time: number, x: number, y: number, buttons: number];
+/** time, kind, end, x, y, and two numbers that depend on the kind */
+type Thing = [number, number, number, number, number, number?, number?];
+const circle = (time: number, x: number, y = 100): Thing => [time, 0, time, x, y];
 
-/** a chart (circle size 1, preempt 600) from [time, kind, end, x, y, a, b] objects */
-function chart(objects: number[][], sliders: OsuSliderData[] = []): OsuChart {
-  const flat = objects.flatMap(([time, kind, end, x, y, a = 0, b = 0]) => [time, kind, end, x, y, 0, 1, 0, a, b]);
-  return new OsuChart({ osu: { scale: 1, preempt: 600, fadeIn: 400, objects: flat, sliders, frames: [], colours: [] } } as never);
+function play(things: Thing[], frames: Frame[], { rate = 1, sliders = [] as OsuSliderData[] } = {}) {
+  const objects = things.flatMap(([time, kind, end, x, y, a = 0, b = 0]) => [time, kind, end, x, y, 0, 1, 0, a, b]);
+  const chart = new OsuChart({ osu: { scale: 1, preempt: 600, fadeIn: 400, objects, sliders, frames: [], colours: [] } } as never);
+  const replay = new OsuReplay(chart, frames.flat(), 5, rate);
+  return { replay, results: replay.judgements.map(({ result }) => RESULTS[result]) };
 }
-const results = (r: OsuReplay) => r.judgements.map((j) => RESULTS[j.result]);
+/** Pressed for a moment. */
+const click = (time: number, x: number, y = 100, button = LEFT): Frame[] => [[time, x, y, button], [time + 5, x, y, 0]];
 
-describe("osu! hit windows", () => {
-  it("follows lazer's ranges", () => {
-    expect(osuWindows(5)).toEqual([49.5, 99.5, 149.5]);
-    expect(osuWindows(10)).toEqual([19.5, 59.5, 99.5]);
-    expect(playedOd(5, ["HR"])).toBe(7);
-    expect(playedOd(8, ["HR"])).toBe(10);
-    expect(playedOd(4, ["EZ"])).toBe(2);
-  });
+it("the windows get smaller with OD, which mods change", () => {
+  expect([osuWindows(5), osuWindows(10)]).toEqual([[49.5, 99.5, 149.5], [19.5, 59.5, 99.5]]);
+  expect([playedOd(5, ["HR"]), playedOd(8, ["HR"]), playedOd(4, ["EZ"])]).toEqual([7, 10, 2]);
 });
 
 describe("circles", () => {
-  it("judges a press under the cursor by how far off it is, and misses circles left alone", () => {
-    const c = chart([
-      [1000, 0, 1000, 100, 100],
-      [2000, 0, 2000, 300, 100],
-      [3000, 0, 3000, 100, 300],
-    ]);
-    const r = new OsuReplay(
-      c,
-      // 10 ms late; 80 ms early; a press away from the third circle
-      frames([1010, 110, 100, L], [1050, 110, 100, 0], [1920, 300, 130, R], [1960, 300, 130, 0], [3000, 300, 300, L], [3040, 300, 300, 0]),
-      5,
-      1,
-    );
-    expect(results(r)).toEqual(["great", "ok", "miss"]);
-    expect(r.hits[0].at).toBe(1010);
-    expect(r.hits[1].offset).toBe(-80);
-    expect(r.hits[2].at).toBe(3000 + 149.5);
-    expect(r.stats(4000).accuracy).toBeCloseTo((300 + 100) / 900);
+  it("are hit on them, on time or not quite", () => {
+    const { replay, results } = play([circle(1000, 100), circle(2000, 300), circle(3000, 100, 300)], [...click(1010, 110), ...click(1920, 300, 130, RIGHT), ...click(3000, 300, 300)]);
+    expect(results).toEqual(["great", "ok", "miss"]);
+    expect(replay.hits.map(({ at }) => at)).toEqual([1010, 1920, 3149.5]);
+    expect(replay.hits[1].offset).toBe(-80);
+    expect(replay.stats(9999).accuracy).toBeCloseTo(4 / 9);
   });
-
-  it("a press up to 400 ms early misses; one earlier does nothing", () => {
-    const c = chart([[1000, 0, 1000, 100, 100]]);
-    expect(results(new OsuReplay(c, frames([700, 100, 100, L], [720, 100, 100, 0]), 5, 1))).toEqual(["miss"]);
-    const r = new OsuReplay(c, frames([500, 100, 100, L], [520, 100, 100, 0], [1000, 100, 100, R], [1020, 100, 100, 0]), 5, 1);
-    expect(results(r)).toEqual(["great"]);
+  it("are missed if it's far too early, but not if it's earlier than that", () => {
+    expect(play([circle(1000, 100)], click(700, 100)).results).toEqual(["miss"]);
+    expect(play([circle(1000, 100)], [...click(500, 100), ...click(1000, 100)]).results).toEqual(["great"]);
   });
-
-  it("note lock: a later circle can't be hit before an earlier one's time; hitting it misses the earlier one", () => {
-    const c = chart([
-      [1000, 0, 1000, 100, 100],
-      [1100, 0, 1100, 300, 100],
-    ]);
-    // the second circle at 950 (locked, nothing happens), then at 1090
-    const r = new OsuReplay(c, frames([950, 300, 100, L], [960, 300, 100, 0], [1090, 300, 100, L], [1100, 300, 100, 0]), 5, 1);
-    expect(r.hits[0].result).toBe(MISS);
-    expect(r.hits[0].at).toBe(1090);
-    expect(r.hits[1].at).toBe(1090);
-    expect(RESULTS[r.hits[1].result!]).toBe("great");
+  it("come one after another", () => {
+    const { replay, results } = play([circle(1000, 100), circle(1100, 300)], [...click(950, 300), ...click(1090, 300)]);
+    expect(results).toEqual(["miss", "great"]);
+    expect(replay.hits.map(({ at }) => at)).toEqual([1090, 1090]);
   });
 });
 
-describe("sliders", () => {
-  // from (100, 100) to (300, 100) over 1000 ms, a tick halfway
-  const slider: OsuSliderData = { path: [100, 100, 300, 100], spans: 1, spanDuration: 1000, ticks: [1500, 0.5] };
-  const c = () => chart([[1000, 1, 2000, 100, 100, 0]], [slider]);
-  /** the cursor on the ball from 1000 to 2000, with these buttons */
-  const along = (buttons: (t: number) => number) => {
-    const f: [number, number, number, number][] = [];
-    for (let t = 1000; t <= 2000; t += 50) f.push([t, 100 + (t - 1000) / 5, 100, buttons(t)]);
-    f.push([2100, 300, 100, 0]);
-    return frames(...f);
+describe("a slider", () => {
+  /** A second from 100 to 300, with a tick in the middle; the cursor stays on it. */
+  const slide = (buttons: (time: number) => number, before: Frame[] = []) => {
+    const along = Array.from({ length: 21 }, (_, i): Frame => [1000 + i * 50, 100 + i * 10, 100, buttons(1000 + i * 50)]);
+    return play([[1000, 1, 2000, 100, 100, 0]], [...before, ...along, [2100, 300, 100, 0]], { sliders: [{ path: [100, 100, 300, 100], spans: 1, spanDuration: 1000, ticks: [1500, 0.5] }] });
   };
-
-  it("followed from the head to the end: the tick and the end are hit", () => {
-    const r = new OsuReplay(c(), along(() => L), 5, 1);
-    expect(results(r)).toEqual(["great"]);
-    expect(r.stops(0).map((x) => x.hit)).toEqual([true, true]);
-    expect(r.following(0, 1500)).toBe(true);
-    expect(r.stats(3000).accuracy).toBe(1);
+  it("is followed to its end", () => {
+    const { replay, results } = slide(() => LEFT);
+    expect([results, replay.stops(0).map(({ hit }) => hit), replay.following(0, 1500), replay.stats(9999).accuracy]).toEqual([["great"], [true, true], true, 1]);
   });
-
-  it("only the head's key follows while the other one was down when it was hit", () => {
-    // right down first (away from the head), the head hit with left, left let go at 1300: not followed any more
-    const r = new OsuReplay(c(), frames([900, 400, 300, R], ...[...Array(21)].map((_, k): [number, number, number, number] => [1000 + k * 50, 100 + k * 10, 100, 1000 + k * 50 < 1300 ? L | R : R]), [2100, 300, 100, 0]), 5, 1);
-    expect(results(r)).toEqual(["great"]);
-    expect(r.following(0, 1200)).toBe(true);
-    expect(r.following(0, 1400)).toBe(false);
-    expect(r.stops(0).map((x) => x.hit)).toEqual([false, false]);
+  it("needs the button that hit it, if the other was down before", () => {
+    const { replay } = slide((time) => (time < 1300 ? LEFT | RIGHT : RIGHT), [[900, 400, 300, RIGHT]]);
+    expect([1200, 1400].map((time) => replay.following(0, time))).toEqual([true, false]);
+    expect(replay.stops(0).map(({ hit }) => hit)).toEqual([false, false]);
   });
 });
 
-describe("spinners", () => {
-  // 1000–3000 in the middle, 2 spins needed, up to 3 bonus spins
-  const c = () => chart([[1000, 2, 3000, 256, 192, 2, 3]]);
-  const circling = (buttons: number) => {
-    const f: [number, number, number, number][] = [];
-    for (let k = 0; k < 200; k++) {
-      const a = (k * 12 * Math.PI) / 180;
-      f.push([1000 + k * 10, 256 + 50 * Math.cos(a), 192 + 50 * Math.sin(a), buttons]);
-    }
-    return frames(...f);
-  };
-
-  it("counts the turns while a button is down", () => {
-    expect(results(new OsuReplay(c(), circling(L), 5, 1))).toEqual(["great"]);
-  });
-
-  it("turning without a button counts nothing", () => {
-    const r = new OsuReplay(c(), circling(0), 5, 1);
-    expect(results(r)).toEqual(["miss"]);
-  });
-
-  it("turns further at a faster rate", () => {
-    // 199 steps of 12 degrees are 6.6 turns, 9.95 at 1.5 times the speed
-    const needs = (turns: number) => chart([[1000, 2, 3000, 256, 192, turns, 0]]);
-    expect(results(new OsuReplay(needs(9), circling(L), 5, 1))).toEqual(["miss"]);
-    expect(results(new OsuReplay(needs(9), circling(L), 5, 1.5))).toEqual(["great"]);
-  });
+describe("a spinner", () => {
+  /** Two seconds of 12 degrees each 10 ms, which is a bit more than six and a half turns. */
+  const spin = (needed: number, button = LEFT, rate = 1) => play([[1000, 2, 3000, 256, 192, needed, 3]], Array.from({ length: 200 }, (_, i): Frame => {
+    const angle = (i * Math.PI) / 15;
+    return [1000 + i * 10, 256 + 50 * Math.cos(angle), 192 + 50 * Math.sin(angle), button];
+  }), { rate }).results[0];
+  it("is spun with a button down", () => expect([spin(2), spin(2, 0), spin(9)]).toEqual(["great", "miss", "miss"]));
+  it("counts more in a faster song", () => expect(spin(9, LEFT, 1.5)).toBe("great"));
 });

@@ -1,41 +1,28 @@
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import { SongClock } from "./song-clock";
 
-describe("song clock", () => {
-  it("moves on between reports that come in steps", () => {
-    const c = new SongClock();
-    expect(c.read(1000, 0, 1, true)).toBe(1000);
-    // the element still says 1000 a frame later: the clock goes on anyway
-    const t = c.read(1000, 16, 1, true);
-    expect(t).toBeGreaterThan(1010);
-    expect(t).toBeLessThanOrEqual(1016);
-  });
+/** What it says, for what the song says at some times. */
+const read = (rate: number, ...all: [song: number, now: number, playing?: boolean][]): { said: number[]; clock: SongClock } => {
+  const clock = new SongClock();
+  return { clock, said: all.map(([song, now, playing = true]) => clock.read(song, now, rate, playing)) };
+};
 
-  it("never goes back while playing when a report is a little behind", () => {
-    const c = new SongClock();
-    let last = c.read(1000, 0, 1, true);
-    const reports = [1016, 1032, 1020, 1064, 1050, 1096, 1112, 1100, 1144];
-    reports.forEach((r, i) => {
-      const t = c.read(r, (i + 1) * 16, 1, true);
-      expect(t).toBeGreaterThanOrEqual(last);
-      last = t;
-    });
-    expect(c.backSteps).toBe(3);
-    // and stays close to the song
-    expect(Math.abs(last - 1144)).toBeLessThan(20);
-  });
+it("goes on while the song says the same, as fast as it plays", () => {
+  const { said: [first, second] } = read(1, [1000, 0], [1000, 16]);
+  expect(first).toBe(1000);
+  expect(second).toBeGreaterThan(1010);
+  expect(second).toBeLessThanOrEqual(1016);
+  expect(read(1.5, [1000, 0], [1000, 20]).said[1]).toBeGreaterThan(1025);
+});
 
-  it("follows seeks both ways, and stands with the song when paused", () => {
-    const c = new SongClock();
-    c.read(1000, 0, 1, true);
-    expect(c.read(5000, 16, 1, true)).toBe(5000);
-    expect(c.read(2000, 32, 1, true)).toBe(2000);
-    expect(c.read(2000, 1000, 1, false)).toBe(2000);
-  });
+it("doesn't go back if the song does by a little", () => {
+  const song = [1000, 1016, 1032, 1020, 1064, 1050, 1096, 1112, 1100, 1144];
+  const { said, clock } = read(1, ...song.map((time, i): [number, number] => [time, i * 16]));
+  expect(said).toEqual([...said].sort((a, b) => a - b));
+  expect(Math.abs(said.at(-1)! - 1144)).toBeLessThan(20);
+  expect(clock.backSteps).toBe(3);
+});
 
-  it("runs at the song's rate", () => {
-    const c = new SongClock();
-    c.read(1000, 0, 1.5, true);
-    expect(c.read(1000, 20, 1.5, true)).toBeGreaterThan(1025);
-  });
+it("goes where the song is moved to, and stops with it", () => {
+  expect(read(1, [1000, 0], [5000, 16], [2000, 32], [2000, 1000, false]).said).toEqual([1000, 5000, 2000, 2000]);
 });

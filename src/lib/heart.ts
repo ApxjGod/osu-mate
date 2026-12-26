@@ -1,6 +1,5 @@
-/* heart.ts — the heart rate monitor (src-tauri/src/heart.rs): which one, how the connection goes,
- * the pulse right now. Settings picks it; lib/tosu-follow keeps the pulse with each try; the OBS
- * pages get it from Rust directly. */
+/* heart.ts: the heart rate monitor. The connection is made in src-tauri/src/heart.rs; here's which one it is
+ * and what it says. The pages for OBS hear it from there directly. */
 import { listen } from "@tauri-apps/api/event";
 import { api, isTauri } from "./api";
 import { Emitter } from "./emitter";
@@ -9,18 +8,16 @@ import { setPrefs, store } from "./store";
 export interface HeartDevice {
   id: string;
   name: string;
-  /** signal strength, dBm */
+  /** how well it's heard, dBm */
   rssi: number | null;
 }
-
 export interface HeartReading {
   bpm: number;
-  /** the strap touches skin (when it says) */
+  /** whether it's on the skin, if it knows */
   contact: boolean | null;
-  /** ms between the beats since the reading before (straps that send them; a try keeps them for its HRV) */
+  /** ms between the beats since the last reading, if it says that */
   rr?: number[];
 }
-
 export interface HeartStatus {
   state: "off" | "connecting" | "on" | "lost";
   name: string | null;
@@ -28,55 +25,54 @@ export interface HeartStatus {
   message: string | null;
 }
 
-/** a reading older than this (ms) isn't the pulse now */
-const FRESH = 6000;
+const NOBODY: HeartStatus = { state: "off", name: null, battery: null, message: null };
+/** ms for which a reading is still true */
+const TRUE_FOR = 6000;
 
 class Heart {
-  status: HeartStatus = { state: "off", name: null, battery: null, message: null };
-  /** the latest reading and when it came (performance ms) */
-  last: HeartReading | null = null;
-  lastAt = 0;
   readonly bus = new Emitter<{ reading: HeartReading; status: HeartStatus }>();
+  status = NOBODY;
+  private heard: { reading: HeartReading; at: number } | null = null;
   private started = false;
 
-  /** The pulse now, or null (none for a while, or no skin contact). */
+  /** The pulse now, if it's known. */
   get bpm(): number | null {
-    if (!this.last || performance.now() - this.lastAt > FRESH || this.last.contact === false || this.last.bpm <= 0) return null;
-    return this.last.bpm;
+    if (!this.heard || performance.now() - this.heard.at > TRUE_FOR) return null;
+    const { bpm, contact } = this.heard.reading;
+    return bpm > 0 && contact !== false ? bpm : null;
   }
 
-  /** Listens to Rust and connects to the strap picked before. */
+  /** It's there, but nobody wears it. */
+  get offSkin(): boolean {
+    return this.heard?.reading.contact === false;
+  }
+
   init(): void {
     if (this.started) return;
     this.started = true;
-    void listen<HeartReading>("heart", (e) => {
-      this.last = e.payload;
-      this.lastAt = performance.now();
-      this.bus.emit("reading", e.payload);
+    void listen<HeartReading>("heart", ({ payload: reading }) => {
+      this.heard = { reading, at: performance.now() };
+      this.bus.emit("reading", reading);
     });
-    void listen<HeartStatus>("heart-status", (e) => {
-      this.status = e.payload;
-      if (e.payload.state !== "on") this.last = null;
-      this.bus.emit("status", e.payload);
-    });
-    const p = store.prefs.heart;
-    if (p?.id && isTauri) void api.heartConnect(p.id, p.name ?? "").catch(() => {});
+    void listen<HeartStatus>("heart-status", ({ payload }) => this.tell(payload));
+    const { id, name } = store.prefs.heart ?? {};
+    if (isTauri && id) api.heartConnect(id, name ?? "").catch(() => {});
+  }
+  private tell(status: HeartStatus): void {
+    if (status.state !== "on") this.heard = null;
+    this.status = status;
+    this.bus.emit("status", status);
   }
 
-  /** Uses this strap from now on (and on every start). */
-  use(d: HeartDevice): Promise<void> {
-    setPrefs({ heart: { id: d.id, name: d.name } });
-    this.status = { state: "connecting", name: d.name, battery: null, message: null };
-    this.bus.emit("status", this.status);
-    return api.heartConnect(d.id, d.name);
+  /** It's this one from now on, also the next time. */
+  use({ id, name }: HeartDevice): Promise<void> {
+    setPrefs({ heart: { id, name } });
+    this.tell({ ...NOBODY, state: "connecting", name });
+    return api.heartConnect(id, name);
   }
-
-  /** No strap any more. */
   forget(): Promise<void> {
     setPrefs({ heart: { id: null, name: null } });
-    this.last = null;
-    this.status = { state: "off", name: null, battery: null, message: null };
-    this.bus.emit("status", this.status);
+    this.tell(NOBODY);
     return api.heartDisconnect();
   }
 }

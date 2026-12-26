@@ -70,7 +70,7 @@ const strength = (rssi: number): string => (rssi >= -60 ? t("strong") : rssi >= 
 
 function pulse(): string {
   if (heart.bpm !== null) return `${icon("heart-fill")}<b class="num">${heart.bpm}</b> bpm`;
-  return heart.last?.contact === false ? t("Not touching skin") : t("No pulse yet");
+  return heart.offSkin ? t("Not touching skin") : t("No pulse yet");
 }
 
 function heartRow(page: Page): void {

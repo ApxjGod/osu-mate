@@ -1,193 +1,168 @@
-/* history.ts — the player's plays (lazer's local scores plus osu!'s), loaded when first needed
- * and kept until they change, and the syncs with osu! that feed them. */
+/* history.ts: everything the player has played, from osu! on this computer and from their account. It's loaded when
+ * it's first needed and then kept, and read again when something changes; and it's here that osu! is asked for
+ * new scores. */
 import { api, asApiError, onHistoryChanged, onLivePlay } from "./api";
 import { esc, fixed, num } from "./format";
+import { locale, t } from "./i18n";
 import { monthlyOf } from "./monthly";
 import { Emitter, events, reloadLibrary, store } from "./store";
 import type { ApiError, History, MapRow, OnlineMap, Play, Snapshot, SyncSummary } from "./types";
-import { locale, t } from "./i18n";
-
-/** a sync at start only when the last one is older than this */
-const SYNC_EVERY = 10 * 60 * 1000;
-
-let current: History | null = null;
-let loading: Promise<History> | null = null;
-let syncing = false;
-let byMap: Map<string, Play[]> | null = null;
-let mapIndex: { snap: Snapshot; ids: Map<string, number> } | null = null;
 
 export const historyEvents = new Emitter<{
-  /** the plays were (re)loaded */
   history: History;
-  /** a sync with osu! started or ended */
+  /** osu! is being asked, or not any more */
   sync: boolean;
 }>();
 
-export const historyNow = (): History | null => current;
-/** the plays are being (re)loaded */
-export const historyLoading = (): boolean => loading !== null;
-export const isSyncing = (): boolean => syncing;
-
-/** The plays; loaded once, then from memory until they change. */
-export function loadHistory(force = false): Promise<History> {
-  if (current && !force) return Promise.resolve(current);
-  if (loading && !force) return loading;
-  const job = api.getHistory().then((h) => {
-    if (loading === job) {
-      current = h;
-      byMap = null;
-      historyEvents.emit("history", h);
-    }
-    return h;
-  });
-  loading = job;
-  void job.finally(() => {
-    if (loading === job) loading = null;
-  });
-  return job;
-}
-
-/** A library difficulty's index by its id. */
-export function mapIndexOf(id: string | undefined): number | undefined {
-  const snap = store.snap;
-  if (!snap || id === undefined) return undefined;
-  if (mapIndex?.snap !== snap) mapIndex = { snap, ids: new Map(snap.maps.map((m, i) => [m.id, i])) };
-  return mapIndex.ids.get(id);
-}
-
-/** One library difficulty's plays, newest first. */
-export function playsOf(mapId: string): Play[] {
-  if (!current) return [];
-  if (!byMap) {
-    byMap = new Map();
-    for (const p of current.plays) {
-      if (!p.map) continue;
-      const list = byMap.get(p.map);
-      if (list) list.push(p);
-      else byMap.set(p.map, [p]);
-    }
-  }
-  return byMap.get(mapId) ?? [];
-}
-
-/** What a play is on: the library difficulty, else what osu! said about it. */
-export function playTarget(p: Play | { map?: string; beatmap?: number }): { map?: MapRow; mapIdx?: number; online?: OnlineMap } {
-  const mapIdx = mapIndexOf(p.map);
-  if (mapIdx !== undefined) return { map: store.snap!.maps[mapIdx], mapIdx };
-  return { online: p.beatmap !== undefined ? current?.beatmaps[p.beatmap] : undefined };
-}
-
-export type SyncResult = { ok: true; summary: SyncSummary } | { ok: false; error: ApiError };
-
-/** Reads the player's scores from osu! (once at a time). */
-export async function syncHistory(): Promise<SyncResult> {
-  if (syncing) return { ok: false, error: { code: "busy", message: t("Already reading your scores from osu!.") } };
-  syncing = true;
-  historyEvents.emit("sync", true);
-  try {
-    return { ok: true, summary: await api.syncOsuScores() };
-  } catch (e) {
-    return { ok: false, error: asApiError(e) };
-  } finally {
-    syncing = false;
-    historyEvents.emit("sync", false);
-  }
-}
-
-/** At start: a sync when logged in and the last one is older than 10 minutes. */
-export async function syncIfStale(): Promise<void> {
-  const account = await api.osuAccount().catch(() => null);
-  if (!account) return;
-  const h = await loadHistory().catch(() => null);
-  // a sync from before osu!'s monthly counts were kept doesn't count
-  if (h?.syncedAt && monthlyOf(h) && Date.now() - h.syncedAt < SYNC_EVERY) return;
-  const res = await syncHistory();
-  if (!res.ok) console.warn("[history] sync:", res.error.message);
-}
-
-/** Asks osu! for the player's scores on one difficulty: plays from other computers that the syncs'
- * top and recent plays don't reach. Only ranked, approved, qualified and loved difficulties have
- * scores on osu!; the backend asks at most every 10 minutes per difficulty. */
-export function syncMap(map: MapRow): void {
-  if (!map.onlineId || map.mode < 0 || map.status < 1 || map.status > 4) return;
-  const modes = new Set([map.mode, ...playsOf(map.id).map((p) => p.mode).filter((m) => m >= 0)]);
-  api.syncMapScores(map.onlineId, [...modes]).catch((e) => console.warn("[history] map scores:", asApiError(e).message));
-}
-
+let history: History | null = null;
+let loading: Promise<History> | null = null;
+let syncing = false;
 let started = false;
 
-/** Keeps the plays current: osu!'s side changed (sync, login, logout), lazer's (a rescan), or a
- * play just happened (it's in the history from its replay until lazer's scores have it). */
+export const historyNow = (): History | null => history;
+export const historyLoading = (): boolean => !!loading;
+export const isSyncing = (): boolean => syncing;
+
+/** `again`: even if it's there already. */
+export function loadHistory(again = false): Promise<History> {
+  if (!again && loading) return loading;
+  if (!again && history) return Promise.resolve(history);
+  const own = api.getHistory().then((all) => {
+    // if it was asked for again in the meantime, that one counts
+    if (loading === own) {
+      loading = null;
+      history = all;
+      byMap = null;
+      historyEvents.emit("history", all);
+    }
+    return all;
+  }, (error: unknown) => {
+    if (loading === own) loading = null;
+    throw error;
+  });
+  return (loading = own);
+}
+
 export function initHistory(): void {
   if (started) return;
   started = true;
-  void onHistoryChanged((library) => {
-    // a new snapshot reloads the plays too (below)
-    if (library && store.snap) void reloadLibrary();
-    else if (current) void loadHistory(true);
-  });
-  events.on("library", () => {
-    mapIndex = null;
-    if (current) void loadHistory(true);
-  });
-  void onLivePlay(() => {
-    if (current || loading) void loadHistory(true);
-  });
+  const again = (): void => {
+    if (history || loading) loadHistory(true).catch((error: unknown) => console.warn("[history]", asApiError(error).message));
+  };
+  // a new library also means new plays
+  void onHistoryChanged((library) => (library && store.snap ? void reloadLibrary() : again()));
+  void onLivePlay(again);
+  events.on("library", again);
 }
 
-// ── words for a play ──────────────────────────────────────────────────────
+// ── which play is of which map ──
 
-const RATE_MODS: Record<string, number> = { DT: 1.5, NC: 1.5, HT: 0.75, DC: 0.75 };
+let places: { of: Snapshot; ids: Map<string, number> } | null = null;
+let byMap: Map<string, Play[]> | null = null;
 
-/** "HD DT", with the rate when it isn't the mod's usual one ("HT 0.90×"). */
-export function modsText(p: Play): string {
-  return (p.mods ?? [])
-    .map((m) => (m in RATE_MODS && p.rate !== undefined && Math.abs(p.rate - RATE_MODS[m]) > 1e-6 ? `${m} ${fixed(p.rate, 2)}×` : m))
-    .join(" ");
+/** Where a difficulty is in the library. */
+export function mapIndexOf(id: string | undefined): number | undefined {
+  const { snap } = store;
+  if (!snap || id === undefined) return undefined;
+  if (places?.of !== snap) places = { of: snap, ids: new Map(snap.maps.map((map, i) => [map.id, i])) };
+  return places.ids.get(id);
 }
 
-const HIT_WORDS: [string, string][] = [
-  ["perfect", "Perfect"], ["great", "Great"], ["good", "Good"], ["ok", "Ok"], ["meh", "Meh"], ["miss", "Miss"],
-];
-const CATCH_WORDS: [string, string][] = [
-  ["great", "Fruits"], ["large_tick_hit", "Drops"], ["small_tick_hit", "Droplets"], ["miss", "Miss"],
-];
+/** The latest first. */
+export function playsOf(map: string): Play[] {
+  if (!byMap) {
+    byMap = new Map();
+    for (const play of history?.plays ?? []) {
+      const own = play.map && byMap.get(play.map);
+      if (own) own.push(play);
+      else if (play.map) byMap.set(play.map, [play]);
+    }
+  }
+  return byMap.get(map) ?? [];
+}
 
+/** The map that was played: from the library, or if it isn't there what osu! says about it. */
+export function playTarget({ map: id, beatmap }: Pick<Play, "map" | "beatmap">): { map?: MapRow; mapIdx?: number; online?: OnlineMap } {
+  const mapIdx = mapIndexOf(id);
+  if (mapIdx !== undefined) return { mapIdx, map: store.snap!.maps[mapIdx] };
+  return { online: beatmap === undefined ? undefined : history?.beatmaps[beatmap] };
+}
+
+// ── new scores from osu! ──
+
+/** ms for which it isn't asked again by itself */
+const FRESH = 600_000;
+export type SyncResult = { ok: true; summary: SyncSummary } | { ok: false; error: ApiError };
+
+export async function syncHistory(): Promise<SyncResult> {
+  if (syncing) return { ok: false, error: { code: "busy", message: t("Already reading your scores from osu!.") } };
+  const now = (on: boolean): void => {
+    syncing = on;
+    historyEvents.emit("sync", on);
+  };
+  now(true);
+  const result = await api.syncOsuScores().then(
+    (summary): SyncResult => ({ ok: true, summary }),
+    (error: unknown): SyncResult => ({ ok: false, error: asApiError(error) }),
+  );
+  now(false);
+  return result;
+}
+
+/** When osu!mate starts. */
+export async function syncIfStale(): Promise<void> {
+  if (!(await api.osuAccount().catch(() => null))) return;
+  const known = await loadHistory().catch(() => null);
+  // the plays of each month weren't there from the beginning
+  if (known?.syncedAt && Date.now() - known.syncedAt < FRESH && monthlyOf(known)) return;
+  const result = await syncHistory();
+  if (!result.ok) console.warn("[history] asking osu!:", result.error.message);
+}
+
+const RANKED = 1, LOVED = 4;
+/** All scores on one map: osu! doesn't have all of them in the others it tells. Only so often, which Rust sees to. */
+export function syncMap({ id, onlineId, mode, status }: MapRow): void {
+  if (!onlineId || mode < 0 || status < RANKED || status > LOVED) return;
+  const modes = [mode, ...playsOf(id).map((play) => play.mode)].filter((one) => one >= 0);
+  api.syncMapScores(onlineId, [...new Set(modes)]).catch((error: unknown) => console.warn("[history] asking osu! about a map:", asApiError(error).message));
+}
+
+// ── a play in words ──
+
+const USUAL: Record<string, number> = { DT: 1.5, NC: 1.5, HT: 0.75, DC: 0.75 };
+/** "HD DT", or "HD DT 1.20×" if it's not as fast as usual. */
+export const modsText = ({ mods = [], rate }: Play): string =>
+  mods.map((mod) => (rate !== undefined && mod in USUAL && Math.abs(USUAL[mod] - rate) > 1e-6 ? `${mod} ${fixed(rate, 2)}×` : mod)).join(" ");
+
+const HITS = { perfect: "Perfect", great: "Great", good: "Good", ok: "Ok", meh: "Meh", miss: "Miss" };
+const CAUGHT = { great: "Fruits", large_tick_hit: "Drops", small_tick_hit: "Droplets", miss: "Miss" };
 /** "900 Perfect, 80 Great, 2 Miss" */
-export function hitsText(p: Play): string {
-  const hits = p.hits ?? {};
-  return (p.mode === 2 ? CATCH_WORDS : HIT_WORDS)
-    .filter(([k]) => hits[k])
-    .map(([k, word]) => `${num(hits[k])} ${word}`)
-    .join(", ");
-}
+export const hitsText = ({ hits = {}, mode }: Play): string =>
+  Object.entries(mode === 2 ? CAUGHT : HITS).filter(([hit]) => hits[hit]).map(([hit, name]) => `${num(hits[hit])} ${name}`).join(", ");
 
-const dtf = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-const timeFmt = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
-const dayMonthFmt = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
-const fullDayFmt = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" });
-
-/** "14:32" */
-export const timeOfDay = (ms: number): string => timeFmt.format(new Date(ms));
+const time = { hour: "2-digit", minute: "2-digit" } as const;
+const day = { day: "numeric", month: "short" } as const;
+const written = (format: Intl.DateTimeFormatOptions) => {
+  const formatter = new Intl.DateTimeFormat(locale, format);
+  return (at: number): string => formatter.format(at);
+};
+export const timeOfDay = written(time);
+const dayOfYear = written(day);
+const date = written({ ...day, year: "numeric" });
+const exactly = written({ ...day, ...time, year: "numeric" });
 
 /** "Today, 14:32", "Yesterday, 21:10", "4 Oct", "4 Oct 2025" */
-export function playWhen(ms: number): string {
-  const day = (t: number) => new Date(t).toDateString();
-  const now = Date.now();
-  if (day(ms) === day(now)) return t("Today, {time}", { time: timeOfDay(ms) });
-  if (day(ms) === day(now - 86_400_000)) return t("Yesterday, {time}", { time: timeOfDay(ms) });
-  return (new Date(ms).getFullYear() === new Date(now).getFullYear() ? dayMonthFmt : fullDayFmt).format(new Date(ms));
+export function playWhen(at: number): string {
+  const [then, now] = [new Date(at), new Date()];
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  if (then.toDateString() === now.toDateString()) return t("Today, {time}", { time: timeOfDay(at) });
+  if (then.toDateString() === yesterday.toDateString()) return t("Yesterday, {time}", { time: timeOfDay(at) });
+  return then.getFullYear() === now.getFullYear() ? dayOfYear(at) : date(at);
 }
-
-/** Tooltip for when a play was: the time, and where osu!mate knows it from. */
-export function playWhenTip(p: Play): string {
-  const where = p.source === "osu" ? ` · ${t("from osu!")}` : p.source === "lazer" ? ` · ${t("this computer only")}` : "";
-  const client = p.stable ? " · osu!stable" : "";
-  return esc(`${dtf.format(new Date(p.date))}${client}${where}`);
+/** More about when and where, for a tooltip. */
+export function playWhenTip({ date: at, stable, source }: Play): string {
+  const from = source === "osu" ? t("from osu!") : source === "lazer" ? t("this computer only") : "";
+  return esc([exactly(at), stable && "osu!stable", from].filter(Boolean).join(" · "));
 }
-
-/** Tooltip for a play's grade: score, combo and judgements. */
-export function playScoreTip(p: Play): string {
-  const hits = hitsText(p);
-  return esc([t("{n} score", { n: num(p.score) }), t("{n}x combo", { n: num(p.combo) }), hits].filter(Boolean).join(" · "));
-}
+export const playScoreTip = (play: Play): string =>
+  esc([t("{n} score", { n: num(play.score) }), t("{n}x combo", { n: num(play.combo) }), hitsText(play)].filter(Boolean).join(" · "));

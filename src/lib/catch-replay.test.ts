@@ -1,45 +1,32 @@
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import { CatchChart, plateWidth } from "../ui/catch/chart";
 import { CatchReplay } from "./catch-replay";
 import { RESULTS } from "./replay";
 
-/** a chart (scale 0.5: the catcher at 1) from [time, kind, x] objects; kind 0 fruit, 1 droplet, 2 tiny, 3 banana */
-function chart(objects: number[][]): CatchChart {
-  const flat = objects.flatMap(([time, kind, x], i) => [time, kind, x, 0, i, 0]);
-  return new CatchChart({ catch: { scale: 0.5, preempt: 1000, objects: flat, frames: [], colours: [] }, kiai: [] } as never);
+const [FRUIT, DROP, DROPLET, BANANA] = [0, 1, 2, 3];
+/** Things that fall for a catcher of the usual size, as time, kind and place; and where it is, as time, place and dash. */
+function play(things: [number, number, number][], frames: [number, number, number][]) {
+  const objects = things.flatMap(([time, kind, x], i) => [time, kind, x, 0, i, 0]);
+  const chart = new CatchChart({ catch: { scale: 0.5, preempt: 1000, objects, frames: [], colours: [] }, kiai: [] } as never);
+  return { chart, replay: new CatchReplay(chart, frames.flatMap(([time, x, dash]) => [time, x, 0, dash])) };
 }
 
-describe("catching", () => {
-  const half = plateWidth(1) / 2;
+it("catches what its plate is under, also between two frames", () => {
+  const edge = 200 + plateWidth(1) / 2;
+  const { replay } = play(
+    [[1000, FRUIT, 100], [2000, FRUIT, 300], [2500, DROP, edge - 1], [2500, DROPLET, edge + 1], [3000, BANANA, 300]],
+    [[0, 100, 0], [1000, 100, 1], [2500, 200, 1], [3000, 400, 0]],
+  );
+  expect([...replay.caught]).toEqual([1, 0, 1, 0, 0]);
+  expect(replay.judgements.map(({ result }) => RESULTS[result])).toEqual(["great", "miss", "ok"]);
+  expect(replay.stats(9999).accuracy).toBe(0.5);
+  expect(replay.frames).toEqual([0, 100, 0, 1000, 100, 1, 2500, 200, 1, 3000, 400, 0]);
+});
 
-  it("catches what's within half the catch width of the catcher, where it is between frames", () => {
-    const c = chart([
-      [1000, 0, 100],
-      [2000, 0, 300],
-      [2500, 1, 200 + half - 1],
-      [2500, 2, 200 + half + 1],
-      [3000, 3, 300],
-    ]);
-    // at 100 until 1000, at 200 by 2500, at 400 by 3000
-    const r = new CatchReplay(c, [0, 100, 0, 0, 1000, 100, 0, 1, 2500, 200, 0, 1, 3000, 400, 0, 0]);
-    expect(Array.from(r.caught)).toEqual([1, 0, 1, 0, 0]);
-    expect(r.judgements.map((j) => RESULTS[j.result])).toEqual(["great", "miss", "ok"]);
-    // every fruit, droplet and tiny droplet counts the same
-    expect(r.stats(4000).accuracy).toBeCloseTo(2 / 4);
-    // dashing: the left button
-    expect(r.frames).toEqual([0, 100, 0, 1000, 100, 1, 2500, 200, 1, 3000, 400, 0]);
-  });
-
-  it("the playfield's catcher follows the replay: missed fruits stay off the plate and the catcher fails", () => {
-    const c = chart([
-      [1000, 0, 100],
-      [2000, 0, 400],
-    ]);
-    const r = new CatchReplay(c, [0, 100, 0, 0, 3000, 100, 0, 0]);
-    c.playedBy(r);
-    expect(c.catcher.at(2000)).toBe(100);
-    expect(c.mood(1500)).toBe("idle");
-    expect(c.mood(2500)).toBe("fail");
-    expect(c.objects.map(({ combo }) => combo)).toEqual([0, 1]);
-  });
+it("moves the catcher that's shown, which is sad about what it misses", () => {
+  const { chart, replay } = play([[1000, FRUIT, 100], [2000, FRUIT, 400]], [[0, 100, 0], [3000, 100, 0]]);
+  chart.playedBy(replay);
+  expect(chart.catcher.at(2000)).toBe(100);
+  expect([1500, 2500].map((time) => chart.mood(time))).toEqual(["idle", "fail"]);
+  expect(chart.objects.map(({ combo }) => combo)).toEqual([0, 1]);
 });

@@ -20,7 +20,7 @@ import { bpm, duration, esc, fixed, num, pct, relativeTime, srChip } from "../li
 import { mapIndexOf } from "../lib/history";
 import { t, tn } from "../lib/i18n";
 import {
-  clearPoolSlot, deletePool, fitsPool, kindInfo, kindOfSlot, loadPools, modText, poolById, poolEvents, poolRuleset, pools, poolsLoaded,
+  clearPoolSlot, deletePool, fitsPool, kindInfo, kindOfSlot, modText, poolById, poolList, poolRuleset, pools,
   poolSlot, rateOf, rproFits, rproText, setPoolSlot, setPoolSlotNote, slotChart, slotCodes, slotMapIdx, slotNumbers, swapPoolSlots, updatePool,
   type Pool, type PoolKind, type PoolSlot, type SlotChart,
 } from "../lib/pools";
@@ -31,7 +31,7 @@ import { attachSegIndicator, openMenu, toast, uiConfirm, uiPrompt, type MenuEntr
 import { icon } from "../ui/icons";
 import { openSet } from "./actions";
 import { importSets, importTarget } from "../lib/importing";
-import { choices, matchEvents, matches, matchesOf, matchState, slotOfBeatmap, strengths, type Choices, type Match } from "../lib/matches";
+import { choices, matchList, matches, matchesOf, matchState, slotOfBeatmap, strengths, type Choices, type Match } from "../lib/matches";
 import { openMatchDialog } from "./match-dialog";
 import { matchLine, matchWhen, sideName } from "./match";
 import { onStream, openOverlayDialog, overlayEvents, overlayPort } from "./overlay";
@@ -80,14 +80,14 @@ export class PoolsView {
     this.el = document.createElement("section");
     this.el.className = "view pools-view";
     this.offs.push(
-      poolEvents.on("pools", () => this.render()),
+      poolList.bus.on("changed", () => this.render()),
       events.on("library", () => this.render()),
-      matchEvents.on("matches", () => this.render()),
+      matchList.bus.on("changed", () => this.render()),
       overlayEvents.on("change", () => this.render()),
     );
     this.bind();
-    if (poolsLoaded()) this.render();
-    else void loadPools();
+    if (poolList.loaded) this.render();
+    else void poolList.load();
   }
 
   private pool(): Pool | undefined {

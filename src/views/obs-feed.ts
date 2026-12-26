@@ -15,7 +15,8 @@ import { better, sessionStartOf, triesPart, type ObsBest, type ObsConfig, type O
 import { DEMO_LAST, DEMO_MD5 } from "../obs/demo";
 import { progress } from "../lib/attempts";
 import { DEFAULT_ACCENT, events, setPrefs, store } from "../lib/store";
-import { follow, TOSU_URL } from "../lib/tosu-follow";
+import { follow } from "../lib/tosu-follow";
+import { TOSU_URL } from "../lib/tosu-line";
 import type { MapRow, SetRow } from "../lib/types";
 import { player } from "../player";
 import { overlayEvents, overlayPort } from "./overlay";
