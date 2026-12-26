@@ -18,7 +18,7 @@ export function streamPage(page: Page): void {
     setPrefs({ obs: { ...store.prefs.obs, serve: on } });
     return on ? startOverlay() : stopOverlay();
   });
-  page.row(title, t("Pages for OBS's browser sources, from this PC only and while osu!mate runs. In OBS: Sources, +, Browser, the address below, 1920 × 1080."), serve);
+  page.row(title, t("OBS can show these pages as long as osu!mate is open, and nobody outside this PC can. Add a source of the type Browser there, with the address below and 1920 × 1080."), serve);
 
   /** A page for OBS, with its address while they're on. */
   const source = (name: string, about: string, file: string, always: HTMLElement[], running: () => HTMLElement[] = () => []): (() => void) => {
@@ -38,10 +38,10 @@ export function streamPage(page: Page): void {
     done(t("A new session starts now"));
   };
   const sources = [
-    source(t("Visualizer"), t("The visualizer as in osu!mate, answering the play, while a map runs. With ?bg=none at the end of the address the game shows through it, with ?idle=1 it stays on in song select and for osu!mate's player."), "stage", []),
-    source(t("Live overlay"), t("Over the game: progress, combo, accuracy, pp, health, and what your tries before mean. Each part goes where your skin leaves room."), "hud", [button(t("Arrange"), () => openHudEditor(), { picture: "sliders" })]),
-    source(t("Song card"), t("For a few seconds when a map starts: cover, title, mapper, stars, BPM, length, your best."), "card", [], () => [button(t("Show now"), show("card"), { kind: "ghost" })]),
-    source(t("Session card"), t("For a break or the end: tries, passes, your best plays, the map that cost the most, every try on one line."), "session", [], () => [
+    source(t("Visualizer"), t("osu!mate's visualizer moves with your play while a map runs. Put ?bg=none behind the address to see the game through it, or ?idle=1 to keep it on in song select and for osu!mate's player."), "stage", []),
+    source(t("Live overlay"), t("On top of the game: how far you are, combo, accuracy, pp, health, and how your earlier tries went. You choose where everything goes."), "hud", [button(t("Arrange"), () => openHudEditor(), { picture: "sliders" })]),
+    source(t("Song card"), t("Shortly introduces each map: cover, title, mapper, stars, BPM, length and your best."), "card", [], () => [button(t("Show now"), show("card"), { kind: "ghost" })]),
+    source(t("Session card"), t("Something to show in breaks and at the end: how many tries and passes, your best plays, the hardest map, and a line with all tries."), "session", [], () => [
       button(t("Show now"), show("session"), { kind: "ghost" }), button(t("New session"), again, { kind: "ghost" }),
     ]),
   ];
@@ -53,7 +53,7 @@ export function streamPage(page: Page): void {
   draw();
 
   const keys = t("Keys for the live overlay");
-  page.row(keys, t("The live overlay's key part shows the keys you play with. For that osu!mate reads the keyboard, but only the keys osu!lazer has you play with and only while osu! is the window in front. Nothing of it is kept."), toggle(keys, store.prefs.obs?.keys === true, (on) => {
+  page.row(keys, t("Shows on stream which keys you press. osu!mate has to watch the keyboard for this: only the keys that are set in osu!lazer, only while osu! is in front, and without storing anything."), toggle(keys, store.prefs.obs?.keys === true, (on) => {
     setPrefs({ obs: { ...store.prefs.obs, keys: on } });
     return syncKeys();
   }));

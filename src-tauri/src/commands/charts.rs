@@ -21,7 +21,7 @@ use crate::{analysis, charts, hitsounds, pools, remux, storyboard, video};
 /// The key of its file.
 fn file_of(state: &AppState, id: &str) -> Result<String> {
     let found = state.db().query_row("SELECT hash FROM maps WHERE id = ?1", [id], |row| row.get(0)).optional()?;
-    found.flatten().ok_or_else(|| Error::known("chart-missing", "This difficulty isn't in the library anymore."))
+    found.flatten().ok_or_else(|| Error::known("chart-missing", "The library doesn't have this difficulty any more."))
 }
 
 fn chart_of(state: &AppState, id: &str) -> Result<Chart> {

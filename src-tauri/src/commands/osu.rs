@@ -30,7 +30,7 @@ pub fn launch_osu(state: State<AppState>, client: String) -> Result<()> {
     if client != "stable" {
         return launch::lazer(None);
     }
-    let folder = stable_game(&state).ok_or_else(|| Error::known("stable-not-found", "osu!stable wasn't found. Pick its folder in Settings."))?;
+    let folder = stable_game(&state).ok_or_else(|| Error::known("stable-not-found", "osu!mate doesn't know where osu!stable is. Pick its folder in Settings."))?;
     launch::stable(&folder, None)
 }
 
@@ -90,7 +90,7 @@ pub fn set_tosu_path(state: State<AppState>, path: String) -> Result<Settings> {
 pub async fn start_tosu(app: AppHandle) -> Result<()> {
     in_background(app, |state| match find_tosu(state) {
         Tosu { running: true, .. } => Ok(()),
-        Tosu { path, .. } => tosu::start(&path.ok_or_else(|| Error::known("tosu-not-found", "tosu wasn't found. Pick tosu.exe in Settings."))?),
+        Tosu { path, .. } => tosu::start(&path.ok_or_else(|| Error::known("tosu-not-found", "osu!mate doesn't know where tosu is. Pick tosu.exe in Settings."))?),
     })
     .await
 }

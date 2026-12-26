@@ -36,7 +36,7 @@ function ask(first: boolean): Promise<boolean> {
       <p class="consent-links">
         <button class="btn btn-ghost btn-sm" type="button" value="TERMS.md">${t("Terms")}</button>
         <button class="btn btn-ghost btn-sm" type="button" value="PRIVACY.md">${t("Privacy")}</button>
-        <span>${t("You can change this later in Settings › About.")}</span>
+        <span>${t("Settings › About has a switch for this.")}</span>
       </p>
       <div class="dialog-actions">
         <button class="btn btn-ghost" type="button" value="no">${first ? t("Only local") : t("Not now")}</button>

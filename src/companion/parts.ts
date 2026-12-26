@@ -58,7 +58,7 @@ function numbers(): string {
 
 function lastPlay(): string {
   const [play] = state.session;
-  if (!play) return `<p class="none">${t("Pass a map in osu!lazer and it shows up here.")}</p>`;
+  if (!play) return `<p class="none">${t("Your next pass in osu!lazer will be here.")}</p>`;
   const worth = state.worth.get(play.id);
   const misses = missesOfPlay(play);
   const counts = state.prefs.size === "full" ? JUDGEMENTS.filter((name) => play.statistics?.[name]).map((name) => `<span>${name} <b>${num(play.statistics![name])}</b></span>`) : [];
@@ -148,7 +148,7 @@ function playNext(): string {
 
 function poolPart(): string {
   const chosen = chosenPool();
-  const hint = t("Pick a collection to work through it: each difficulty is ticked off once you pass it this session.");
+  const hint = t("Pick a collection to play through. What you pass in this session gets a check mark.");
   const head = `<div class="line"><h2>${t("Pool")}</h2>${chosen ? picker("pool", chosen.name) : picker("pool", t("Pick a collection"), hint)}</div>`;
   if (!chosen) return `<section>${head}</section>`;
   const done = state.pool.filter(({ plays }) => plays).length;

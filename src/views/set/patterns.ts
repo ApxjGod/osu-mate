@@ -21,7 +21,7 @@ export function patternsHtml({ report, analysis, keys }: ChartData, rate: number
         ${parts.length ? `<small class="num">${parts.join(" · ")}</small>` : ""}
       </div>`;
   });
-  const kind = report ? [`<b>${esc(report.category)}</b>`, MODE_LABEL[report.mode], report.svAmount >= SV_AMOUNT && `<span data-tip="${t("Scroll speed changes for {s} s of the chart", { s: Math.round(report.svAmount / 1000) })}">SV</span>`] : [];
+  const kind = report ? [`<b>${esc(report.category)}</b>`, MODE_LABEL[report.mode], report.svAmount >= SV_AMOUNT && `<span data-tip="${t("For {s} s the notes don't scroll evenly", { s: Math.round(report.svAmount / 1000) })}">SV</span>`] : [];
 
   const { chords, lanes, notes } = analysis;
   const names = [t("Singles"), t("Jumps"), t("Hands"), t("Quads+")];

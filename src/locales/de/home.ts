@@ -7,7 +7,7 @@ export const home: Record<string, string> = {
   "Still up": "Immer noch wach",
   "updated {when}": "Stand: {when}",
   "Nothing to show yet": "Hier ist noch nichts",
-  "No sets for the ruleset picked in your library.": "Für den Spielmodus, der in der Bibliothek eingestellt ist, gibt es keine Sets.",
+  "There are no sets for the mode that's picked in the library.": "Für den Spielmodus, der in der Bibliothek eingestellt ist, gibt es keine Sets.",
   "Your library is empty.": "In deiner Bibliothek ist nichts.",
 
   // where one left off, and the tiles
@@ -18,8 +18,8 @@ export const home: Record<string, string> = {
   Listen: "Hören",
   "Companion window is open": "Begleitfenster offen",
   "Open the companion window": "Begleitfenster öffnen",
-  "Pass a map in osu!lazer and your session shows up here.": "Sobald du in osu!lazer eine Map schaffst, steht deine Session hier.",
-  "No session right now. {n} pass this week.|No session right now. {n} passes this week.": "Zurzeit keine Session. Diese Woche: {n} Pass.|Zurzeit keine Session. Diese Woche: {n} Passes.",
+  "As soon as you pass a map in osu!lazer, your session is here.": "Sobald du in osu!lazer eine Map schaffst, steht deine Session hier.",
+  "You're not in a session. This week: {n} pass.|You're not in a session. This week: {n} passes.": "Zurzeit keine Session. Diese Woche: {n} Pass.|Zurzeit keine Session. Diese Woche: {n} Passes.",
   "{n} try|{n} tries": "{n} Versuch|{n} Versuche",
   "{n} passed|{n} passed": "{n} geschafft|{n} geschafft",
   "{n} failed|{n} failed": "{n} gefailt|{n} gefailt",
@@ -40,5 +40,5 @@ export const home: Record<string, string> = {
   "Haven't played in a while": "Lange nicht mehr gespielt",
   "Scroll left": "Zurückblättern",
   "Scroll right": "Weiterblättern",
-  "Make one with + in the sidebar, or drag sets onto it.": "Mit + in der Seitenleiste legst du eine an, oder du ziehst Sets dorthin.",
+  "The + in the sidebar makes one, and so does dragging sets there.": "Mit + in der Seitenleiste legst du eine an, oder du ziehst Sets dorthin.",
 };

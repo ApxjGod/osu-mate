@@ -101,7 +101,7 @@ impl Asked {
         }
         let chart = Beatmap::from_bytes(&read()?).map_err(|_| Error::known("pp-unreadable", "Couldn't read this chart for pp."))?;
         // some would take forever, and osu! doesn't try either
-        chart.check_suspicion().map_err(|_| Error::known("pp-suspicious", "This chart is too unusual to work out pp for."))?;
+        chart.check_suspicion().map_err(|_| Error::known("pp-suspicious", "There's no pp for this chart, it's too far from a normal one."))?;
         let hard = self.difficulty().calculate(&chart);
         let mut known = known();
         known.push_front((self.clone(), hard.clone()));

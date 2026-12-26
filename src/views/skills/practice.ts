@@ -36,7 +36,7 @@ export function practiceHtml({ source, tools = "", filters = "", groups = [], al
   const some = groups.length > FEW ? button("all", all ? t("Weakest only") : t("All {n} skillsets", { n: num(groups.length) })) : "";
   return `
     <section class="section skill-practice">
-      <header class="skill-section"><div><h2 class="section-title">${t("Practice next")}</h2><p>${t("A little above your best, in your weakest skillsets.")}</p></div><div>${some}${tools}</div></header>
+      <header class="skill-section"><div><h2 class="section-title">${t("Practice next")}</h2><p>${t("For the skillsets you're weakest in, just a bit harder than your best.")}</p></div><div>${some}${tools}</div></header>
       ${sourceNote(source)}${filters}
       ${body ?? `<div class="practice-groups">${(all ? groups : groups.slice(0, FEW)).map(groupHtml).join("")}</div>`}
     </section>`;

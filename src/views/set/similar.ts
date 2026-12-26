@@ -50,14 +50,14 @@ export class SimilarMaps {
       const apart = differences(like, all[one.mapIdx], one);
       return `<div>${suggestCard(all[one.mapIdx], { end: t("{pct}% alike", { pct: Math.round(one.score * 100) }) })}<p>${esc(apart.length ? apart.join(", ") : t("much the same"))}</p></div>`;
     };
-    const none = !mine ? t("Nothing on osu! is much like this one.") : map.mode === 3 ? t("Nothing in your library is much like this one in {keys}K.", { keys: Math.round(map.cs) }) : t("Nothing in your library is much like this one.");
+    const none = !mine ? t("Nothing on osu! is much like this one.") : map.mode === 3 ? t("You have no {keys}K map that's close to this one.", { keys: Math.round(map.cs) }) : t("You have no map that's close to this one.");
     this.el.innerHTML = head + (found.length ? `<div class="map-cards">${found.map(card).join("")}</div>` : `<p class="chart-note">${none}</p>`);
   }
 }
 
 function comparedBy(mode: number, mine: boolean): string {
-  if (mode === 0) return t("star rating, BPM, approach rate and circle size");
-  if (mode === 2) return t("star rating, BPM, approach rate and fruit size");
+  if (mode === 0) return t("stars, BPM, approach rate, size of the circles");
+  if (mode === 2) return t("stars, BPM, approach rate, size of the fruits");
   if (!mine) return t("star rating, BPM and length");
-  return mode === 1 ? t("star rating, BPM and density") : t("pattern mix, star rating, density and long notes");
+  return mode === 1 ? t("star rating, BPM and density") : t("stars, density, long notes and which patterns there are");
 }

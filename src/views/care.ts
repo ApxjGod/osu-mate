@@ -26,12 +26,12 @@ const LOOKS: { look: Look; name: string; icon: IconName }[] = [
   { look: "broken", name: t("Broken files"), icon: "alert" },
 ];
 const KINDS = [t("Songs"), t("Videos"), t("Images"), t("Hitsounds"), t("Other")];
-const KIND_TIPS = [t("The audio the difficulties play"), t("Background videos"), t("Backgrounds and storyboard images"), t("Hitsounds and storyboard sounds"), t("Charts, storyboard scripts and anything else")];
+const KIND_TIPS = [t("The audio the difficulties play"), t("Background videos"), t("Backgrounds and storyboard images"), t("Hitsounds and storyboard sounds"), t("The charts themselves, storyboards and the rest")];
 const DOUBLES: Record<Double["kind"], [title: string, why: (shared: number) => string]> = {
-  "stable-copy": [t("In osu!stable and osu!lazer"), () => t("Every difficulty of the osu!stable copy is in osu!lazer too.")],
+  "stable-copy": [t("In osu!stable and osu!lazer"), () => t("osu!lazer has everything that the copy in osu!stable has.")],
   "same-set": [t("The same beatmap set more than once"), () => t("One set on osu!, newest first.")],
-  shared: [t("Difficulties in common"), (n) => tn(n, "{n} difficulty is in more than one of these sets, like a pack and a set.", "{n} difficulties are in more than one of these sets, like a pack and a set.")],
-  reupload: [t("Most likely a re-upload"), () => t("The same title by the same mapper, with the same song file.")],
+  shared: [t("Difficulties in common"), (n) => tn(n, "These sets have {n} difficulty in common, as a pack and a set can.", "These sets have {n} difficulties in common, as a pack and a set can.")],
+  reupload: [t("Most likely a re-upload"), () => t("Title, mapper and song file are the same.")],
 };
 type Sort = "size" | "played" | "added" | "title";
 const SORTS: { value: Sort; label: string }[] = [
@@ -170,7 +170,7 @@ export class CareView {
     const sum = [size && tn(size, "{n} set", "{n} sets"), report.lazerSize && t("{size} in osu!lazer", { size: bytes(report.lazerSize) }), report.stableSize && t("{size} in osu!stable", { size: bytes(report.stableSize) })];
     this.find(".care-sum").innerHTML = sum.filter(Boolean).map((text) => `<span>${text}</span>`).join("");
     wait.hidden = size > 0;
-    if (!size) return void (this.find(".care-wait p").innerHTML = `<b>${t("Nothing to measure yet")}</b>${t("Library care looks at your sets once the library has been read.")}`);
+    if (!size) return void (this.find(".care-wait p").innerHTML = `<b>${t("Nothing to measure yet")}</b>${t("First the library has to be read, then you see here how it's doing.")}`);
     this.find(".care-all").hidden = false;
     this.show();
     this.drawLooks(report);
@@ -236,7 +236,7 @@ export class CareView {
     const { sets: shown } = this;
     const size = bytes(shown.reduce((sum, item) => sum + this.sizeIn(item), 0));
     if (!shown.length) {
-      return { all: "", unplayed: t("You've played every set in your library."), old: t("Nothing here."), twice: t("No duplicates: every set in your library is there once."), broken: t("Every song and background is there, and is what it says.") }[this.look];
+      return { all: "", unplayed: t("You've played every set in your library."), old: t("Nothing here."), twice: t("You don't have anything twice."), broken: t("All songs and backgrounds are there, and none is broken.") }[this.look];
     }
     const count = tn(new Set(shown).size, "{n} set", "{n} sets");
     if (this.look === "twice") {
@@ -435,7 +435,7 @@ export class CareView {
 /** What's wrong with a set's file, in a line. */
 function trouble({ what, how, name: file, count }: Broken, { stable, maps }: CareItem): string {
   const name = `<b>${esc(file ?? "")}</b>`;
-  const text = what === "files" ? tn(count, "{n} file is missing from osu!lazer's files", "{n} files are missing from osu!lazer's files")
+  const text = what === "files" ? tn(count, "osu!lazer lost {n} file", "osu!lazer lost {n} files")
     : how === "broken" ? (what === "song" ? t("Song {name} isn't audio", { name }) : t("Background {name} isn't an image", { name }))
     : what === "song" ? (stable ? t("Song {name} isn't in the folder", { name }) : t("Song {name} isn't in the set", { name }))
     : stable ? t("Background {name} isn't in the folder", { name }) : t("Background {name} isn't in the set", { name });

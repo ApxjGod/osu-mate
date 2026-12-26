@@ -94,7 +94,7 @@ const forPools: Commands = {
   set_pool_slot: ({ id, slot, map }) => fill(id, { slot, map, md5: map, onlineId: world.mapOf(map)?.onlineId, note: "" }),
   set_pool_slot_online({ id, slot, link }) {
     const beatmap = Number(/(\d+)\D*$/.exec(link)?.[1]);
-    const found = online.maps.find((map) => map.onlineId === beatmap) ?? fail("preview", "No mirror has this difficulty. Is the link right?");
+    const found = online.maps.find((map) => map.onlineId === beatmap) ?? fail("preview", "None of the mirrors knows this difficulty. Check the link again.");
     const { onlineId: setId, title, artist, creator } = online.sets[found.set];
     const { version, mode, length, bpm, objects, holds, sr, cs } = found;
     fill(id, { slot, md5: found.id, onlineId: beatmap, note: "", online: { beatmapId: beatmap, setId, title, artist, creator, version, mode, keys: cs, length, bpm, objects, holds, sr } as PoolSlot["online"] });
@@ -150,7 +150,7 @@ const forMatches: Commands = {
   delete_match: ({ id }) => matches.set(matches.get().filter((match) => match.id !== id)),
   set_match_room({ id, link }) {
     const room = Number(/(\d+)\s*$/.exec(link)?.[1] ?? 0);
-    if (link.trim() && !room) fail("bad-room", "That isn't a link to a multiplayer room on osu!, or its number.");
+    if (link.trim() && !room) fail("bad-room", "Paste the link to a multiplayer room on osu!, or type its number.");
     changeMatch(id, (match) => Object.assign(match, { mpId: room || undefined, result: undefined }));
   },
   refresh_match: ({ id }) => changeMatch(id, playRoom),

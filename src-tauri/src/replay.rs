@@ -146,7 +146,7 @@ pub fn load(conn: &Connection, storage: &Path, score: &str) -> Result<Replay> {
     let missing = |why| Error::known("replay-missing", why);
     let key: Option<String> = conn.query_row("SELECT replay FROM scores WHERE id = ? AND replay IS NOT NULL", [score], |row| row.get(0)).optional()?;
     let path = key.and_then(|key| crate::paths::lazer_file(storage, &key)).ok_or_else(|| missing("lazer has no replay for this score."))?;
-    parse(&std::fs::read(path).map_err(|_| missing("The replay file isn't in lazer's files any more. Update the library."))?)
+    parse(&std::fs::read(path).map_err(|_| missing("lazer doesn't have this replay any more. Update the library."))?)
 }
 
 pub fn parse(osr: &[u8]) -> Result<Replay> {
@@ -347,5 +347,29 @@ mod tests {
     #[test]
     fn it_does_not_unpack_forever() {
         assert!(unpack(&pack(&vec![0; MOST + (1 << 20)])[4..]).is_none());
+    }
+
+    /// Writes down all replays of a library, for src/lib/real-replays.test.mjs to judge them.
+    #[test]
+    #[ignore = "needs OSU_MATE_LIBRARY, a copy of library.db, and OSU_MATE_REPLAYS, a folder to write to"]
+    fn write_down_all() {
+        let [library, folder] = ["OSU_MATE_LIBRARY", "OSU_MATE_REPLAYS"].map(|name| PathBuf::from(std::env::var_os(name).unwrap()));
+        let db = crate::db::open(&library).unwrap();
+        let storage = PathBuf::from(crate::db::get_meta(&db, "lazer.storage").unwrap().unwrap());
+        let files = crate::paths::Files::lazer(&storage);
+        let mut maps = db.prepare("SELECT DISTINCT maps.id, hash, od FROM maps JOIN scores ON map_md5 = md5 WHERE replay IS NOT NULL AND hash IS NOT NULL").unwrap();
+        let maps = maps.query_map([], |row| row.try_into()).unwrap().collect::<rusqlite::Result<Vec<(String, String, f64)>>>().unwrap();
+        for (map, file, od) in maps {
+            let Ok(text) = crate::charts::read(&files, &file) else { continue };
+            for play in list(&db, &map).unwrap() {
+                let has = |name: &str| play.mods.iter().any(|one| one == name);
+                let mods = crate::mods::Mods { easy: has("EZ"), hard_rock: has("HR"), mirror: has("MR") };
+                let chart: Value = serde_json::from_slice(&crate::charts::json(&text, mods).unwrap()).unwrap();
+                let counts: Value = serde_json::from_str(play.statistics.as_deref().unwrap_or("{}")).unwrap();
+                let replay = load(&db, &storage, &play.id).unwrap();
+                let all = json!({ "od": od, "mods": play.mods, "rate": play.rate, "date": play.date, "accuracy": play.accuracy, "counts": counts, "frames": replay.frames, "chart": chart });
+                std::fs::write(folder.join(&play.id).with_extension("json"), all.to_string()).unwrap();
+            }
+        }
     }
 }

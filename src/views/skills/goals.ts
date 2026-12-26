@@ -23,7 +23,7 @@ export function goalsHtml(game: Game, done: boolean): string {
   const reached = goals.filter((goal) => goal.done).sort((a, b) => b.done! - a.done!);
   return `
     <section class="section skill-goals">
-      <header class="skill-section"><div><h2 class="section-title">${t("Goals")}${open.length ? ` <span class="section-count">${num(open.length)}</span>` : ""}</h2>${open.length ? "" : `<p>${t("A skill, an accuracy or a rank to work toward.")}</p>`}</div>
+      <header class="skill-section"><div><h2 class="section-title">${t("Goals")}${open.length ? ` <span class="section-count">${num(open.length)}</span>` : ""}</h2>${open.length ? "" : `<p>${t("What do you want to get better at? It can be a skill, an accuracy or a rank.")}</p>`}</div>
         <div>${reached.length ? button("goals-done", done ? t("Hide reached") : t("Reached {n}", { n: num(reached.length) }), "check") : ""}${button("goal-new", t("New goal"), "plus", "")}</div></header>
       ${open.length ? `<div class="goal-cards">${open.map((goal) => cardHtml(goal, game.goalNow(goal))).join("")}</div>` : ""}
       ${done && reached.length ? `<div class="panel skill-out">${reached.map(doneHtml).join("")}</div>` : ""}

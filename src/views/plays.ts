@@ -57,9 +57,9 @@ export class MapPlays {
     this.el.innerHTML = `
       <header>
         <h3 class="label-caps">${t("Your plays")}</h3><div class="meta-line num">${words.map((word) => `<span>${word}</span>`).join("")}</div>
-        <button class="btn btn-ghost btn-sm" type="button" data-own="goal" data-tip="${t("Set an accuracy to reach on this difficulty")}">${icon("flag")}<span>${t("Set a goal")}</span></button>
+        <button class="btn btn-ghost btn-sm" type="button" data-own="goal" data-tip="${t("Which accuracy do you want to get here?")}">${icon("flag")}<span>${t("Set a goal")}</span></button>
       </header>
-      ${!plays ? `<div class="skeleton" style="height:40px"></div>` : plays.length ? this.list(plays, passes, best, map) : `<p class="chart-note">${map.played ? t("Played {when}, without a score osu!lazer kept.", { when: relativeTime(map.played) }) : t("Not played yet.")}</p>`}`;
+      ${!plays ? `<div class="skeleton" style="height:40px"></div>` : plays.length ? this.list(plays, passes, best, map) : `<p class="chart-note">${map.played ? t("You played it {when}, but osu!lazer has no score of it.", { when: relativeTime(map.played) }) : t("Not played yet.")}</p>`}`;
   }
 
   private list(plays: Play[], passes: Play[], best: Play | undefined, { mode }: MapRow): string {

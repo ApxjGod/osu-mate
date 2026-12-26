@@ -77,11 +77,11 @@ export class StandardSkills implements Game {
   sheet(): Sheet | Nothing | null {
     if (!store.snap) return null;
     if (this.own.status === "none") this.load();
-    if (this.own.status === "error") return { title: t("Couldn't work out your osu!standard skills"), about: this.own.error };
+    if (this.own.status === "error") return { title: t("Your osu!standard skills aren't there, something went wrong"), about: this.own.error };
     if (this.own.status !== "ready") return null;
     const { skills, overall, trend, summary } = this.own.it;
     if (!summary.maps) {
-      return { title: t("Skills come from your osu!standard plays"), about: t("Once you've passed some osu!standard maps that are in your library, you'll see here what you're good at.") };
+      return { title: t("Skills come from your osu!standard plays"), about: t("Pass a few osu!standard maps from your library, then your strengths are here.") };
     }
     const then = trend.findLast(({ date }) => date <= Date.now() - THEN);
     const before = (line: number): number | null => then?.values[line] || null;
@@ -223,7 +223,7 @@ export class StandardSkills implements Game {
 }
 
 function notesOf(maps: number): SkillLine["notes"] {
-  return maps >= ENOUGH ? [] : [{ text: t("{count} out of 5 Maps", { count: maps }), tip: t("Five different maps confirm this skill. Missing maps count as zero.") }];
+  return maps >= ENOUGH ? [] : [{ text: t("{count} out of 5 Maps", { count: maps }), tip: t("Your five best maps for a skill count. For each one that's missing, a zero counts.") }];
 }
 
 function ownPlay(play: Play, last: Row["cells"][number]): Row[] {

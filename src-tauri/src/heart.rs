@@ -102,7 +102,7 @@ fn dropped(why: btleplug::Error) -> Error {
 
 async fn bluetooth() -> Result<Adapter> {
     let adapters = Manager::new().await.map_err(no_bluetooth)?.adapters().await.map_err(no_bluetooth)?;
-    adapters.into_iter().next().ok_or_else(|| Error::known("heart-bluetooth", "This PC has no Bluetooth (or it's switched off)."))
+    adapters.into_iter().next().ok_or_else(|| Error::known("heart-bluetooth", "Bluetooth is off, or this PC doesn't have it."))
 }
 fn monitors() -> ScanFilter {
     ScanFilter { services: vec![HEART_RATE] }
@@ -198,7 +198,7 @@ async fn find(id: &str, wish: Wish) -> Result<Option<Peripheral>> {
     }
     bluetooth.stop_scan().await.ok();
     if found.is_none() && wish.stands() {
-        return Err(lost("The heart rate monitor isn't in reach. Is it on, and not connected to another app?"));
+        return Err(lost("osu!mate can't reach the heart rate monitor. Turn it on, and disconnect it from other apps."));
     }
     Ok(found)
 }

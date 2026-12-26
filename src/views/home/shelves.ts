@@ -155,5 +155,5 @@ export function collectionsHtml(): string {
         <div class="card-sub num">${tn(has.length, "{n} difficulty", "{n} difficulties")}</div>
       </div>`;
   };
-  return `<h2 class="section-title">${t("Collections")}</h2>${all.length ? `<div class="map-grid">${all.map(card).join("")}</div>` : `<div class="bt-hint">${t("Make one with + in the sidebar, or drag sets onto it.")}</div>`}`;
+  return `<h2 class="section-title">${t("Collections")}</h2>${all.length ? `<div class="map-grid">${all.map(card).join("")}</div>` : `<div class="bt-hint">${t("The + in the sidebar makes one, and so does dragging sets there.")}</div>`}`;
 }

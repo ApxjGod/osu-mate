@@ -511,7 +511,7 @@ export class LibraryView {
   private async keepSearch(): Promise<void> {
     const { filter } = this;
     const guess = [...filter.keys.map((k) => `${k}K`), ...filterChips(filter).map((c) => c.label.replace(/[“”]/g, ""))].join(" ").slice(0, 100);
-    const about = t("It fills itself with whatever in your library matches these filters, now and after every import.");
+    const about = t("Everything in your library that these filters fit is in it, also what you import later.");
     const name = await uiPrompt(about, { title: t("Save as smart collection"), value: guess, placeholder: t("Name"), confirmLabel: t("Save") });
     const id = name && (await createSmartCollection(name, filter));
     if (id) this.o.onSmartSaved?.(id);

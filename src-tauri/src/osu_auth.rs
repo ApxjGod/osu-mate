@@ -101,7 +101,7 @@ pub fn account(folder: &Path) -> Option<Account> {
 }
 
 fn ran_out() -> Error {
-    Error::known("osu-logged-out", "Your osu! login has run out. Log in again.")
+    Error::known("osu-logged-out", "osu! doesn't accept your login any more, please log in again.")
 }
 
 /// Does something with a login that's still good. One that osu! doesn't take any more is forgotten.
@@ -197,7 +197,7 @@ fn wait_for_browser(door: &TcpListener, state: &str, cancel: &AtomicBool) -> Res
             return Err(Error::known("login-cancelled", "The login was cancelled on osu!."));
         }
     }
-    Err(Error::known("login-timeout", "The browser didn't come back from osu! in time."))
+    Err(Error::known("login-timeout", "The login took too long, so osu!mate stopped waiting for the browser."))
 }
 
 /// Answers the browser with a page. If it's gone already nobody misses it.
@@ -280,7 +280,7 @@ fn from_osu(osu: &Endpoints, path: &str, token: Option<&str>, kind: &str) -> Res
         401 => Err(ran_out()),
         403 => Err(Error::known("osu-forbidden", "osu! doesn't let osu!mate have this.")),
         404 => Err(Error::known("osu-not-found", "osu! doesn't have this.")),
-        429 => Err(Error::known("osu-busy", "osu! asked osu!mate to slow down. Try again in a minute.")),
+        429 => Err(Error::known("osu-busy", "That was too much at once for osu!. Wait a minute.")),
         status => Err(Error::known("osu-unreachable", format!("osu! said {status}."))),
     }
 }

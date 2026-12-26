@@ -52,7 +52,7 @@ export const library: Record<string, string> = {
   "Save as smart collection": "Als smarte Sammlung speichern",
   "Reset filters": "Filter zurücksetzen",
   "Nothing matches": "Nichts gefunden",
-  "Try fewer words or loosen a filter.": "Versuch weniger Wörter oder lockere einen Filter.",
+  "Try fewer words or loosen a filter.": "Mit weniger Wörtern oder Filtern findet sich mehr.",
   "Reset search and filters": "Suche und Filter zurücksetzen",
   "Nothing here yet": "Hier ist noch nichts",
 
@@ -71,8 +71,7 @@ export const library: Record<string, string> = {
   "sets in your library": "Sets in deiner Bibliothek",
 
   // smart collections
-  "It fills itself with whatever in your library matches these filters, now and after every import.":
-    "Sie füllt sich mit allem aus deiner Bibliothek, was zu diesen Filtern passt, jetzt und nach jedem Import.",
+  "Everything in your library that these filters fit is in it, also what you import later.": "Darin ist alles aus deiner Bibliothek, was zu diesen Filtern passt, auch was du später importierst.",
   Save: "Speichern",
 
   // filters and picking

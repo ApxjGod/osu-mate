@@ -123,7 +123,7 @@ export class ManiaSkills implements Game {
     if (!now) {
       return {
         title: t("Skills come from your osu!mania plays"),
-        about: t("osu!mate rates your osu!mania passes the way Etterna does. Once you've passed some 4K to 7K charts that are in your library, you'll see here what you're good at."),
+        about: t("Your osu!mania passes get rated as in Etterna. Pass a few maps with 4 to 7 keys from your library, then your strengths are here."),
       };
     }
     const { history: { plays }, maps, keys, counted, sheet } = now;
@@ -167,7 +167,7 @@ export class ManiaSkills implements Game {
     if (now?.status !== "ready") return now;
     const { player, plays, unreadable } = now.data;
     const passed = new Set(plays.filter(({ failed }) => !failed).map(({ map }) => map)).size;
-    const facts = [tn(passed, "{n} chart passed", "{n} charts passed"), unreadable ? tn(unreadable, "{n} chart no mirror had", "{n} charts no mirror had") : ""];
+    const facts = [tn(passed, "{n} chart passed", "{n} charts passed"), unreadable ? tn(unreadable, "{n} chart wasn't on any mirror", "{n} charts weren't on any mirror") : ""];
     return { status: "ready", name: player.name || now.name, player, facts: facts.filter(Boolean) };
   }
   compare = (name: string): void => void compareWith(name);
@@ -212,7 +212,7 @@ export class ManiaSkills implements Game {
     const note = (text: string): string => `<p class="panel chart-note">${text}</p>`;
     const msd = this.msd(now);
     if (!online && !msd) return practiceHtml({ source, body: `<div class="skeleton practice-wait"></div>` });
-    if (!online && !msd!.size) return practiceHtml({ source, body: note(t("osu!mate is still working out the MSD of your charts. Suggestions show up here once that's done.")) });
+    if (!online && !msd!.size) return practiceHtml({ source, body: note(t("First osu!mate has to work out the MSD of all your charts. Then there are suggestions here.")) });
 
     const tried = new Map<number, boolean>();
     for (const { mode, map, failed } of plays) {
@@ -249,7 +249,7 @@ export class ManiaSkills implements Game {
       const groups = plan.map((one): PracticeGroup => {
         const { skillset } = one.skill;
         const picks = found.get(skillset)?.length ? found.get(skillset)! : easiest.get(skillset) ?? [];
-        const said = !picks.length ? t("Nothing found for this skillset right now.") : easiest.get(skillset)?.length ? t("All above your level so far. These are the easiest ones found.") : undefined;
+        const said = !picks.length ? t("There's nothing for this skill at the moment.") : easiest.get(skillset)?.length ? t("All above your level so far. These are the easiest ones found.") : undefined;
         return { ...common(one), note: said, rows: picks.map((pick) => pickRow(pick, skillset, one.aim, web.charts[pick.mapIdx])) };
       });
       // few ranked charts are about some of them
@@ -262,7 +262,7 @@ export class ManiaSkills implements Game {
       const band = t("{lo} to {hi}", { lo: fixed(aim.lo, 2), hi: fixed(aim.hi, 2) });
       return {
         ...common(one), more: picks.length > SUGGESTIONS ? this.more.has(skillset) : undefined,
-        note: picks.length ? undefined : t("Nothing in your library that's mostly {skill} reaches {band}, not even at 0.75× to 1.5×.", { skill: SKILL_LABEL[skillset], band }),
+        note: picks.length ? undefined : t("You have no map for {skill} that gets to {band}, whatever the rate (0.75× to 1.5×).", { skill: SKILL_LABEL[skillset], band }),
         rows: picks.slice(0, this.shown(skillset)).map((pick) => pickRow(pick, skillset, aim, undefined, false, tried.get(pick.mapIdx))),
       };
     });
@@ -309,7 +309,7 @@ export class ManiaSkills implements Game {
     const { passes, sets } = missing(history);
     const now = this.now();
     return (sets.length ? `
-      <div class="play-note">${icon("info")}<span>${tn(passes, "{n} osu!mania pass is on a chart you don't have, so it doesn't count here yet.", "{n} osu!mania passes are on charts you don't have, so they don't count here yet.")}</span>${button("get", tn(sets.length, "Download the set", "Download the {n} sets"), "download", "")}</div>` : "")
+      <div class="play-note">${icon("info")}<span>${tn(passes, "You don't have the chart of {n} osu!mania pass, so that one is missing here.", "You don't have the charts of {n} osu!mania passes, so those are missing here.")}</span>${button("get", tn(sets.length, "Download the set", "Download the {n} sets"), "download", "")}</div>` : "")
       + (now ? leftOutHtml(now) : "");
   }
 
@@ -378,8 +378,8 @@ function partOf(sheet: SkillSheet, counted: Counted[], nth: number): { value: nu
   if (nth < 0) return { value: sheet.overall, top: counted.slice(0, TOP).map((one) => ({ ...one, worth: one.ssr[0] })), notes: [] };
   const { value, top, carrying, overrated } = sheet.skills[nth];
   const notes = [
-    ...(carrying ? [{ text: tn(carrying, "{n} play carries it", "{n} plays carry it"), tip: t("Plays worth more than this skill: only they lift it, the rest adds nothing") }] : []),
-    ...(overrated ? [{ text: tn(overrated, "{n} looks overrated", "{n} look overrated"), tip: t("Worth far more than this skill, maybe overrated"), warn: true }] : []),
+    ...(carrying ? [{ text: tn(carrying, "{n} play carries it", "{n} plays carry it"), tip: t("Only these plays raise the skill, as they're above it. All others change nothing") }] : []),
+    ...(overrated ? [{ text: tn(overrated, "{n} looks overrated", "{n} look overrated"), tip: t("Far above this skill, maybe it's rated too high"), warn: true }] : []),
   ];
   return { value, top, notes };
 }
@@ -391,7 +391,7 @@ function ownPlay(one: Counted & { worth: number }, skill: GoalSkill, value: numb
   const { map, mapIdx, play, worth } = one;
   const odd = skill !== "overall" && looksOverrated(worth, value, plays);
   const sign = (name: IconName, tip: string, warn = false): string => `<i class="sign${warn ? " warn" : ""}" data-tip="${tip}">${icon(name)}</i>`;
-  const signs = (odd ? sign("alert", t("Looks overrated: worth far more than your {skill}", { skill: skillName(skill) }), true) : "") + (play.vibro === "adjusted" ? sign("info", t("Vibro parts cut out before rating")) : "");
+  const signs = (odd ? sign("alert", t("Maybe rated too high: it's far above your {skill}", { skill: skillName(skill) }), true) : "") + (play.vibro === "adjusted" ? sign("info", t("Vibro parts cut out before rating")) : "");
   return {
     ...ownMap(map, mapIdx), odd, about: signs + esc(map.version), cells: [{ kind: "mods", text: esc(modsText(play)) }, accuracy(one), worthCell(worth, skill)],
     end: `<button class="icon-btn sm" type="button" data-do="leave" data-tip="${t("Leave out of the skills")}" aria-label="${t("Leave out of the skills")}">${icon("eye-off")}</button>`,
@@ -442,7 +442,7 @@ function pickRow(pick: Suggestion, skillset: MsdSkill, { from }: Aim, chart?: Co
       { kind: "dim", text: fixed(msd, 2), tip: rate === 1 ? t("MSD in {skill}", { skill }) : t("MSD in {skill} at {rate}×", { skill, rate: speed }) },
       {
         kind: "good", text: from === null ? t("new") : gain < 0.005 ? `+&lt;${fixed(0.01, 2)}` : `+${fixed(gain, 2)}`,
-        tip: from === null ? t("A pass at {wife} Wife here starts {skill} at {to}", words) : t("A pass at {wife} Wife here takes {skill} from {from} to {to}", words),
+        tip: from === null ? t("Pass this with {wife} Wife, and your {skill} begins at {to}", words) : t("Pass this with {wife} Wife, and your {skill} goes from {from} to {to}", words),
       },
     ],
     end: theirs && where.map === undefined ? `<button class="icon-btn sm" type="button" data-do="alike" data-tip="${t("Like it in your library")}" aria-label="${t("Like it in your library")}">${icon("similar")}</button>` : "",
@@ -463,8 +463,8 @@ function leftOutHtml({ history: { plays }, maps, keys }: Now): string {
   const found = foundVibro(plays, mapIndexOf, maps, keys);
   if (!own.length && !found.length) return "";
   const WHY = {
-    vibro: [t("Vibro"), t("Parts no hand plays as written, like jacks or trills past a finger's speed")],
-    unrateable: [t("Can't be rated"), t("Notes MinaCalc can't follow, like jumptrills or chords split into single notes")],
+    vibro: [t("Vibro"), t("Vibro: jacks or trills that are faster than any finger")],
+    unrateable: [t("Can't be rated"), t("Something that MinaCalc misjudges, like jumptrills or chords that aren't quite together")],
   };
   const ownRows = own.map(({ key, name, at }) => `<div><b>${esc(name)}</b><span>${relativeTime(at)}</span><button class="btn btn-sm btn-ghost" type="button" data-do="again" data-key="${esc(key)}">${t("Count again")}</button></div>`);
   const foundRows = found.map(({ map, mapIdx, kind, rates }) => `

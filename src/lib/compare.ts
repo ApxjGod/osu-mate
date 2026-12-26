@@ -129,7 +129,7 @@ export function progressText(progress: CompareProgress | null): string {
   const { stage = "player", done = 0, total = 0 } = progress ?? {};
   if (stage === "player") return t("Finding the player on osu!");
   const far = { done: num(done), total: num(total) };
-  return stage === "scores" ? t("Reading their plays from osu! · {done} of {total}", far) : t("Reading the charts · {done} of {total}", far);
+  return stage === "scores" ? t("osu! sends their plays · {done} of {total}", far) : t("Reading the charts · {done} of {total}", far);
 }
 /** Of 1; the plays and the charts are a half each. */
 export function progressShare(progress: CompareProgress | null): number {

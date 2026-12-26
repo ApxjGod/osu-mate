@@ -93,7 +93,7 @@ export class SetView {
       title: esc(displayTitle(set, prefs.unicode)), about: about.join(" · "),
       buttons: `
         <button class="btn btn-primary" type="button" data-do="play">${icon("play", "ic-play")}${icon("pause", "ic-pause")}<span></span></button>
-        ${set.onlineId ? button("osu", "play", t("Open in osu!"), t("Opens the map in osu!lazer, where Go to beatmap picks it in song select.")) + button("web", "external", t("osu! website")) : ""}
+        ${set.onlineId ? button("osu", "play", t("Open in osu!"), t("osu!lazer shows the map, and Go to beatmap there leads to song select.")) + button("web", "external", t("osu! website")) : ""}
         <button class="btn" type="button" data-do="more" data-tip="${t("More")}" aria-label="${t("More actions")}">${icon("more")}</button>`,
       result: plays ? heroResult({ value: tn(plays, "{n} play", "{n} plays"), note: last ? t("last {when}", { when: relativeTime(last) }) : "" }) : "",
     }, diffsHtml(set.maps.map((place, i) => this.look(place, maps[i]))) + this.about(set));

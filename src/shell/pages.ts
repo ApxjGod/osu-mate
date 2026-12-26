@@ -63,7 +63,7 @@ export const libraryPage = (): LibraryView =>
   keep("library", () => new LibraryView({
     title: t("Library"),
     persistent: true,
-    emptyHint: t("Import your osu!lazer library from Settings."),
+    emptyHint: t("You can import what's in osu!lazer in Settings."),
     onQuery: said,
     onSmartSaved: (id) => goSection({ name: "collection", id }),
   }));
@@ -78,10 +78,10 @@ function collectionPage(id: string): LibraryView {
   const now = () => (own ? ownCollection(id) : ofLazer(id));
   const copied = (copy: string): void => goSection({ name: "collection", id: copy });
   const hint = !own
-    ? t("Add maps to this collection in osu!lazer.")
+    ? t("Only osu!lazer can add maps to this collection.")
     : isSmart(ownCollection(id))
-      ? t("Nothing in your library matches this search right now.")
-      : t("Drag sets here from the library, or right-click a beatmap › Add to collection.");
+      ? t("Your library has nothing for this search at the moment.")
+      : t("You can drag sets into it, or right-click a beatmap and choose Add to collection.");
   return keep(collectionKey(id), () => new LibraryView({
     title: () => now()?.name ?? t("Collection"),
     restrict: () => {

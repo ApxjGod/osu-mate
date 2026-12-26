@@ -49,11 +49,11 @@ export function danNumber(label: string): number | null {
 // ── patterns ──
 
 export const CORE_PATTERNS: Record<CorePattern, { label: string; hint: string }> = {
-  Stream: { label: "Stream", hint: t("Single notes in quick succession, no column twice in a row") },
-  Chordstream: { label: "Chordstream", hint: t("Streams of chords: jumpstream, handstream, trills of chords") },
-  Jacks: { label: "Jacks", hint: t("Columns hit again right after: minijacks, chordjacks, longjacks") },
-  Coordination: { label: t("Coordination"), hint: t("Long notes held while other columns move: column lock, shields, releases") },
-  Density: { label: t("LN density"), hint: t("Long notes started in quick succession, or inverse") },
+  Stream: { label: "Stream", hint: t("Fast single notes that never stay in one column") },
+  Chordstream: { label: "Chordstream", hint: t("Streams with chords in them: jumpstream, handstream, chord trills") },
+  Jacks: { label: "Jacks", hint: t("The same column twice or more in a row: minijacks, chordjacks, longjacks") },
+  Coordination: { label: t("Coordination"), hint: t("Holding long notes while the others go on: column lock, shields, releases") },
+  Density: { label: t("LN density"), hint: t("Many long notes one after the other, or inverse") },
   Wildcard: { label: "LN wildcard", hint: t("Long notes mixed with speed or jacks") },
 };
 export const MODE_LABEL: Record<PatternReport["mode"], string> = { RC: "Rice", LN: t("Long notes"), HB: t("Hybrid"), Mix: t("Mixed") };

@@ -38,7 +38,7 @@ export async function loginWithOsu(): Promise<void> {
     changed({ account: await api.osuLogin() });
     toast(t("Logged in as {name}", { name: account!.username }), { kind: "success" });
     void syncHistory().then((result) => {
-      if (!result.ok) toast(t("Couldn't read your scores from osu!: {error}", { error: result.error.message }), { kind: "danger", timeout: 6000 });
+      if (!result.ok) toast(t("osu! didn't send your scores: {error}", { error: result.error.message }), { kind: "danger", timeout: 6000 });
     });
   } catch (error) {
     if (asApiError(error).code !== "login-cancelled") failed(error);
@@ -78,7 +78,7 @@ export function accountPage(page: Page): void {
     if (waiting) {
       row.set({
         title: t("osu! account"),
-        about: t("Finish logging in on the page that opened in your browser. osu!mate picks it up from there."),
+        about: t("Your browser has a page of osu! open now. Log in there, and osu!mate goes on by itself."),
         controls: [button(t("Cancel"), () => api.osuLoginCancel(), { kind: "ghost" })],
       });
     } else if (account) {

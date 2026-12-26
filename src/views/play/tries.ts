@@ -89,7 +89,7 @@ export class TriesView {
     const { attempt, map, tries } = this;
     if (!tries) return;
     if (!attempt) {
-      this.el.innerHTML = `<div class="empty-state">${icon("info")}<div class="empty-title">${t("No tries yet")}</div><div class="empty-sub">${t("Play it in osu! with Follow osu! on, and every try shows up here: how far it got and where it went wrong.")}</div></div>`;
+      this.el.innerHTML = `<div class="empty-state">${icon("info")}<div class="empty-title">${t("No tries yet")}</div><div class="empty-sub">${t("With Follow osu! on, all your tries in osu! are here: how far you got and what went wrong.")}</div></div>`;
       return;
     }
     const set = map && store.snap!.sets[map.set];
@@ -109,7 +109,7 @@ export class TriesView {
         ${countsHtml(counts)}
         <div class="play-facts num">${fact(t("Tries"), num(count))}${!pass && furthest !== null ? fact(t("Furthest"), pct(furthest, 0)) : ""}${fact(t("Accuracy"), pct(accuracy))}${fact(t("Misses"), num(misses))}${fact(t("Combo"), `${num(maxCombo)}x`)}</div>
       </div>
-      ${map ? this.ends(attempt, tries) : `<p class="chart-note">${t("This difficulty isn't in osu!mate's library yet, so there's nothing to practise on. It turns up after the next import.")}</p>`}
+      ${map ? this.ends(attempt, tries) : `<p class="chart-note">${t("osu!mate doesn't have this difficulty yet, so you can't practise it here. After the next import you can.")}</p>`}
       ${pulseSection(heart, this.chart, rate)}
       ${tries.length > 1 ? `<section class="section"><h2 class="section-title">${t("Your tries")} <span class="section-count num">${tries.length}</span></h2>${tries.map((one) => tryRow(one, one === attempt)).join("")}</section>` : ""}`;
     claimContentArt(cover ? thumbUrl(cover, 640) : null);
@@ -157,11 +157,11 @@ export class TriesView {
     ];
     const pattern = worst && this.patternIn(worst.section);
     const words = worst
-      ? t("{n} tries end around {from}–{to}{pattern}.", { n: num(worst.stops), from: duration(worst.section.a), to: duration(worst.section.b), pattern: pattern ? `, ${pattern}` : "" })
-      : ended.length ? t("Once a few tries end at the same place, it lights up here.") : t("Every try here was a pass.");
+      ? t("Between {from} and {to}, {n} tries were over{pattern}.", { n: num(worst.stops), from: duration(worst.section.a), to: duration(worst.section.b), pattern: pattern ? `, ${pattern}` : "" })
+      : ended.length ? t("A place where several tries were over lights up here.") : t("Every try here was a pass.");
     return `
       <section class="section">${title}
-        <div class="panel">${graphHtml(graph, this.chart, layers.join(""), { label: t("Notes per second, with where the tries ended over it"), kind: "of-tries" })}<p class="chart-note">${esc(words)}</p></div>
+        <div class="panel">${graphHtml(graph, this.chart, layers.join(""), { label: t("How many notes there are each second, and where your tries were over"), kind: "of-tries" })}<p class="chart-note">${esc(words)}</p></div>
       </section>`;
   }
 

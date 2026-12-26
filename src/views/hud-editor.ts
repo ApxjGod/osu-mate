@@ -43,7 +43,7 @@ const ARROWS: Record<string, [x: number, y: number]> = { ArrowLeft: [-1, 0], Arr
 const windowHtml = (): string => `
   <div class="modal-panel arrange" role="dialog" aria-modal="true" aria-label="${t("Live overlay")}">
     <header>
-      <div><h2>${t("Live overlay")}</h2><p>${t("Put each part where your skin leaves room for it. OBS follows as you go.")}</p></div>
+      <div><h2>${t("Live overlay")}</h2><p>${t("Move everything to where your skin has nothing. OBS changes along with it.")}</p></div>
       <button class="icon-btn" type="button" data-do="undo" data-tip="${t("Undo")}" aria-label="${t("Undo")}">${icon("refresh", "undo")}</button>
       <button class="btn btn-ghost" type="button" data-do="mirror">${t("Mirror")}</button>
       <button class="btn btn-ghost" type="button" data-do="reset">${t("Start over")}</button>

@@ -307,11 +307,11 @@ class AddWindow {
     try {
       const { finished, failed } = await api.repairLazerSets();
       if (finished) {
-        toast(tn(finished, "{n} set in osu!lazer got its details", "{n} sets in osu!lazer got their details"), { kind: "success", timeout: 4200 });
+        toast(tn(finished, "{n} set in osu!lazer is complete now", "{n} sets in osu!lazer are complete now"), { kind: "success", timeout: 4200 });
         await reloadLibrary().catch((e) => console.warn("[import] reading the library again failed", e));
       }
-      if (failed) toast(tn(failed, "{n} set couldn't be finished; osu!lazer does it on its next start", "{n} sets couldn't be finished; osu!lazer does them on its next start"), { timeout: 6000 });
-      if (!finished && !failed) toast(t("Nothing to finish: osu!lazer has every set's details"));
+      if (failed) toast(tn(failed, "{n} set is still incomplete; osu!lazer fixes that when it starts", "{n} sets are still incomplete; osu!lazer fixes that when it starts"), { timeout: 6000 });
+      if (!finished && !failed) toast(t("All sets in osu!lazer are complete already"));
     } catch (e) {
       toast(t("Couldn't finish the sets: {error}", { error: asApiError(e).message }), { kind: "danger", timeout: 6000 });
     }
@@ -332,7 +332,7 @@ class AddWindow {
     if ((this.batch?.to ?? importTarget()) === "stable") return say("good", t("Into osu!stable's Songs folder. osu!stable imports them when it starts."), "", store.status?.stable?.install?.songs ?? "");
     if (!status) return say("", t("Checking osu!lazer…"));
     if (status.unfinished && !isImporting() && (status.ready || repairing)) {
-      return say("wait", repairing ? t("Working out star ratings, BPM, length and ranked status…") : tn(status.unfinished, "{n} set an older osu!mate imported has no details in osu!lazer yet.", "{n} sets an older osu!mate imported have no details in osu!lazer yet."),
+      return say("wait", repairing ? t("Adding stars, BPM, length and status…") : tn(status.unfinished, "{n} set an older osu!mate imported has no details in osu!lazer yet.", "{n} sets an older osu!mate imported have no details in osu!lazer yet."),
         `<button class="btn btn-sm" type="button" data-do="repair"${repairing ? " disabled" : ""}>${repairing ? t("Finishing…") : t("Finish them")}</button>`);
     }
     if (status.handoff) return say("good", t("osu!lazer is open: it adds each set itself, as soon as it's downloaded."));
@@ -385,7 +385,7 @@ class AddWindow {
     const html = [
       links.length && chip("check", tn(links.length, "{n} link", "{n} links")),
       collections && chip("collection", tn(collections, "{n} collection", "{n} collections")),
-      unknown.length && chip("alert", tn(unknown.length, "{n} line isn't an osu! link", "{n} lines aren't an osu! link"), "bad"),
+      unknown.length && chip("alert", tn(unknown.length, "{n} line has no osu! link in it", "{n} lines have no osu! link in them"), "bad"),
     ].filter(Boolean).join("") || t("Any text with links in it will do. Set IDs too.");
     const line = this.part(".add-read");
     if (line.dataset.html !== html) line.innerHTML = line.dataset.html = html;

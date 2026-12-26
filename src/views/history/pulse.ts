@@ -39,7 +39,7 @@ export class Pulse {
     const sum = totals(this.tries.filter(ofMode(mode)));
     if (!sum) {
       const title = this.tries.length ? t("No pulse in {mode} yet", { mode: MODE_LABEL[mode as 0] }) : t("No pulse yet");
-      const text = t("Connect a heart rate monitor in Settings, While you play. Every try at a map with it on shows up here: your average, your highest, your lowest and your pulse in each map's fastest part.");
+      const text = t("You can connect a heart rate monitor in Settings, While you play. With it on, every try is here with your average, highest and lowest pulse, and the one in the map's fastest part.");
       return { rows: [], html: empty("heart", title, text, store.prefs.heart?.id ? "" : `<button class="btn btn-primary btn-sm" type="button" data-do="heart">${t("Connect one")}</button>`) };
     }
     const maps = sum.maps.slice(0, MAPS);
@@ -48,7 +48,7 @@ export class Pulse {
     const cell = (value: string, tip: string): string => `<span class="played-beat num" data-tip="${tip}">${value}</span>`;
     const html = maps.map(({ md5, tries, avg, max, fast, hrv, last }, i) => playedRow(rows[i], i, { kind: "pulse", data: `data-chart="${md5}"`, after: `
       <span class="played-count num">${tn(tries, "<b>{n}</b> try", "<b>{n}</b> tries")}</span>
-      ${cell(whole(avg), t("Average"))}${cell(`<b>${max}</b>`, t("Highest"))}${cell(whole(fast), t("In the fastest part"))}${cell(whole(hrv), t("HRV over these tries, in ms. Lower means more tense."))}
+      ${cell(whole(avg), t("Average"))}${cell(`<b>${max}</b>`, t("Highest"))}${cell(whole(fast), t("In the fastest part"))}${cell(whole(hrv), t("HRV in these tries, in ms. The lower, the more tense you were."))}
       <span class="played-when">${playWhen(last)}</span>` }));
     return {
       rows,
@@ -69,14 +69,14 @@ export class Pulse {
     };
     const both = (pass: number | null, rest: number | null) => (pass === null || rest === null ? null : { a: Math.round(pass), b: Math.round(rest) });
     const [beats, spacing] = [both(passAvg, restAvg), both(passHrv, restHrv)];
-    const about = t("How evenly your heart beats, as RMSSD. It drops when you're tense, so a higher number on passes means you play better calm.");
+    const about = t("How regular your heartbeat is, as RMSSD. Being tense lowers it: if it's higher when you pass, staying calm helps you.");
     return figures([
       figure(t("Average pulse"), bpm(avg), tn(tries, "over {n} try", "over {n} tries")),
       extreme(t("Highest"), max),
       extreme(t("Lowest"), min),
       figure(t("In the fastest parts"), fast === null ? "–" : bpm(fast), beats ? t("passes {a}, the rest {b} on average", beats) : t("on average")),
       figure(`<span class="hr-tip" data-tip="${about}">HRV</span>`, hrv === null ? "–" : `${Math.round(hrv)}<small>ms</small>`,
-        hrv === null ? t("needs a strap that sends the beats' spacing") : spacing ? t("passes {a}, the rest {b}", spacing) : t("how evenly your heart beats")),
+        hrv === null ? t("only with a strap that sends the time between beats") : spacing ? t("passes {a}, the rest {b}", spacing) : t("how evenly your heart beats")),
     ]);
   }
 }

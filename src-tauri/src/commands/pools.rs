@@ -41,7 +41,7 @@ pub fn set_pool_slot(state: Held, id: String, slot: String, map: String) -> Resu
 #[tauri::command]
 pub async fn set_pool_slot_online(app: AppHandle, id: String, slot: String, link: String) -> Result<()> {
     in_background(app, move |state| {
-        let online = pools::beatmap_of(&link).ok_or_else(|| Error::known("bad-link", "That isn't a link to a difficulty on osu!, or its number."))?;
+        let online = pools::beatmap_of(&link).ok_or_else(|| Error::known("bad-link", "Paste the link to a difficulty on osu!, or type its number."))?;
         {
             let mut db = state.db();
             pools::check_slot(&db, &id, &slot)?;
@@ -99,7 +99,7 @@ pub fn delete_match(state: Held, id: String) -> Result<()> {
 pub fn set_match_room(state: Held, id: String, link: String) -> Result<()> {
     let room = match link.trim() {
         "" => 0,
-        link => matches::mp_of(link).ok_or_else(|| Error::known("bad-room", "That isn't a link to a multiplayer room on osu!, or its number."))?,
+        link => matches::mp_of(link).ok_or_else(|| Error::known("bad-room", "Paste the link to a multiplayer room on osu!, or type its number."))?,
     };
     matches::update(&state.db(), &id, &MatchPatch { mp_id: Some(room), ..MatchPatch::default() })
 }

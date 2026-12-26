@@ -85,7 +85,7 @@ export class Replays {
 
   static readonly panel = `
     <div class="fs-replay" hidden>
-      <div class="fs-tile fs-acc" data-tip="${t("Judged the way osu!lazer judges it now. Scores from before mid-2025 were judged with older hit windows, so they can come out a little different here.")}">
+      <div class="fs-tile fs-acc" data-tip="${t("This follows how osu!lazer judges today. Until mid-2025 its hit windows were others, so older scores may differ a bit.")}">
         <small>${t("Accuracy so far")}</small><b class="num" data-live="acc"></b><span class="num" data-live="judged"></span>
       </div>
       <div class="fs-results num" data-live="results"></div>

@@ -41,17 +41,17 @@ export class WelcomeView {
     const read = lazer ? t("Import library") : t("Import osu!stable");
     this.el.innerHTML = `
       <div class="welcome-card">
-        <header>${icon("lanes-duo")}<h1>${t("Welcome to osu!mate")}</h1><p>${t("Your osu! library, all in one place: search it, filter it, listen to it.")}</p></header>
+        <header>${icon("lanes-duo")}<h1>${t("Welcome to osu!mate")}</h1><p>${t("Everything you have in osu!, to search, sort and listen to.")}</p></header>
         ${lazer
           ? place("osu!lazer", esc(lazer.storage), t("Database {size} MB, last changed {when}", { size: num(Math.round(lazer.realmSize / MB)), when: relativeTime(lazer.realmModified) }))
-          : place("osu!lazer", missing, t("Pick the folder osu!lazer stores its files in. In lazer: Settings, Maintenance, “Open osu! folder”."), false)}
-        ${old ? place("osu!stable", esc(old.path), t("Its beatmaps come in too (Settings can switch that off). Ones lazer has as well show once.")) : ""}
+          : place("osu!lazer", missing, t("Which folder does osu!lazer keep its files in? lazer opens it for you: Settings, Maintenance, “Open osu! folder”."), false)}
+        ${old ? place("osu!stable", esc(old.path), t("Its maps are read as well, unless you turn that off in Settings. A map that's in both games is only here once.")) : ""}
         <p class="play-note warn" role="alert" hidden>${icon("alert")}<span></span></p>
         <div class="welcome-do">
           ${lazer || old ? `<button class="btn btn-primary btn-lg" type="button" data-do="read"><i></i><span data-idle="${read}">${read}</span></button>` : ""}
           <button class="btn ${lazer || old ? "btn-ghost" : "btn-primary btn-lg"}" type="button" data-do="choose">${choose}</button>
         </div>
-        <small>${t("osu!mate only reads osu!'s data. It never changes anything in osu!.")}</small>
+        <small>${t("osu! stays as it is: this only reads what it has.")}</small>
       </div>`;
     this.drawScan();
     this.say(this.problem);
@@ -92,7 +92,7 @@ export class WelcomeView {
   private async choose(): Promise<void> {
     const folder = await open({ directory: true, title: t("osu!lazer data folder"), defaultPath: store.status?.defaultPath ?? undefined });
     if (typeof folder !== "string") return;
-    if (!(await api.inspectLazerPath(folder))) return this.say(t("That folder doesn't contain an osu!lazer database (client.realm and a files folder)."));
+    if (!(await api.inspectLazerPath(folder))) return this.say(t("osu!lazer isn't in that folder: there should be a client.realm and a folder called files."));
     this.problem = "";
     store.settings = await api.updateSettings({ lazerPath: folder });
     await refreshStatus();

@@ -131,7 +131,7 @@ pub async fn get_replay(app: AppHandle, id: String) -> Result<Replay> {
 pub async fn live_replay(app: AppHandle, id: String) -> Result<Replay> {
     in_background(app, move |state| {
         let file = paths::lazer_file(&state.need_storage()?, &id).and_then(|file| fs::read(file).ok());
-        replay::parse(&file.ok_or_else(|| Error::known("replay-missing", "The replay file isn't in lazer's files any more."))?)
+        replay::parse(&file.ok_or_else(|| Error::known("replay-missing", "lazer doesn't have this replay any more."))?)
     })
     .await
 }

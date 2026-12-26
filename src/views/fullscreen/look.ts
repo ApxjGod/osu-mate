@@ -67,7 +67,7 @@ export class Look {
     showSlider(this.loud.querySelector<HTMLElement>(".pb-vol")!, hitsoundVolume);
     this.loud.querySelector("b")!.textContent = hitsoundVolume ? percent(hitsoundVolume) : t("Off");
     const own = chart ? hitsounds.custom : null;
-    this.loud.querySelector("p")!.textContent = own === null ? "" : own ? t("the beatmap's own samples, then the skin's") : t("from the skin");
+    this.loud.querySelector("p")!.textContent = own === null ? "" : own ? t("first the sounds of the beatmap, otherwise those of the skin") : t("from the skin");
 
     showSlider(this.cover.querySelector<HTMLElement>(".pb-vol")!, fieldCover);
     this.cover.querySelector("b")!.textContent = fieldCover ? percent(fieldCover) : t("Off");

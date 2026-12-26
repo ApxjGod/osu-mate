@@ -91,8 +91,8 @@ class TosuLine {
     api.tosuLetIn().then(({ changed, restarted }) => {
       if (!changed && !restarted) return;
       toast(restarted
-        ? t("osu!mate put itself on tosu's allowed addresses and started tosu again, so osu!'s data comes through now.")
-        : t("osu!mate put itself on tosu's allowed addresses, so osu!'s data comes through."), { kind: "success", timeout: 6000 });
+        ? t("tosu now lets osu!mate in: its address was added and tosu was started again.")
+        : t("tosu now lets osu!mate in: its address was added."), { kind: "success", timeout: 6000 });
     }).catch((error: unknown) => console.warn("[tosu] asking to be let in:", error));
   }
 }

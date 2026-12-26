@@ -279,7 +279,7 @@ pub fn create(db: &Connection, pool: &str, patch: &MatchPatch) -> Result<String>
 
 pub fn update(db: &Connection, id: &str, patch: &MatchPatch) -> Result<()> {
     if patch.best_of.is_some_and(|games| !(1..=21).contains(&games) || games % 2 == 0) {
-        return Err(Error::known("bad-best-of", "A match is best of an odd number, up to 21."));
+        return Err(Error::known("bad-best-of", "For a best of, the number has to be odd and 21 or less."));
     }
     let name = |name: &Option<String>| name.as_ref().map(|name| entry::line(name, 100).into());
     let not_0 = |number: Option<i64>| number.map(|number| Some(number).filter(|number| *number > 0).into());

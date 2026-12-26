@@ -142,7 +142,7 @@ export class ScoreView {
         ${countsHtml(this.hits(play))}
         <div class="play-facts num"><div><i>${t("Combo")}</i><b>${num(play.combo)}x</b></div><div><i>${t("Score")}</i><b>${num(play.score)}</b></div></div>
       </div>
-      ${map ? "" : `<p class="chart-note">${t("This difficulty isn't in osu!mate's library yet, so there's nothing to show on its chart. It turns up after the next import.")}</p>`}
+      ${map ? "" : `<p class="chart-note">${t("osu!mate doesn't have this difficulty yet, so its chart can't be shown. After the next import it can.")}</p>`}
       <section class="section play-skills"></section>
       ${map && !this.noReview ? this.losses() : ""}
       ${this.review?.timing ? timingHtml(this.review.timing) : ""}
@@ -176,7 +176,7 @@ export class ScoreView {
     return `
       <button class="btn btn-primary" type="button" data-do="watch"${this.review ? "" : " disabled"}>${icon("play")}<span>${t("Watch the replay")}</span></button>
       ${worst ? `<button class="btn" type="button" data-part="${worst.start}-${worst.end}">${icon("repeat")}<span>${t("Practise the worst part")}</span></button>` : ""}
-      ${slower ? `<button class="btn" type="button" data-rate="${slower}" data-tip="${t("Play it again at this rate in the fullscreen playfield")}">${icon("metronome")}<span>${t("Try it at {rate}×", { rate: fixed(slower, 2) })}</span></button>` : ""}
+      ${slower ? `<button class="btn" type="button" data-rate="${slower}" data-tip="${t("Play it once more in fullscreen, at the same rate")}">${icon("metronome")}<span>${t("Try it at {rate}×", { rate: fixed(slower, 2) })}</span></button>` : ""}
       ${this.tries > 1 ? `<button class="btn" type="button" data-do="tries">${icon("flag")}<span>${t("Your tries")} <span class="num">${this.tries < TRIES ? this.tries : `${TRIES - 1}+`}</span></span></button>` : ""}
       <button class="btn" type="button" data-do="more" data-tip="${more}" aria-label="${more}">${icon("more")}</button>`;
   }
@@ -191,11 +191,11 @@ export class ScoreView {
       ...found.misses.map((at) => `<b class="miss" style="left:${graph.at(at)}%"></b>`),
       ...found.stretches.map(({ start, end }) => `<button class="part" type="button" style="${graph.span(start, end)}" data-part="${start}-${end}" data-tip="${t("Practise this part")}"></button>`),
     ];
-    const none = found.accuracy > 0.9999 ? t("Nothing lost anywhere.") : t("The losses are spread over the whole song, no part stands out.");
+    const none = found.accuracy > 0.9999 ? t("Nothing lost anywhere.") : t("You lost a bit everywhere, no part was worse than the others.");
     return `
       <section class="section">${title}
         <div class="panel">
-          ${graphHtml(graph, chart, layers.join(""), { label: t("Notes per second, with the accuracy lost in each second") })}
+          ${graphHtml(graph, chart, layers.join(""), { label: t("How many notes there are each second, and how much accuracy you lost there") })}
           ${found.stretches.length ? `<div class="play-parts">${found.stretches.map(partRow).join("")}</div>` : `<p class="chart-note">${none}</p>`}
         </div>
       </section>`;
@@ -247,7 +247,7 @@ export class ScoreView {
 }
 
 function partRow({ start, end, misses, slips, loss, pattern }: LossStretch, i: number): string {
-  const how = [misses && tn(misses, "{n} miss", "{n} misses"), slips && tn(slips, "{n} below the best result", "{n} below the best result")].filter(Boolean);
+  const how = [misses && tn(misses, "{n} miss", "{n} misses"), slips && tn(slips, "{n} less than your best result", "{n} less than your best result")].filter(Boolean);
   return `
     <button type="button" data-part="${start}-${end}" data-tip="${t("Practise this part")}">
       <b class="num">${i + 1}</b><span class="num">${duration(start)}–${duration(end)}</span><strong>${esc(pattern)}</strong><span>${how.join(" · ")}</span><em class="num">−${pct(loss)}</em>${icon("repeat")}
@@ -263,10 +263,10 @@ function timingHtml({ mean, ur, early, late }: Timing): string {
       <div class="panel">
         <div class="play-facts num">
           <div><i>${t("Average")}</i><b>${mean < 0 ? t("{ms} ms early on average", { ms }) : t("{ms} ms late on average", { ms })}</b></div>
-          <div data-tip="${t("How much the hits spread: 10 × their standard deviation, in ms. Lower is steadier.")}"><i>${t("Unstable rate")}</i><b>${fixed(ur, 1)}</b></div>
+          <div data-tip="${t("How far your hits are apart: ten times their standard deviation in ms. The lower, the steadier.")}"><i>${t("Unstable rate")}</i><b>${fixed(ur, 1)}</b></div>
           <div class="lean" style="--early:${((100 * early) / Math.max(1, early + late)).toFixed(1)}%"><i>${t("Early / late")}</i><b>${num(early)} / ${num(late)}</b></div>
         </div>
-        ${Math.abs(mean) < OFF ? "" : `<p class="chart-note">${t("If this stays the same over a few plays, an offset of {ms} ms in osu!lazer could help.", { ms: offset })}</p>`}
+        ${Math.abs(mean) < OFF ? "" : `<p class="chart-note">${t("See if the next plays look like this, too. Then an offset of {ms} ms in osu!lazer may help.", { ms: offset })}</p>`}
       </div>
     </section>`;
 }

@@ -31,8 +31,8 @@ export class Practice {
       <h4>${t("Practice")}</h4>
       <div class="fs-chips">
         <button class="chip-toggle" type="button" data-practice="hard" data-tip="${t("Loop the densest 16 seconds")}">${icon("repeat")}${t("Hardest part")}</button>
-        <button class="chip-toggle" type="button" data-practice="climb" data-tip="${t("Start the loop {down}× slower, {up}× faster each time round", { down: fixed(SLOWER, 2), up: fixed(RATE_STEP, 2) })}">${icon("trend")}${t("Speed up")}</button>
-        <button class="chip-toggle" type="button" data-practice="ticks" data-tip="${t("A tick on every beat, higher on the bar's first")}">${icon("metronome")}${t("Metronome")}</button>
+        <button class="chip-toggle" type="button" data-practice="climb" data-tip="${t("Begins {down}× slower, and gets {up}× faster every round", { down: fixed(SLOWER, 2), up: fixed(RATE_STEP, 2) })}">${icon("trend")}${t("Speed up")}</button>
+        <button class="chip-toggle" type="button" data-practice="ticks" data-tip="${t("Ticks on the beat, with a higher one where a bar begins")}">${icon("metronome")}${t("Metronome")}</button>
       </div>
       <p class="fs-hint num"></p>
     </div>`;

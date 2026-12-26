@@ -14,7 +14,7 @@ import { button, failed, good, missing, type Page, path } from "./rows";
 const LOOK = 3000;
 
 export function playPage(page: Page): void {
-  page.switch("scoreAuto", t("Show the score after a play"), t("When you pass a map in osu!lazer, osu!mate opens its score: where the accuracy went, the timing, the replay. Only while osu!mate isn't the window in front; otherwise it offers it."));
+  page.switch("scoreAuto", t("Show the score after a play"), t("After a pass in osu!lazer its score opens here: where you lost accuracy, your timing, the replay. If you're using osu!mate at that moment, it only asks."));
   const looks = [tosuRows(page)];
   heartRow(page);
   page.switch("breakReminder", t("Break reminder"), t("After an hour without a pause, a short message when your accuracy starts to drop."), { missing: true });
@@ -28,10 +28,10 @@ export function playPage(page: Page): void {
 // ── tosu: it reads what osu! is doing ──
 
 function tosuRows(page: Page): () => Promise<void> {
-  page.switch("followOsu", t("Follow osu!"), t("With tosu (tosu.app) running next to osu!, osu!mate plays along with what osu! plays, without sound. The visualizer opens when you start a map, and a pass in osu!lazer opens its score."), { changed: () => void draw() });
+  page.switch("followOsu", t("Follow osu!"), t("If tosu (tosu.app) is open as well, osu!mate follows osu! without a sound: a map you start opens the visualizer, and a map you pass in osu!lazer opens its score."), { changed: () => void draw() });
   const tosu = page.row("tosu");
-  const select = page.switch("followSelect", t("Song select on this screen"), t("While you pick a map in osu!, osu!mate shows it here: its patterns, dan, your best, and stars and pp at the mods you picked. Only while you're in the library, on home or on a map's page, so it doesn't pull you out of anything else."));
-  const start = page.switch("tosuAutostart", t("Start tosu with osu!"), t("When osu! runs and tosu doesn't, osu!mate starts it in the background."));
+  const select = page.switch("followSelect", t("Song select on this screen"), t("The map you're looking at in osu! opens here as well: patterns, dan, your best, and its stars and pp with your mods. That only happens in the library, on Home and on map pages, so nothing else gets interrupted."));
+  const start = page.switch("tosuAutostart", t("Start tosu with osu!"), t("If osu! is open without tosu, osu!mate starts tosu quietly."));
 
   const choose = async (): Promise<void> => {
     const file = await open({ title: t("Where is tosu?"), filters: isLinux ? [] : [{ name: "tosu", extensions: ["exe"] }] });
@@ -52,8 +52,8 @@ function tosuRows(page: Page): () => Promise<void> {
     const about = running
       ? `${good(t("Running"))}${follow.connected ? ` · ${t("osu!mate hears it")}` : ""}${where}`
       : status.path
-        ? `${t("Not running. It starts with osu! when that's on below, or start it now.")}${where}`
-        : t("Not found. tosu is a free app that reads osu! while it runs, made for stream overlays. Get it from tosu.app, unzip it anywhere and pick tosu.exe here; osu!mate remembers it.");
+        ? `${t("It's closed. The switch below lets it start along with osu!, or you start it here.")}${where}`
+        : t("tosu isn't here yet. It's a free app for stream overlays that reads what osu! is doing. Download it at tosu.app, unzip it and show osu!mate the tosu.exe once.");
     const controls = [button(status.path ? t("Change") : t("Pick tosu.exe"), choose, { picture: "folder" })];
     if (!running) controls.unshift(status.path ? button(t("Start"), run, { picture: "play" }) : button(t("Get tosu"), () => openUrl("https://tosu.app"), { kind: "ghost", picture: "external" }));
     tosu.set({ about, controls });
@@ -110,9 +110,9 @@ function heartRow(page: Page): void {
     const { state, name: called, battery, message } = heart.status;
     const chosen = store.prefs.heart;
     const name = esc(called ?? chosen?.name ?? "");
-    if (!chosen?.id) return t("A Bluetooth chest strap or watch that shares your pulse, like Moofit's, Polar's or Garmin's. osu!mate keeps your pulse with every try at a map and shows it after the play and in History. The live overlay can show it too.");
+    if (!chosen?.id) return t("A chest strap or a watch that sends your pulse over Bluetooth, for example from Polar, Garmin or Moofit. Each try at a map gets its pulse, which you see after the play, in History and, if you like, on stream.");
     if (state === "on") return [good(t("Connected")), name, `<span class="heart-now">${pulse()}</span>`, battery !== null && t("Battery {n} %", { n: battery })].filter(Boolean).join(" · ");
-    if (state === "lost") return `${t("{name} isn't there right now. osu!mate keeps trying.", { name })}${message ? `<br>${path(esc(message))}` : ""}`;
+    if (state === "lost") return `${t("osu!mate is looking for {name}.", { name })}${message ? `<br>${path(esc(message))}` : ""}`;
     return t("Connecting to {name}…", { name });
   };
   const list = (): HTMLElement[] => {
@@ -125,7 +125,7 @@ function heartRow(page: Page): void {
     }
     if (!problem && !found) return [];
     const note = document.createElement("p");
-    note.innerHTML = problem ? missing(esc(problem)) : t("Nothing found. Is it on and worn? A strap shares its pulse with one app at a time, so close its own app on your phone first.");
+    note.innerHTML = problem ? missing(esc(problem)) : t("There's no monitor here. Wear it and turn it on, and close its app on your phone: most straps only talk to one at a time.");
     return [note];
   };
   const draw = (): void => {
@@ -153,11 +153,11 @@ function heartRow(page: Page): void {
 function discordRows(page: Page): () => Promise<void> {
   const about = t("Needs Discord desktop and tosu (tosu.app) running for osu! activity; Follow osu! can stay off. Shows your map with its cover, accuracy, combo, pp and timer as you play, plus chart patterns, dan and links. Without osu!, it shows osu!mate's music. Turn off osu!'s own Discord status to avoid duplicates.");
   const row = page.switch("discord", t("Discord status"), about, { changed: () => void draw() });
-  const beat = page.switch("discordPulse", t("Pulse in Discord"), t("Your pulse in the status too, while a heart rate monitor is connected."));
+  const beat = page.switch("discordPulse", t("Pulse in Discord"), t("With a heart rate monitor connected, your status has your pulse in it, too."));
   const draw = async (): Promise<void> => {
     beat.show(store.prefs.discord);
     const status = !store.prefs.discord ? null : isTauri ? await api.discordStatus().catch(() => null) : { configured: true, connected: false };
-    const now = !status ? "" : !status.configured ? t("Not in this build yet.") : status.connected ? good(t("Discord hears it")) : t("Discord isn't open (or nothing is shown yet).");
+    const now = !status ? "" : !status.configured ? t("Not in this build yet.") : status.connected ? good(t("Discord hears it")) : t("Discord is closed, or there's nothing to show at the moment.");
     row.set({ about: now ? `${about}<br>${now}` : about });
   };
   void draw();

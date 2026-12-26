@@ -124,13 +124,13 @@ export function showReading(progress: ScanProgress | null): void {
 /** What's going on, and what it's about. */
 function doing(): [text: string, about?: string] {
   const importing = importProgressText();
-  if (importing) return [t("Adding beatmaps · {progress}", { progress: importing }), t("Downloading and importing into osu!lazer · click to show")];
+  if (importing) return [t("Adding beatmaps · {progress}", { progress: importing }), t("New maps are on their way to osu!lazer · click for more")];
   if (store.scan) {
     const { label, fraction } = describeScan(store.scan);
     return [t("Updating · {pct}%", { pct: Math.round(fraction * 100) }), label];
   }
   if (reading && reading.done < reading.total) {
-    return [t("Analysing charts · {pct}%", { pct: Math.round((reading.done / reading.total) * 100) }), t("Reading every difficulty once, for pattern search")];
+    return [t("Analysing charts · {pct}%", { pct: Math.round((reading.done / reading.total) * 100) }), t("Looking at every chart once, so you can search for patterns")];
   }
   if (!store.snap) return [t("No library yet")];
   return [tn(store.snap.sets.filter(({ maps }) => maps.length).length, "{n} beatmap set", "{n} beatmap sets")];

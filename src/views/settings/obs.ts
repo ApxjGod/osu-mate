@@ -23,9 +23,9 @@ function connection(): string {
   const { state } = obs;
   if (state.kind === "on") return good(state.version ? t("Connected to OBS {v}.", { v: esc(state.version) }) : t("Connected to OBS."));
   if (state.kind === "connecting") return t("Looking for OBS…");
-  if (state.kind === "password") return missing(t("OBS wants a password, or this one isn't right."));
-  if (state.kind === "away") return missing(t("Nothing answers on port {port}. Is OBS open, with its websocket server on (Tools, WebSocket Server Settings)?", { port: prefs().port || PORT }));
-  return t("osu!mate switches scenes and keeps clips through OBS's websocket server (OBS 28 or newer).");
+  if (state.kind === "password") return missing(t("The password for OBS is missing or wrong."));
+  if (state.kind === "away") return missing(t("OBS doesn't answer on port {port}. It has to be open, with the websocket server enabled under Tools, WebSocket Server Settings.", { port: prefs().port || PORT }));
+  return t("Lets osu!mate change scenes and save clips. It needs OBS 28 or later, with its websocket server.");
 }
 
 /** The port and the password. The password only goes in: it's kept sealed, and never shown again. */
@@ -40,7 +40,7 @@ function login(): HTMLFormElement {
     event.preventDefault();
     change({ port: port.valueAsNumber });
     void setObsPassword(password.value).then(
-      () => toast(password.value ? t("Saved. osu!mate asks OBS again.") : t("No password kept. osu!mate asks OBS again."), { kind: "success", timeout: 2200 }),
+      () => toast(password.value ? t("Saved. osu!mate asks OBS again.") : t("The password is gone. osu!mate tries OBS once more."), { kind: "success", timeout: 2200 }),
       (error) => toast(String(error), { kind: "danger" }),
     );
   });
@@ -58,15 +58,15 @@ export function obsRows(page: Page): void {
     change({ connect: on });
     draw();
   }));
-  const access = page.row(t("Port and password"), t("As OBS shows them under Tools, WebSocket Server Settings. The password stays sealed on this PC."), login());
+  const access = page.row(t("Port and password"), t("You find both in OBS under Tools, WebSocket Server Settings. osu!mate stores the password encrypted, only here."), login());
 
   const [follows, keeps] = [part("scenes"), part("clips")];
-  page.row(names.scenes, t("With Follow osu! on, OBS shows the scene set for what osu! shows. A scene you picked yourself that isn't one of these stays on."), follows);
+  page.row(names.scenes, t("While osu!mate follows osu!, OBS changes to the scene you picked for each screen of the game. If you change to any other scene yourself, it's left alone."), follows);
   const pick = document.createElement("div");
   pick.className = "setting-row obs-scenes";
   page.el.append(pick);
 
-  const aboutClips = t("OBS's replay buffer saved a few seconds after a full combo, a new best or a close pass (under 10 % health, or the first pass after 3 fails).");
+  const aboutClips = t("Saves OBS's replay buffer shortly after something special: a full combo, your new best, or a pass that nearly wasn't one (less than 10 % health, or after 3 fails).");
   const clips = page.row(names.clips, aboutClips, keeps);
   const kinds = document.createElement("div");
   kinds.className = "setting-row obs-clips";

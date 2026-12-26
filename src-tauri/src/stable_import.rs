@@ -23,7 +23,7 @@ pub fn put(osz: &Path, songs: &Path, set: u32) -> Result<()> {
         return refuse("stable-not-found", "osu!stable's Songs folder wasn't found.");
     }
     if waiting(songs, set) {
-        return refuse("stable-waiting", "Already waiting in osu!stable's Songs folder");
+        return refuse("stable-waiting", "It's in the Songs folder of osu!stable already");
     }
     let unfinished = place(songs, set).with_extension("osz.osu-mate-part");
     if let Err(e) = fs::copy(osz, &unfinished).and_then(|_| fs::rename(&unfinished, place(songs, set))) {

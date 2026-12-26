@@ -67,7 +67,7 @@ function days(plays: Play[], saved: boolean, picked: Period | null): { words: st
     words: [
       `${saved ? tn(grid.total, "{n} saved score", "{n} saved scores") : tn(grid.total, "{n} play", "{n} plays")} ${t("in the last year")}`,
       tn(grid.played, "{n} day", "{n} days"),
-      streak > 1 ? tn(streak, "longest streak {n} day", "longest streak {n} days") : "",
+      streak > 1 ? tn(streak, "{n} day in a row at most", "{n} days in a row at most") : "",
     ],
     html: `
       <div class="year">

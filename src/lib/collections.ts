@@ -231,7 +231,7 @@ export async function putIntoLazer(from: OwnCollection[]): Promise<void> {
       events.emit("importing", false);
     }
   } catch (e) {
-    sorry(t("Couldn't write lazer's collections: {error}", { error: asApiError(e).message }));
+    sorry(t("The collections didn't get into lazer: {error}", { error: asApiError(e).message }));
   } finally {
     writing = false;
   }

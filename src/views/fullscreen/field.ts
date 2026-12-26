@@ -225,7 +225,7 @@ export class FieldView {
   private otherRuleset(): void {
     const { maps } = store.snap!;
     const picks = playable().map((i) => `<button class="fs-other" type="button" data-map="${i}">${srChip(maps[i].sr)}<span>${esc(maps[i].version)}</span><i>${esc(keysOrMode(maps[i]))}</i></button>`);
-    const about = picks.length ? t("This difficulty is for another ruleset. Pick one of the set's difficulties it shows:") : t("This set has no difficulty it shows.");
+    const about = picks.length ? t("It can't show this difficulty's mode. These from the set work:") : t("This set has no difficulty it shows.");
     this.say(`${icon("lanes-duo")}<h3>${t("The playfield shows {rulesets}", { rulesets: t("osu!, osu!taiko, osu!catch and osu!mania") })}</h3><p>${about}</p>${picks.join("")}`, true);
   }
 

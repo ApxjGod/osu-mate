@@ -48,7 +48,7 @@ const SECTIONS: { name: string; rows: Row[] }[] = [
       { key: "bars", name: t("Bars"), from: 24, to: 128, each: 1, ends: [t("Fewer"), t("More")] },
       { key: "offset", name: t("Beat offset"), from: -100, to: 100, each: 1, ends: [t("Earlier"), t("Later")], shown: (ms) => `${ms > 0 ? "+" : ""}${ms} ms` },
       { key: "flashes", name: t("Flashes in kiai"), of: { off: t("Off"), soft: t("Soft"), full: t("Full") } },
-      { key: "kiai", name: t("Kiai effects"), about: t("Brighter and livelier in the beatmap's kiai") },
+      { key: "kiai", name: t("Kiai effects"), about: t("More light and movement while the map has kiai") },
       { key: "mirror", name: t("Mirrored"), about: t("Bass in the middle, highs to both sides") },
     ],
   },
@@ -58,14 +58,14 @@ const SECTIONS: { name: string; rows: Row[] }[] = [
       { key: "background", name: t("Background"), of: { blur: t("Blurred"), art: t("Cover"), black: t("Black") } },
       { key: "blur", name: t("Blur"), from: 0, to: 100, each: 0.01, ends: [t("Sharp"), t("Soft")], shown: orOff },
       { key: "dim", name: t("Dim the background"), from: 0, to: 90, each: 0.01, shown: (value) => `${value} %` },
-      { key: "video", name: t("Video"), about: t("The beatmap's video in place of the cover, when it has one") },
-      { key: "storyboard", name: t("Storyboard"), about: t("The beatmap's storyboard in place of the cover, when it has one") },
+      { key: "video", name: t("Video"), about: t("Shows the video instead of the cover if the map has one") },
+      { key: "storyboard", name: t("Storyboard"), about: t("Shows the storyboard instead of the cover if the map has one") },
       { key: "title", name: t("Title") },
     ],
   },
 ];
 const PLAY: Switch[] = [
-  { key: "react", name: t("Reacts to your play"), about: t("Misses, combo breaks, low health and how the map ends") },
+  { key: "react", name: t("Reacts to your play"), about: t("Reacts to misses, lost combos, low health and the end") },
   { key: "stats", name: t("Live numbers"), about: t("Combo, accuracy and pp while you play") },
 ];
 const SHUFFLE: Switch = { key: "shuffle", name: t("Another style for every song") };
@@ -122,7 +122,7 @@ function statusText(): string {
   const { status } = follow;
   switch (status.kind) {
     case "off":
-      return t("Plays along with what osu! plays, through tosu");
+      return t("Follows what you do in osu!, with the help of tosu");
     case "connecting":
       return t("Waiting for tosu (tosu.app) to run");
     case "waiting":

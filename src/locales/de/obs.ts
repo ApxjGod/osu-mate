@@ -3,27 +3,22 @@ export const obs: Record<string, string> = {
   // Settings
   "Stream & OBS": "Stream & OBS",
   "Sources for OBS": "Quellen für OBS",
-  "Pages for OBS's browser sources, from this PC only and while osu!mate runs. In OBS: Sources, +, Browser, the address below, 1920 × 1080.":
-    "Seiten für Browser-Quellen in OBS, nur von diesem PC aus und solange osu!mate läuft. In OBS: Quellen, +, Browser, die Adresse unten, 1920 × 1080.",
-  "The visualizer as in osu!mate, answering the play, while a map runs. With ?bg=none at the end of the address the game shows through it, with ?idle=1 it stays on in song select and for osu!mate's player.":
-    "Der Visualizer von osu!mate reagiert aufs Spiel, solange eine Map läuft. Mit ?bg=none am Ende der Adresse scheint das Spiel durch, mit ?idle=1 bleibt er auch in der Songauswahl und für den osu!mate-Player an.",
+  "OBS can show these pages as long as osu!mate is open, and nobody outside this PC can. Add a source of the type Browser there, with the address below and 1920 × 1080.": "OBS kann diese Seiten zeigen, solange osu!mate offen ist, und niemand außerhalb dieses PCs. Leg dort eine Quelle vom Typ Browser an, mit der Adresse unten und 1920 × 1080.",
+  "osu!mate's visualizer moves with your play while a map runs. Put ?bg=none behind the address to see the game through it, or ?idle=1 to keep it on in song select and for osu!mate's player.": "Der Visualizer von osu!mate reagiert aufs Spiel, solange eine Map läuft. Mit ?bg=none am Ende der Adresse scheint das Spiel durch, mit ?idle=1 bleibt er auch in der Songauswahl und für den osu!mate-Player an.",
   "Live overlay": "Live-Overlay",
-  "Over the game: progress, combo, accuracy, pp, health, and what your tries before mean. Each part goes where your skin leaves room.":
-    "Über dem Spiel: Fortschritt, Combo, Accuracy, pp, Leben und was deine Versuche davor bedeuten. Jedes Teil kommt dahin, wo dein Skin Platz lässt.",
+  "On top of the game: how far you are, combo, accuracy, pp, health, and how your earlier tries went. You choose where everything goes.": "Über dem Spiel: wie weit du bist, Combo, Accuracy, pp, Leben und wie deine früheren Versuche liefen. Wo alles hinkommt, bestimmst du.",
   Arrange: "Anordnen",
   "Song card": "Song-Karte",
-  "For a few seconds when a map starts: cover, title, mapper, stars, BPM, length, your best.":
-    "Ein paar Sekunden, wenn eine Map startet: Cover, Titel, Mapper, Sterne, BPM, Länge, deine Bestleistung.",
+  "Shortly introduces each map: cover, title, mapper, stars, BPM, length and your best.": "Stellt jede Map kurz vor: Cover, Titel, Mapper, Sterne, BPM, Länge und dein Bestes.",
   "Show now": "Jetzt zeigen",
   "Session card": "Session-Karte",
-  "For a break or the end: tries, passes, your best plays, the map that cost the most, every try on one line.":
-    "Für die Pause oder das Ende: Versuche, Passes, deine besten Plays, die Map, die am meisten gekostet hat, jeder Versuch auf einer Linie.",
+  "Something to show in breaks and at the end: how many tries and passes, your best plays, the hardest map, and a line with all tries.": "Etwas für Pausen und das Ende: wie viele Versuche und Passes, deine besten Plays, die härteste Map und eine Linie mit allen Versuchen.",
   "New session": "Neue Session",
   "Shown in OBS": "In OBS gezeigt",
   "A new session starts now": "Ab jetzt läuft eine neue Session",
 
   // arranging the live overlay
-  "Put each part where your skin leaves room for it. OBS follows as you go.": "Setz jedes Teil dahin, wo dein Skin Platz lässt. OBS zieht sofort mit.",
+  "Move everything to where your skin has nothing. OBS changes along with it.": "Schieb alles dahin, wo dein Skin nichts hat. OBS ändert sich gleich mit.",
   "Start over": "Alles zurück",
   Progress: "Fortschritt",
   Health: "Leben",
@@ -44,33 +39,30 @@ export const obs: Record<string, string> = {
   "Connected to OBS {v}.": "Mit OBS {v} verbunden.",
   "Connected to OBS.": "Mit OBS verbunden.",
   "Looking for OBS…": "Suche OBS…",
-  "OBS wants a password, or this one isn't right.": "OBS will ein Passwort, oder dieses stimmt nicht.",
-  "Nothing answers on port {port}. Is OBS open, with its websocket server on (Tools, WebSocket Server Settings)?":
-    "Auf Port {port} antwortet nichts. Ist OBS offen und sein WebSocket-Server an (Werkzeuge, WebSocket-Server-Einstellungen)?",
-  "osu!mate switches scenes and keeps clips through OBS's websocket server (OBS 28 or newer).": "osu!mate wechselt Szenen und hält Clips über den WebSocket-Server von OBS fest (OBS 28 oder neuer).",
+  "The password for OBS is missing or wrong.": "Das Passwort für OBS fehlt oder ist falsch.",
+  "OBS doesn't answer on port {port}. It has to be open, with the websocket server enabled under Tools, WebSocket Server Settings.": "OBS antwortet nicht auf Port {port}. Es muss offen sein, und unter Werkzeuge, WebSocket-Server-Einstellungen muss der Server aktiviert sein.",
+  "Lets osu!mate change scenes and save clips. It needs OBS 28 or later, with its websocket server.": "Damit kann osu!mate Szenen wechseln und Clips speichern. Dazu braucht es OBS ab Version 28 mit seinem WebSocket-Server.",
   "Port and password": "Port und Passwort",
-  "As OBS shows them under Tools, WebSocket Server Settings. The password stays sealed on this PC.": "So wie OBS sie unter Werkzeuge, WebSocket-Server-Einstellungen zeigt. Das Passwort bleibt verschlüsselt auf diesem PC.",
+  "You find both in OBS under Tools, WebSocket Server Settings. osu!mate stores the password encrypted, only here.": "Beides steht in OBS unter Werkzeuge, WebSocket-Server-Einstellungen. osu!mate speichert das Passwort verschlüsselt und nur hier.",
   Port: "Port",
   Password: "Passwort",
   "Saved. osu!mate asks OBS again.": "Gespeichert. osu!mate fragt OBS neu.",
-  "No password kept. osu!mate asks OBS again.": "Kein Passwort mehr gespeichert. osu!mate fragt OBS neu.",
+  "The password is gone. osu!mate tries OBS once more.": "Das Passwort ist weg. osu!mate versucht es nochmal bei OBS.",
   "Scenes follow osu!": "Szenen folgen osu!",
-  "With Follow osu! on, OBS shows the scene set for what osu! shows. A scene you picked yourself that isn't one of these stays on.":
-    "Mit „osu! folgen“ zeigt OBS die Szene, die zu dem passt, was osu! gerade zeigt. Eine Szene, die du selbst gewählt hast und die keine von diesen ist, bleibt an.",
+  "While osu!mate follows osu!, OBS changes to the scene you picked for each screen of the game. If you change to any other scene yourself, it's left alone.": "Während osu!mate osu! folgt, wechselt OBS zu der Szene, die du für den jeweiligen Bildschirm gewählt hast. Wechselst du selbst zu einer anderen, bleibt die an.",
   "Song select": "Songauswahl",
   Results: "Ergebnis",
   "osu! closed": "osu! zu",
   "Don't switch": "Nicht wechseln",
   "Clips of the good moments": "Clips von den guten Momenten",
-  "OBS's replay buffer saved a few seconds after a full combo, a new best or a close pass (under 10 % health, or the first pass after 3 fails).":
-    "Der Replay-Puffer von OBS wird ein paar Sekunden nach einem Full Combo, einem neuen Best oder einem knappen Pass gespeichert (unter 10 % Leben, oder der erste Pass nach 3 Fails).",
+  "Saves OBS's replay buffer shortly after something special: a full combo, your new best, or a pass that nearly wasn't one (less than 10 % health, or after 3 fails).": "Speichert den Replay-Puffer von OBS kurz nach etwas Besonderem: Full Combo, neues Bestes oder ein Pass, der fast keiner war (weniger als 10 % Leben oder nach 3 Fails).",
   "The replay buffer is off in OBS.": "Der Replay-Puffer ist in OBS aus.",
   "Close pass": "Knapper Pass",
   "Named after the map": "Nach der Map benannt",
   "Chapter marker": "Kapitelmarke",
   "Test clip": "Test-Clip",
   Test: "Test",
-  "That was worth a clip, but the replay buffer is off in OBS.": "Das wäre einen Clip wert gewesen, aber der Replay-Puffer ist in OBS aus.",
+  "There'd be a clip of that now if OBS's replay buffer was on.": "Davon gäbe es jetzt einen Clip, wenn der Replay-Puffer von OBS an wäre.",
   "Start it": "Starten",
   "The clip wasn't saved.": "Der Clip wurde nicht gespeichert.",
   "Clip saved": "Clip gespeichert",
@@ -93,8 +85,7 @@ export const obs: Record<string, string> = {
   "Not passed yet": "Noch nicht geschafft",
 
   "Keys for the live overlay": "Tasten fürs Live-Overlay",
-  "The live overlay's key part shows the keys you play with. For that osu!mate reads the keyboard, but only the keys osu!lazer has you play with and only while osu! is the window in front. Nothing of it is kept.":
-    "Der Tasten-Teil im Live-Overlay zeigt die Tasten, mit denen du spielst. Dafür liest osu!mate die Tastatur mit, aber nur die Tasten, mit denen du in osu!lazer spielst, und nur solange osu! das Fenster im Vordergrund ist. Davon wird nichts gespeichert.",
+  "Shows on stream which keys you press. osu!mate has to watch the keyboard for this: only the keys that are set in osu!lazer, only while osu! is in front, and without storing anything.": "Zeigt im Stream, welche Tasten du drückst. Dafür muss osu!mate die Tastatur beobachten: nur die Tasten, die in osu!lazer eingestellt sind, nur solange osu! vorne ist, und ohne etwas zu speichern.",
   // the live overlay's judgements and keys
   Judgements: "Judgements",
   Keys: "Tasten",

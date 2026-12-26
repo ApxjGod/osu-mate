@@ -1,6 +1,6 @@
 /** A set's page: its difficulties, details, plays and similar maps. */
 export const set: Record<string, string> = {
-  "This set is no longer in your library": "Dieses Set ist nicht mehr in deiner Bibliothek",
+  "This set is no longer in your library": "Deine Bibliothek hat dieses Set nicht mehr",
   "Back to library": "Zurück zur Bibliothek",
   "mapped by {mapper}": "gemappt von {mapper}",
   unknown: "unbekannt",
@@ -21,9 +21,9 @@ export const set: Record<string, string> = {
   Tags: "Tags",
 
   // your plays on a difficulty
-  "Set an accuracy to reach on this difficulty": "Leg eine Accuracy fest, die du auf diesem Schwierigkeitsgrad erreichen willst",
+  "Which accuracy do you want to get here?": "Welche Accuracy willst du hier schaffen?",
   "Set a goal": "Ziel setzen",
-  "Played {when}, without a score osu!lazer kept.": "Gespielt {when}, ohne einen Score, den osu!lazer behalten hat.",
+  "You played it {when}, but osu!lazer has no score of it.": "Du hast sie {when} gespielt, aber osu!lazer hat keinen Score davon.",
   "Not played yet.": "Noch nicht gespielt.",
   "best {acc}": "beste {acc}",
   "no pass yet": "noch kein Pass",
@@ -40,12 +40,12 @@ export const set: Record<string, string> = {
   "{n}x combo": "{n}x Combo",
 
   // similar maps
-  "Nothing in your library is much like this one in {keys}K.": "Nichts in deiner Bibliothek ist dieser Map in {keys}K wirklich ähnlich.",
-  "Nothing in your library is much like this one.": "Nichts in deiner Bibliothek ist dieser Map wirklich ähnlich.",
-  "pattern mix, star rating, density and long notes": "Pattern-Mix, Sternebewertung, Dichte und Long Notes",
+  "You have no {keys}K map that's close to this one.": "Du hast keine Map in {keys}K, die dieser nahekommt.",
+  "You have no map that's close to this one.": "Du hast keine Map, die dieser nahekommt.",
+  "stars, density, long notes and which patterns there are": "Sterne, Dichte, Long Notes und welche Patterns vorkommen",
   "star rating, BPM and density": "Sternebewertung, BPM und Dichte",
-  "star rating, BPM, approach rate and fruit size": "Sternebewertung, BPM, Approach Rate und Fruchtgröße",
-  "star rating, BPM, approach rate and circle size": "Sternebewertung, BPM, Approach Rate und Circle Size",
+  "stars, BPM, approach rate, size of the fruits": "Sterne, BPM, Approach Rate, Größe der Früchte",
+  "stars, BPM, approach rate, size of the circles": "Sterne, BPM, Approach Rate, Größe der Circles",
   "much the same": "sehr ähnlich",
   "{pct}% alike": "{pct} % ähnlich",
   harder: "schwerer",

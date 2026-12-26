@@ -56,7 +56,7 @@ export class PpPanel {
       </div>
       <div class="pp-steps num"></div>
       <div class="pp-counts">${ppKinds(mode).map(({ kind, label, color }) => field(kind, label, color)).join("")}${ppTakesCombo(mode) ? field("combo", t("Combo")) : ""}<button class="icon-btn" type="button" data-clear data-tip="${clear}" aria-label="${clear}">${icon("x")}</button></div>
-      ${givesPp(status) ? "" : `<p class="chart-note">${t("osu! gives no pp on {status} maps; this is what a play would be worth if it were ranked.", { status: esc(statusLabel(status)) })}</p>`}`;
+      ${givesPp(status) ? "" : `<p class="chart-note">${t("There's no pp for {status} maps. If this one was ranked, a play would get this much.", { status: esc(statusLabel(status)) })}</p>`}`;
     this.graph = new PpGraph(ppKinds(mode), (kind, count) => this.setCount(kind, count));
     this.el.querySelector(".pp-steps")!.after(this.graph.el);
     this.el.addEventListener("click", ({ target }) => this.click(target as Element));

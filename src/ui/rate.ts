@@ -20,7 +20,7 @@ export const rateControlHtml = (): string => `
     ${SPEEDS.map(({ rate }) => `<button type="button" data-rate="${rate}"></button>`).join("")}
   </div>
   <div class="rate-step">${stepButton(-1, t("Slower"))}<span class="rate-val num"></span>${stepButton(1, t("Faster"))}</div>
-  <button class="chip-toggle rate-pitch" type="button" data-pitch data-tip="${t("The pitch goes up and down with the speed, like Nightcore and Daycore")}">
+  <button class="chip-toggle rate-pitch" type="button" data-pitch data-tip="${t("Faster also sounds higher and slower lower, as with Nightcore and Daycore")}">
     ${icon("music")}<span>${t("Pitch")}</span>
   </button>`;
 

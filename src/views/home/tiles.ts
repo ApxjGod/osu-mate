@@ -79,7 +79,7 @@ export function session(lately: Lately): string {
   const tried = tries.length ? hint(triesText(tries)) : "";
   if (plays.length) return head(t("This session"), links) + stats(sessionFigures(plays)) + tried;
   const { length } = lately.plays;
-  return head(t("This session"), links) + (tried || hint(length ? tn(length, "No session right now. {n} pass this week.", "No session right now. {n} passes this week.") : t("Pass a map in osu!lazer and your session shows up here.")));
+  return head(t("This session"), links) + (tried || hint(length ? tn(length, "You're not in a session. This week: {n} pass.", "You're not in a session. This week: {n} passes.") : t("As soon as you pass a map in osu!lazer, your session is here.")));
 }
 
 /** "12 tries: 4 passed, 5 failed, 3 left early" */

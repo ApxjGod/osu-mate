@@ -20,7 +20,7 @@ pub fn list(conn: &Connection) -> Result<Vec<Value>> {
 pub fn put(conn: &Connection, goal: &Value) -> Result<()> {
     let (id, created) = (goal["id"].as_str().unwrap_or_default(), goal["created"].as_i64());
     let Some(created) = created.filter(|_| (1..=LONGEST_ID).contains(&id.len())) else {
-        return Err(Error::known("bad-goal", "A goal needs an id and the time it was set."));
+        return Err(Error::known("bad-goal", "The goal has no id, or no time."));
     };
     let text = goal.to_string();
     if text.len() > LONGEST {

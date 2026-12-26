@@ -117,7 +117,7 @@ fn start_on(mut ports: RangeInclusive<u16>, sources: Sources) -> Result<u16> {
         return Ok(server.port);
     }
     let listener = ports.find_map(|port| TcpListener::bind(("127.0.0.1", port)).ok());
-    let listener = listener.ok_or_else(|| Error::known("overlay-port", "The overlay's ports (24180 to 24189) are all taken by other programs."))?;
+    let listener = listener.ok_or_else(|| Error::known("overlay-port", "The overlay needs one of the ports 24180 to 24189, but other programs use all of them."))?;
     let news = News { scoreboard: Said { json: r#"{"on":false}"#.into(), ..Said::default() }, ..News::default() };
     let server = Arc::new(Server { port: listener.local_addr()?.port(), sources, news: news.into(), more: Condvar::new() });
     listener.set_nonblocking(true)?;

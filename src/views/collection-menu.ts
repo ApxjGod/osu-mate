@@ -22,7 +22,7 @@ async function named(title: string, value: string, confirmLabel: string, use: (n
 }
 
 export const newCollection = (maps: number[] = []): Promise<string | null> =>
-  named(t("New collection"), "", t("Make"), (name) => createCollection(name, maps), maps.length ? tn(maps.length, "With {n} difficulty in it.", "With {n} difficulties in it.") : "");
+  named(t("New collection"), "", t("Make"), (name) => createCollection(name, maps), maps.length ? tn(maps.length, "{n} difficulty is in it.", "{n} difficulties are in it.") : "");
 
 // ── maps into collections ──────────────────────────────────────────────────
 

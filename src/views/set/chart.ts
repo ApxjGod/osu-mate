@@ -176,7 +176,7 @@ export class ChartPanel {
     const { rate } = player;
     syncRateControl(this.el);
     const stars = chart ? starsAtRate(map.sr, chart.stars) : rate === 1 ? map.sr : undefined;
-    const tip = rate === 1 ? t("Star rating") : t("Star rating at {rate}×, calculated by osu!mate", { rate: fixed(rate, 2) });
+    const tip = rate === 1 ? t("Star rating") : t("The star rating at {rate}×, by osu!mate's own count", { rate: fixed(rate, 2) });
     this.el.querySelector(".chart-now")!.innerHTML = `${stars === undefined ? "" : `<span data-tip="${tip}">${srChip(stars, "lg", icon("star-fill"))}</span>`}<span>${duration(map.length / rate)}</span><span>${bpm(map.bpm * rate)} BPM</span>`;
     if (!chart || !graph) return;
     this.el.querySelector(".song-axis > :last-child")!.textContent = duration(graph.length / rate);
@@ -216,7 +216,7 @@ export class ChartPanel {
       return;
     }
     place.innerHTML = `
-      ${isMania(chart) ? `<div class="chart-rated"><div class="dan" data-tip="${t("Estimated dan (course tier), from ManiaMapAnalyser by Leo_Black: Azusa for 4K rice, Sunny's star rating on the dan tables otherwise. A guide, not a verdict.")}"></div>${hasMsd(chart) ? `<div class="msd" data-tip="${t("Etterna's MSD, from its own calculator (MinaCalc).")}"></div>` : ""}</div>` : ""}
+      ${isMania(chart) ? `<div class="chart-rated"><div class="dan" data-tip="${t("About which dan this is (course tier). For 4K rice that's Azusa from Leo_Black's ManiaMapAnalyser, for the rest it's Sunny's star rating looked up in dan tables. Take it as a hint.")}"></div>${hasMsd(chart) ? `<div class="msd" data-tip="${t("MSD as in Etterna, worked out by MinaCalc, its calculator.")}"></div>` : ""}</div>` : ""}
       <div class="tiles"></div>
       <section class="why-hard"></section>
       ${isMania(chart) ? `<div class="chart-made"></div>` : ""}`;

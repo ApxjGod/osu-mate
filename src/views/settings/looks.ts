@@ -75,7 +75,7 @@ export function looksPage(page: Page): void {
     }));
   const fixedColour = page.row(t("Fixed colour"), "", swatches());
   fixedColour.show(accentMode === "fixed");
-  page.switch("ambient", t("Ambient background"), t("A soft, blurred version of the current artwork behind the app."));
+  page.switch("ambient", t("Ambient background"), t("The cover of the current song, blurred, behind everything."));
 
   page.heading(t("Easier to read"));
   page.row(t("Text size"), "", slider(t("Text size"), [80, 130, 5], Math.round(textSize * 100), (value) => `${value}%`, (value) => paint({ textSize: value / 100 })));
@@ -83,15 +83,15 @@ export function looksPage(page: Page): void {
   page.switch("contrast", t("High contrast"), t("Stronger text and lines."));
   page.switch("colorBlind", t("Colours for colour blindness"), t("Blue and orange instead of green and red for better and worse."));
   page.switch("reduceMotion", t("Reduce motion"), t("Turns off transitions and animations."));
-  page.switch("unicode", t("Original-language metadata"), t("Show titles and artists in their original script (e.g. Japanese) when available."));
+  page.switch("unicode", t("Original-language metadata"), t("Japanese titles in Japanese and so on, if the map has them."));
 }
 
 export function listeningPage(page: Page): void {
-  page.switch("skipSilence", t("Skip the silence at the start"), t("A song starts where its sound does, not in the quiet before it."));
+  page.switch("skipSilence", t("Skip the silence at the start"), t("Skips the silence before a song begins."));
   const seconds = (value: number): string => (value ? t("{s} s", { s: fixed(value, 1) }) : t("Off"));
   const fade = (key: "fadeIn" | "fadeOut", title: string, about: string): void =>
     void page.row(title, about, slider(title, [0, 5, 0.1], store.prefs[key], seconds, (value) => setPrefs({ [key]: value })));
-  fade("fadeIn", t("Fade in"), t("How softly a song comes in after another one."));
-  fade("fadeOut", t("Fade out"), t("How softly a song goes before the next one: at its end, and when you skip it."));
+  fade("fadeIn", t("Fade in"), t("How long the next song takes to get to full volume."));
+  fade("fadeOut", t("Fade out"), t("How long a song takes to fade out, at the end or when it's skipped."));
   page.switch("controller", t("Controller"), t("While osu!mate is in front: A plays and pauses, the shoulder buttons change the song, the D-pad seeks and changes the volume."), { missing: true });
 }

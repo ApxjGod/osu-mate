@@ -118,7 +118,7 @@ async function clip(md5: string, occasion: Occasion): Promise<void> {
   if (!there.replay) has({ replay: await isActive("ReplayBuffer") });
   if (!there.replay) {
     const start = (): void => void obs.request("StartReplayBuffer").catch(failed);
-    return void toast(test ? t("The replay buffer is off in OBS.") : t("That was worth a clip, but the replay buffer is off in OBS."), { kind: "danger", timeout: 9000, action: { label: t("Start it"), run: start } });
+    return void toast(test ? t("The replay buffer is off in OBS.") : t("There'd be a clip of that now if OBS's replay buffer was on."), { kind: "danger", timeout: 9000, action: { label: t("Start it"), run: start } });
   }
   const { rename, marker } = wanted().clips;
   const { latest } = follow;

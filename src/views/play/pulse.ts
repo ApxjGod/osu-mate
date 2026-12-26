@@ -23,7 +23,7 @@ export function pulseSection(heart: HeartTrack | null | undefined, chart: ChartD
   // two seconds at least, or it could hardly be seen
   const wide = 1000 * rate;
   const spots = nerves.map(({ a, b, rise, drop }) => {
-    const tip = t("Nerves at {at}: pulse +{rise}, HRV −{drop} %", { at: duration(a), rise: Math.round(rise), drop: Math.round(drop * 100) });
+    const tip = t("You got nervous at {at}: pulse +{rise}, HRV −{drop} %", { at: duration(a), rise: Math.round(rise), drop: Math.round(drop * 100) });
     return `<span class="nerves" style="${graph.span(a - wide, Math.max(b, a + wide))}" data-tip="${tip}"></span>`;
   });
   const part = chart && hardest(chart);
@@ -37,7 +37,7 @@ export function pulseSection(heart: HeartTrack | null | undefined, chart: ChartD
     </svg>
     <b class="peak" style="left:${graph.at(peakAt)}%;top:${y(peak)}%" data-tip="${t("Highest: {bpm} bpm at {at}", { bpm: peak, at: duration(peakAt) })}"></b>`;
   const legend = even.length ? `
-    <span class="legend"><i class="pulse">${t("Pulse")}</i><i class="hrv" data-tip="${t("RMSSD over the half minute around each moment: lower is more stress. A tendency, not a measurement.")}">HRV</i>${nerves.length ? `<i class="nerves">${t("Pulse climbing while the HRV falls")}</i>` : ""}</span>` : "";
+    <span class="legend"><i class="pulse">${t("Pulse")}</i><i class="hrv" data-tip="${t("RMSSD of the 30 seconds around it. The lower, the more stress. It shows a direction, nothing exact.")}">HRV</i>${nerves.length ? `<i class="nerves">${t("Pulse climbing while the HRV falls")}</i>` : ""}</span>` : "";
 
   const figure = (name: string, value: number | null | undefined, unit = "bpm"): string => (value == null ? "" : `<div><i>${name}</i><b>${Math.round(value)}<small>${unit}</small></b></div>`);
   const calm = nerves.length ? t("from {at}", { at: duration(nerves[0].a) }) : t("Calm");

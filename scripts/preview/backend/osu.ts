@@ -224,7 +224,7 @@ function close(): number {
 function readiness(): unknown {
   const [reason, message] = {
     closed: [null, null],
-    running: ["running", "osu!lazer is running. Close it to import."],
+    running: ["running", "That can't be done while osu!lazer is open."],
     untested: ["untested", "osu!lazer 2026.1012.0 isn't tested with osu!mate's import yet; importing stays off until it is."],
   }[ways.osu];
   return { ready: !reason, reason, message, version: "2026.1005.0-lazer", tested: ways.osu !== "untested", running: running(), testedVersions: ["2026.1005.0-lazer"], unfinished: 0 };

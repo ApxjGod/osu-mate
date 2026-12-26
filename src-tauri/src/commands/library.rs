@@ -145,7 +145,7 @@ struct Progress<'a> {
 
 /// For what changes the library.
 pub fn only_one(state: &AppState) -> Result<Alone<'_>> {
-    Alone::with(&state.scanning).ok_or_else(|| Error::known("busy", "The library is being updated; try again in a moment."))
+    Alone::with(&state.scanning).ok_or_else(|| Error::known("busy", "The library is busy with an update, wait a moment."))
 }
 
 #[tauri::command]
@@ -168,7 +168,7 @@ fn scan(app: &AppHandle, state: &AppState) -> Result<ImportCounts> {
     let tell = |stage: &str, done, total| drop(app.emit("scan-progress", Progress { stage, done, total }));
     let (lazer, stable) = (state.lazer(), state.stable());
     if lazer.is_none() && stable.is_none() {
-        return Err(Error::known("lazer-not-found", "osu!lazer's data folder wasn't found. Pick it in Settings."));
+        return Err(Error::known("lazer-not-found", "osu!mate doesn't know where osu!lazer's files are. Pick the folder in Settings."));
     }
     state.scanned_from.store(lazer::now_ms(), Ordering::SeqCst);
 

@@ -126,7 +126,7 @@ export class Meter {
     if (rows.length < NAMES.length) return;
     try {
       await navigator.clipboard.writeText(["osu!mate frame meter report", ...(await systemLines()), `Showing: ${this.about.showing()}`, "", ...rows].join("\n"));
-      toast(t("Report copied, paste it where you send it"), { kind: "success" });
+      toast(t("The report is copied, now you can paste it anywhere"), { kind: "success" });
     } catch {
       toast(t("Couldn't access the clipboard"), { kind: "danger" });
     }

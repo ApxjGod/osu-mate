@@ -14,14 +14,14 @@ const [OSU, TAIKO, CATCH, MANIA] = [0, 1, 2, 3];
 const EFFECTS: Record<Mod, PerRuleset<string | null>> = {
   EZ: [t("CS, AR, OD and HP halved"), t("Slower scroll, OD and HP halved"), t("CS, AR, OD and HP halved"), t("Wider hit windows, HP halved")],
   HR: [
-    t("CS ×1.3, AR, OD and HP ×1.4, flipped top to bottom"), t("Faster scroll, OD and HP ×1.4"),
-    t("CS ×1.3, AR, OD and HP ×1.4, fruits pushed further apart"), t("Tighter hit windows, HP ×1.4"),
+    t("CS times 1.3, the other settings times 1.4, and upside down"), t("Faster scroll, OD and HP ×1.4"),
+    t("CS times 1.3, the other settings times 1.4, and wider jumps between fruits"), t("Tighter hit windows, HP ×1.4"),
   ],
-  HD: [t("No approach circles, objects fade out"), t("Notes fade out on their way"), t("Fruits fade out as they fall"), t("Notes fade out before the hit line, more as the combo grows")],
-  FI: [null, null, null, t("Notes appear out of nowhere, later as the combo grows")],
+  HD: [t("No approach circles, objects fade out"), t("Notes fade out on their way"), t("Fruits fade out as they fall"), t("Notes vanish on their way down, sooner with a high combo")],
+  FI: [null, null, null, t("Notes only show up late, even later with a high combo")],
   FL: [
-    t("Only around the cursor, smaller as the combo grows"), t("Only around the hit target, smaller as the combo grows"),
-    t("Only around the catcher, smaller as the combo grows"), t("Only a band across the middle"),
+    t("You only see what's near the cursor, less with a high combo"), t("You only see what's near the target, less with a high combo"),
+    t("You only see what's near the catcher, less with a high combo"), t("Only a band across the middle"),
   ],
   MR: [t("Flipped left to right"), null, t("Fruits flipped left to right"), t("Columns flipped")],
 };

@@ -94,7 +94,7 @@ export class Week {
     const list = played(tries, from, to);
     if (!list.length) {
       const title = from === weekStart(Date.now()) ? t("Nothing played this week yet") : t("Nothing played that week");
-      return { rows: [], html: bar + empty("clock", title, t("Every map you play shows up here in sittings, with the time it took and what it did for your skills.")) };
+      return { rows: [], html: bar + empty("clock", title, t("Your maps are sorted into sittings here: how long you played, and what your skills got out of it.")) };
     }
     const rows: Played[] = [];
     const html = `
@@ -106,7 +106,7 @@ export class Week {
       ${this.goals(history, mode, from, to)}
       ${heading(t("Sittings"))}
       ${[...list].reverse().map((one) => this.sitting(one, rows)).join("")}
-      ${tries.some(ofMode(mode)) ? "" : `<p class="hist-note">${t("Fails and restarts count too while osu!mate follows osu! through tosu (Settings, While you play).")}</p>`}`;
+      ${tries.some(ofMode(mode)) ? "" : `<p class="hist-note">${t("If osu!mate follows osu! through tosu (Settings, While you play), fails and restarts count as well.")}</p>`}`;
     return { rows, html };
   }
 
@@ -218,7 +218,7 @@ function weekFigures(list: Sitting[], before: number): string {
   const [favourite] = mapsOf(list.flatMap(({ events }) => events));
   return figures([
     figure(t("Time played"), spent(sum.playing), compared),
-    figure(t("Sittings"), num(sum.sittings), tn(sum.days, "on {n} day, longest {time}", "on {n} days, longest {time}", { time: spent(sum.longest) })),
+    figure(t("Sittings"), num(sum.sittings), tn(sum.days, "{n} day, at most {time}", "{n} days, at most {time}", { time: spent(sum.longest) })),
     figure(t("Tries"), num(sum.tries), outcomes(sum)),
     figure(t("Difficulties"), num(sum.maps), favourite.events.length > 1 ? t("most: {title}", { title: esc(lookOf(favourite.events[0]).title) }) : ""),
   ]);

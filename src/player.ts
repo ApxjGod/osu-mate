@@ -90,7 +90,7 @@ class Player {
   }
 
   private failed(): void {
-    toast(t("This song's audio file couldn't be played."), { kind: "danger" });
+    toast(t("The song doesn't play, there's something wrong with its file."), { kind: "danger" });
     this.stop();
   }
 

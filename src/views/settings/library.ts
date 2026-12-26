@@ -32,14 +32,14 @@ export function libraryPage(page: Page): void {
   const stable = page.row("osu!stable");
   const library = page.row(t("Library"));
   const title = t("Keep up to date");
-  page.row(title, t("Re-import when osu!lazer's or osu!stable's library changed since the last import."),
+  page.row(title, t("Reads osu!lazer and osu!stable again by itself when something is new there."),
     toggle(title, store.settings?.autoRescan !== false, (on) => change({ autoRescan: on })));
 
   // ── lazer's files ──
   const chooseFolder = async (): Promise<void> => {
     const chosen = await pick(t("osu!lazer data folder"), store.status?.install?.path ?? store.status?.defaultPath);
     if (!chosen) return;
-    if (!(await api.inspectLazerPath(chosen))) return wrong(t("That folder doesn't contain an osu!lazer database."));
+    if (!(await api.inspectLazerPath(chosen))) return wrong(t("osu!lazer isn't in that folder."));
     await change({ lazerPath: chosen });
     await refreshStatus();
   };
@@ -73,7 +73,7 @@ export function libraryPage(page: Page): void {
     program.set({
       about: status?.app
         ? `${path(esc(status.app))}<br>osu!lazer ${esc((status.version ?? "").replace("-lazer", ""))}`
-        : `${nowhere(chosen)}<br>${t("Needed to add beatmaps. Pick the folder it's installed in (on Linux the one with its AppImage).")}`,
+        : `${nowhere(chosen)}<br>${t("osu!mate needs the game itself to add beatmaps. Pick its folder, on Linux the one with the AppImage.")}`,
       controls: [...(chosen ? [button(t("Use default"), usualProgram, { kind: "ghost" })] : []), button(t("Change"), chooseProgram, { picture: "folder" })],
     });
   };
@@ -87,7 +87,7 @@ export function libraryPage(page: Page): void {
     const now = store.status?.stable;
     const chosen = await pick(t("osu!stable folder"), now?.install?.path ?? now?.defaultPath);
     if (!chosen) return;
-    if (!(await api.inspectStablePath(chosen))) return wrong(t("That folder doesn't hold osu!stable (an osu!.db and a Songs folder)."));
+    if (!(await api.inspectStablePath(chosen))) return wrong(t("osu!stable isn't in that folder: there should be an osu!.db and a Songs folder."));
     await change({ stablePath: chosen, useStable: true });
     await again();
   };
@@ -102,15 +102,15 @@ export function libraryPage(page: Page): void {
   const aboutStable = (): string => {
     const [now, on] = [store.status?.stable, store.settings?.useStable !== false];
     if (!now?.install) {
-      if (!on) return t("Off: only osu!lazer's beatmaps are in the library.");
+      if (!on) return t("It's off, so the library only has what's in osu!lazer.");
       if (store.settings?.stablePath || !now?.defaultPath) return nowhere(!!store.settings?.stablePath);
       return missing(t("Not found in {path}", { path: esc(now.defaultPath) }));
     }
     const { counts, scannedAt } = now;
     const lines = [path(esc(now.install.path))];
     if (counts && scannedAt) lines.push(`${counted(counts)}${counts.scores ? `, ${tn(counts.scores, "{n} play", "{n} plays")}` : ""}. ${t("Ones lazer has too show once.")}`);
-    else if (on) lines.push(t("Its beatmaps come in with the next import."));
-    if (store.settings?.stableImport) lines.push(missing(t("Add beatmaps can put sets into its Songs folder.")));
+    else if (on) lines.push(t("After the next import its beatmaps are here, too."));
+    if (store.settings?.stableImport) lines.push(missing(t("Allows Add beatmaps to use its Songs folder.")));
     return lines.join("<br>");
   };
   const drawStable = (): void =>
@@ -133,7 +133,7 @@ export function libraryPage(page: Page): void {
     const { scannedAt, counts, changed } = store.status ?? {};
     if (!scannedAt || !counts) return t("Not imported yet.");
     const when = relativeTime(scannedAt);
-    return `${counted(counts)}, ${tn(counts.scores, "{n} score", "{n} scores")}. ${changed ? t("Imported {when}. osu! has changed since then.", { when }) : t("Imported {when}.", { when })}`;
+    return `${counted(counts)}, ${tn(counts.scores, "{n} score", "{n} scores")}. ${changed ? t("There's something new in osu! since the import {when}.", { when }) : t("Imported {when}.", { when })}`;
   };
   const draw = (): void => {
     drawFolder();
@@ -153,7 +153,7 @@ function writeMenu(at: HTMLElement, drawn: () => void): void {
   const set = async (on: boolean): Promise<void> => {
     await change({ stableImport: on });
     drawn();
-    toast(on ? t("Imports can go into osu!stable now. Pick it at the top of Add beatmaps.") : t("Imports go only into osu!lazer again."), { kind: on ? "success" : "info" });
+    toast(on ? t("Add beatmaps can use osu!stable now, you choose at the top there.") : t("Imports go only into osu!lazer again."), { kind: on ? "success" : "info" });
   };
   const turnOn = async (): Promise<void> => {
     if (await reallyWrite()) await set(true);
@@ -165,12 +165,12 @@ function writeMenu(at: HTMLElement, drawn: () => void): void {
 
 async function reallyWrite(): Promise<boolean> {
   const sure = await uiConfirm(
-    t("osu!mate never writes into osu!stable's files, with this one exception: Add beatmaps and Browse can then put downloaded sets into stable's Songs folder, and stable imports them with its own code the next time it starts. osu!mate can't check or undo that import, and it doesn't make backups of stable."),
+    t("This is the only thing that osu!mate ever writes into osu!stable: sets from Add beatmaps and Browse go into its Songs folder, and stable adds them itself when it starts. There's no backup of stable, and osu!mate can neither check what stable does with them nor take it back."),
     { title: t("Import into osu!stable?"), confirmLabel: t("I understand"), danger: true },
   );
   if (!sure) return false;
   const word = t("stable");
-  const typed = await uiPrompt(t("Nothing in the Songs folder is ever replaced or removed; a set that's already there is left alone. Type “{word}” to turn it on.", { word }), {
+  const typed = await uiPrompt(t("What's in the Songs folder already stays as it is. To turn this on, type “{word}”.", { word }), {
     title: t("Turn on importing into osu!stable"), placeholder: word, confirmLabel: t("Turn on"), maxLength: 20,
   });
   const right = typed?.toLowerCase() === word.toLowerCase();

@@ -32,7 +32,7 @@ pub fn osu_account(state: State<AppState>) -> Option<Account> {
 pub async fn osu_login(app: AppHandle) -> Result<Account> {
     in_background(app.clone(), move |state| {
         online::ensure()?;
-        let _alone = Alone::with(&state.logging_in).ok_or_else(|| Error::known("busy", "A login is already waiting for your browser."))?;
+        let _alone = Alone::with(&state.logging_in).ok_or_else(|| Error::known("busy", "You're already logging in, look at your browser."))?;
         state.stop_login.store(false, Ordering::SeqCst);
         let open = |page: &str| app.opener().open_url(page, None::<&str>).map_err(|error| Error::known("open-failed", format!("The browser didn't open: {error}")));
         let account = osu_auth::login(&state.data_dir, &Endpoints::default(), &state.stop_login, open)?;

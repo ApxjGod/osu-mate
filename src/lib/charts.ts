@@ -64,8 +64,8 @@ export function topSkill(msd: Msd): MsdSkill {
 export const PATTERNS: Record<PatternName, { label: string; hint: string }> = {
   stream: { label: "Stream", hint: t("Single notes in quick succession") },
   jumpstream: { label: "Jumpstream", hint: t("Streams with two-note chords mixed in") },
-  handstream: { label: "Handstream", hint: t("Streams with chords of three or more notes") },
-  chordjack: { label: "Chordjack", hint: t("Chords that keep hitting the same columns") },
+  handstream: { label: "Handstream", hint: t("Streams where three or more notes come at once") },
+  chordjack: { label: "Chordjack", hint: t("Chords one after the other in the same columns") },
   jacks: { label: "Jacks", hint: t("The same column hit repeatedly") },
   ln: { label: t("Long notes"), hint: t("Long notes held for most of the time") },
 };

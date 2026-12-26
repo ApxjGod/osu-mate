@@ -27,7 +27,7 @@ async function gone(isOpen: () => Promise<boolean>): Promise<boolean> {
 }
 
 function stillOpen(osu: Osu): void {
-  toast(osu === "lazer" ? t("osu!lazer is still open. It may be asking something (downloads running?), have a look at it.") : t("osu!stable is still open, have a look at it."), { timeout: 7000 });
+  toast(osu === "lazer" ? t("osu!lazer didn't close. Maybe it's asking you something, for example because of downloads.") : t("osu!stable didn't close, maybe it's asking you something."), { timeout: 7000 });
 }
 
 // ── the menu's button ────────────────────────────────────────────────────────

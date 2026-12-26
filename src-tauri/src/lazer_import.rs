@@ -77,19 +77,19 @@ fn refused((reason, why): Obstacle) -> Error {
 fn obstacle(lazer: Option<&Installed>, storage: Option<&Path>, compat: &Compat, running: bool) -> Option<Obstacle> {
     let Some(lazer) = lazer else {
         let why = match picked() {
-            Some(_) => "osu!lazer wasn't found where it was picked in Settings.".into(),
-            None => format!("osu!lazer's installation wasn't found (it's looked for in {INSTALL_HINT}). Pick it in Settings."),
+            Some(_) => "osu!lazer isn't in the folder that's picked in Settings any more.".into(),
+            None => format!("osu!mate can't find the game osu!lazer in {INSTALL_HINT}. Pick its folder in Settings."),
         };
         return Some(("not-installed", why));
     };
     if !storage.is_some_and(|storage| storage.join(LIBRARY).is_file()) {
-        return Some(("no-library", "lazer's data folder wasn't found. Pick it in Settings.".into()));
+        return Some(("no-library", "osu!mate doesn't know where lazer's files are. Pick the folder in Settings.".into()));
     }
     if !compat.allows(&lazer.version) {
         let version = short_version(&lazer.version);
         return Some(("untested", format!("osu!lazer {version} isn't tested with osu!mate's import yet; importing stays off until it is.")));
     }
-    running.then(|| ("running", "osu!lazer is running. Close it to import.".into()))
+    running.then(|| ("running", "That can't be done while osu!lazer is open.".into()))
 }
 
 /// Whether sets can be added, for the window.

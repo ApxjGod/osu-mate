@@ -405,7 +405,7 @@ export const training: Record<string, string> = {
   "Level {n}": "Level {n}",
   "A few more plays first": "Erst noch ein paar Plays",
   "Pass at least five maps with 90% or more, then this page knows what to suggest.": "Schaff mindestens fünf Maps mit 90 % oder mehr, dann weiß diese Seite, was sie vorschlagen soll.",
-  "Because {what} are where you lose the most accuracy.": "Weil du hier am meisten Genauigkeit verlierst: {what}.",
+  "This costs you the most accuracy: {what}.": "Das kostet dich am meisten Genauigkeit: {what}.",
   "A map around your level.": "Eine Map auf deinem Niveau.",
   "Get {acc} or more": "Hol {acc} oder mehr",
   "Done for today": "Für heute geschafft",

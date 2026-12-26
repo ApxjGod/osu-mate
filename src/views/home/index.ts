@@ -124,7 +124,7 @@ export class HomeView {
     ];
     const edit = t("Edit Home");
     const rows = homeLayout().filter(({ on }) => on).map(({ row }) => this.row(row));
-    const why = store.prefs.mode < 0 ? t("Your library is empty.") : t("No sets for the ruleset picked in your library.");
+    const why = store.prefs.mode < 0 ? t("Your library is empty.") : t("There are no sets for the mode that's picked in the library.");
     this.el.innerHTML = `
       <header class="view-head">
         <div class="view-head-text"><h1 class="view-title">${esc(this.said)}</h1><div class="view-sub meta-line num">${about.filter(Boolean).map((words) => `<span>${words}</span>`).join("")}</div></div>

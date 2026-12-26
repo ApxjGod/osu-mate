@@ -24,7 +24,7 @@ export function raisedHtml(play: LivePlay, map: MapRow): string {
 
   const note = (art: IconName, text: string, button = "", warn = false): string => `<div class="play-note${warn ? " warn" : ""}">${icon(art)}<span>${text}</span>${button}</div>`;
   const act = (name: string, label: string): string => `<button class="btn btn-ghost btn-sm" type="button" data-do="${name}">${label}</button>`;
-  if (vibroOut(own)) return head + note("info", own.vibro === "vibro" ? t("Doesn't count: this map has vibro at this rate.") : t("Doesn't count: MinaCalc can't rate this map."));
+  if (vibroOut(own)) return head + note("info", own.vibro === "vibro" ? t("With this rate the map is vibro, so it doesn't count.") : t("MinaCalc has no rating for this map, so it doesn't count."));
   const leftOut = leftOutNow();
   if (isLeftOut(map, leftOut)) return head + note("eye-off", t("Doesn't count: you left this map out."), act("count", t("Count again")));
 
@@ -37,12 +37,12 @@ export function raisedHtml(play: LivePlay, map: MapRow): string {
     .filter(({ worth, skill }) => looksOverrated(worth, skill, after.plays)).sort((a, b) => b.worth / b.skill! - a.worth / a.skill!)[0];
   const words = [
     up.length ? "" : t("No skill went up this time."),
-    t("This pass is worth {value} overall, at {wife} as Etterna counts it.", { value: fixed(own.ssr[0], 2), wife: pct(own.wife) }),
+    t("In Etterna you'd have {wife} here, which makes this pass {value} overall.", { value: fixed(own.ssr[0], 2), wife: pct(own.wife) }),
     own.vibro === "adjusted" ? t("Vibro parts were cut out before rating.") : "",
   ];
   return `
     ${head}
     ${up.length ? `<div class="play-raised">${up.map(({ name, was, now }) => `<div><span>${skillName(name)}</span><b class="num">${fixed(now, 2)}</b><i class="num">${was === null ? t("new") : `+${fixed(now - was, 2)}`}</i></div>`).join("")}</div>` : ""}
     <p class="chart-note">${words.filter(Boolean).join(" ")}</p>
-    ${odd ? note("alert", t("Worth far more than your {skill}, maybe overrated.", { skill: skillName(odd.name) }), act("leave-out", t("Leave out")), true) : ""}`;
+    ${odd ? note("alert", t("Far above your {skill}, maybe it's rated too high.", { skill: skillName(odd.name) }), act("leave-out", t("Leave out")), true) : ""}`;
 }

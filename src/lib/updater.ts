@@ -34,7 +34,7 @@ events.on("importing", (on) => (importing = on));
 function reason(error: unknown): string {
   console.warn("[update]", error);
   const message = typeof error === "string" ? error : asApiError(error).message;
-  if (/signature/i.test(message)) return t("The update's signature didn't match, so it wasn't installed.");
+  if (/signature/i.test(message)) return t("The update isn't signed the way it should be, so osu!mate didn't install it.");
   if (/connect|network|request|dns|timed? ?out/i.test(message)) return t("Couldn't reach the osu!mate update feed. Check your connection.");
   return message || t("The update didn't work.");
 }
@@ -57,7 +57,7 @@ export async function checkForUpdate(asked = false): Promise<void> {
 export async function installUpdate(): Promise<void> {
   if (!found || busy()) return;
   const { version } = found;
-  if (importing) return become({ phase: "error", version, message: t("Wait for the beatmaps being added to lazer, then update.") });
+  if (importing) return become({ phase: "error", version, message: t("lazer is still getting beatmaps. Update after that.") });
   let [done, total]: [number, number | undefined] = [0, undefined];
   const progress = (): void => become({ phase: "downloading", version, done, total });
   progress();

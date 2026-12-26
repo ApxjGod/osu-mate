@@ -32,7 +32,7 @@ pub fn stable(dir: &Path, file: Option<&Path>) -> Result<()> {
         return refuse("osu!stable's osu!.exe wasn't found in its folder.");
     }
     if cfg!(not(windows)) {
-        return refuse("osu!stable can only be started from osu!mate on Windows.");
+        return refuse("Only on Windows can osu!mate start osu!stable.");
     }
     let mut game = Command::new(program);
     game.current_dir(dir).args(file);

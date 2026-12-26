@@ -307,11 +307,11 @@ export class MapsPage {
 
   private nothingHtml(): string {
     if (this.look === "offline") {
-      return emptyHtml("search-duo", t("Searching and downloading are online features"), t("They're off. With their terms accepted, osu!mate searches the mirrors and downloads from them."), doButton("online", t("Turn them on"), "btn-primary"));
+      return emptyHtml("search-duo", t("This needs the internet"), t("Online features are off. Accept the terms, and osu!mate can search mirrors and download from them."), doButton("online", t("Turn them on"), "btn-primary"));
     }
     if (this.error) return emptyHtml("alert", t("The mirrors couldn't search"), esc(this.error), doButton("retry", t("Try again")));
     if (this.sets.length) return emptyHtml("search-duo", t("You have all of these"), t("More may come further down, or show the ones you have."), doButton("fresh", t("Show them")));
-    return emptyHtml("search-duo", onlyMine() ? t("Nothing in your library matches.") : t("Nothing on the mirrors matches"), t("Fewer filters, or other words, find more."));
+    return emptyHtml("search-duo", onlyMine() ? t("Nothing in your library matches.") : t("Nothing on the mirrors matches"), t("Take a filter away, or try another word."));
   }
 
   private drawFoot(): void {

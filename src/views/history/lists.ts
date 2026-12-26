@@ -74,8 +74,8 @@ export function top(plays: Play[], mode: number, loggedIn: boolean, pages: numbe
     return { rows: shown.map(asPlayed), html: shown.map((play, i) => playRow(play, i, false, `<span class="played-place num">${play.top}</span>`)).join("") + more(best.length, pages) };
   }
   const html = loggedIn
-    ? empty("star", mode < 0 ? t("No top plays yet") : t("No top plays in {mode} yet", { mode: MODE_LABEL[mode as 0] }), t("osu! lists your best plays on ranked and approved beatmaps here, by pp."))
-    : empty("star", t("Your top plays come from osu!"), t("Log in with osu! to see them with their pp, from every computer you play on."), `<button class="btn btn-primary btn-sm" type="button" data-do="login">${t("Log in with osu!")}</button>`);
+    ? empty("star", mode < 0 ? t("No top plays yet") : t("No top plays in {mode} yet", { mode: MODE_LABEL[mode as 0] }), t("Your best plays on ranked and approved maps are here, the most pp first."))
+    : empty("star", t("Your top plays come from osu!"), t("With an osu! login they're here with their pp, whichever computer you played on."), `<button class="btn btn-primary btn-sm" type="button" data-do="login">${t("Log in with osu!")}</button>`);
   return { rows: [], html };
 }
 
@@ -115,6 +115,6 @@ export function most(history: History, plays: Play[], mode: number, loggedIn: bo
     <span class="played-count num" style="--share:${one.count / list[0].count}">${tn(one.count, "<b>{n}</b> play", "<b>{n}</b> plays")}</span>
     <span class="played-acc num">${one.play ? pct(one.play.acc) : ""}</span>
     <span class="played-when">${one.last ? playWhen(one.last) : ""}</span>` });
-  const note = history.mostPlayed.length ? "" : `<p class="hist-note">${t("Counts are the scores osu!lazer kept on this computer.")} ${loggedIn ? "" : t("Logged in, osu!'s play counts (every try, every computer) come in too.")}</p>`;
+  const note = history.mostPlayed.length ? "" : `<p class="hist-note">${t("This counts the scores that osu!lazer still has on this computer.")} ${loggedIn ? "" : t("With an osu! login, what osu! knows counts as well: every try, on any computer.")}</p>`;
   return { rows: list, html: note + list.map(row).join("") };
 }

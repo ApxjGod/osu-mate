@@ -116,7 +116,7 @@ export class SkinPick {
   private menu(anchor: HTMLElement): void {
     const { skins, selected } = this.list;
     if (!skins.length) {
-      openMenu(anchor, [{ group: "Skins" }, { label: t("Import your lazer library to see its skins"), disabled: true }], { minWidth: 300 });
+      openMenu(anchor, [{ group: "Skins" }, { label: t("The skins from lazer are here after an import"), disabled: true }], { minWidth: 300 });
       return;
     }
     const now = this.entry.id;

@@ -177,7 +177,7 @@ export class TrainingView {
     const streak = streakOf(kept("daily"), Date.now());
     const d = c.daily;
     const done = d && c.rows.some((r) => isOn(r, d.map.id) && !r.play.failed && r.play.acc >= d.acc && new Date(r.play.date).toDateString() === new Date().toDateString());
-    const why = d?.trait ? t("Because {what} are where you lose the most accuracy.", { what: lower(traitName(d.trait)) }) : t("A map around your level.");
+    const why = d?.trait ? t("This costs you the most accuracy: {what}.", { what: lower(traitName(d.trait)) }) : t("A map around your level.");
     const plan = this.planHtml(c);
     const near = almost(c.rows, c.tries, mapOfTry, c.mode).slice(0, 12);
     return `${sourceNote(c.source)}

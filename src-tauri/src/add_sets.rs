@@ -126,7 +126,7 @@ pub fn add(state: &AppState, links: &[String], into_stable: bool, stop: &AtomicB
         if title.is_some() {
             report.skipped(*wanted, title, "Already in your library");
         } else if waiting {
-            report.skipped(*wanted, None, "Already waiting in osu!stable's Songs folder");
+            report.skipped(*wanted, None, "It's in the Songs folder of osu!stable already");
         } else {
             return true;
         }
@@ -335,9 +335,9 @@ impl Game {
     fn find(state: &AppState, stable: bool) -> Result<Game> {
         if stable {
             if !state.settings().stable_import {
-                return Err(Error::known("stable-import-off", "Importing into osu!stable is turned off (Settings › osu!stable)."));
+                return Err(Error::known("stable-import-off", "To import into osu!stable, first allow it under Settings › osu!stable."));
             }
-            let stable = state.stable().ok_or_else(|| Error::known("stable-not-found", "osu!stable wasn't found. Pick its folder in Settings."))?;
+            let stable = state.stable().ok_or_else(|| Error::known("stable-not-found", "osu!mate doesn't know where osu!stable is. Pick its folder in Settings."))?;
             return Ok(Game::Stable { songs: stable.songs.into() });
         }
         let storage = state.need_storage()?;

@@ -28,7 +28,7 @@ export function collectionsPage(page: Page): void {
     const count = ownCollections().length;
     own.set({
       about: count
-        ? tn(count, "osu!mate's collection into osu!lazer's (it updates the lazer collection it went into before, or the one with its name), or as a collection.db for osu!stable and Collection Manager. Single ones: right-click them in the sidebar.", "All {n} of osu!mate's collections into osu!lazer's (each one updates the lazer collection it went into before, or the one with its name), or as a collection.db for osu!stable and Collection Manager. Single ones: right-click them in the sidebar.")
+        ? tn(count, "Puts your collection from osu!mate into osu!lazer, or into a collection.db for osu!stable and Collection Manager. If lazer already has it, or one with that name, that one is updated. For a single one, right-click it in the sidebar.", "Puts all {n} collections from osu!mate into osu!lazer, or into a collection.db for osu!stable and Collection Manager. Those that lazer already has, or that are called the same there, are updated. For a single one, right-click it in the sidebar.")
         : t("Make a collection in the sidebar first."),
       controls: [
         button(t("Save collection.db…"), () => saveCollectionDb(ownCollections()), { picture: "download", off: !count }),

@@ -65,7 +65,7 @@ fn search_of(db: &Connection, id: &str) -> Result<Option<String>> {
 fn must_be_picked(db: &Connection, id: &str) -> Result<()> {
     match search_of(db, id)? {
         None => Ok(()),
-        Some(_) => Err(Error::known("smart-collection", "A smart collection fills itself from its search.")),
+        Some(_) => Err(Error::known("smart-collection", "You can't add maps to a smart collection, its search does that.")),
     }
 }
 
@@ -167,7 +167,7 @@ pub fn create_smart(db: &Connection, name: &str, search: &str) -> Result<String>
 
 pub fn set_query(db: &Connection, id: &str, search: &str) -> Result<()> {
     let changed = db.execute("UPDATE collections SET query = ?1 WHERE id = ?2 AND query IS NOT NULL", [check_search(search)?, id])?;
-    if changed == 1 { Ok(()) } else { Err(Error::known("no-collection", "That smart collection doesn't exist any more.")) }
+    if changed == 1 { Ok(()) } else { Err(Error::known("no-collection", "This smart collection is gone.")) }
 }
 
 /// An own copy of a collection from one of the games.

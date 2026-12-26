@@ -100,7 +100,7 @@ export const importTarget = (): Place => (stableAllowed() ? place : "lazer");
 export async function chooseImportTarget(to: Place): Promise<boolean> {
   if (to === "stable" && place !== to && !warned) {
     warned = await uiConfirm(
-      t("The sets go into osu!stable's Songs folder, and stable imports them with its own code the next time it starts. This is the one place osu!mate writes into stable's files; it can't check or undo stable's import."),
+      t("osu!stable finds the sets in its Songs folder when it starts, and adds them itself. osu!mate writes nothing else into stable, and it can neither check what stable does with them nor take it back."),
       { title: t("Import into osu!stable?"), confirmLabel: t("Into osu!stable"), danger: true },
     );
     if (!warned) return false;
@@ -192,8 +192,8 @@ async function finish({ to }: Batch, { imported, failed, stopped }: ImportSummar
   if (stopped) toast(t("Import stopped: {error}", { error: stopped }), { kind: "danger", timeout: 6000 });
   else if (imported || failed) {
     const good = to === "stable"
-      ? tn(imported, "{n} set put into osu!stable's Songs folder", "{n} sets put into osu!stable's Songs folder")
-      : tn(imported, "{n} set imported into osu!lazer", "{n} sets imported into osu!lazer");
+      ? tn(imported, "{n} set waits in the Songs folder of osu!stable", "{n} sets wait in the Songs folder of osu!stable")
+      : tn(imported, "osu!lazer has {n} new set", "osu!lazer has {n} new sets");
     const text = [imported && good, failed && t("{n} failed", { n: num(failed) })].filter(Boolean).join(", ");
     toast(text, { kind: imported ? "success" : "danger", timeout: 4200 });
     tell(text);

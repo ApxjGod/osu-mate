@@ -74,6 +74,6 @@ function fromPlays(plays: Play[], ever: number | null): string[] {
     figure(t("Plays"), num(ever ?? plays.length), ever === null ? since : t("osu! profile total · {n} score records available", { n: known })),
     figure(t("Difficulties"), num(maps.size), t("{n} in your library", { n: num([...maps.values()].filter(Boolean).length) })),
     figure(t("Days with recorded scores"), num(countByDay(plays).size), t("Based on {n} available score records", { n: known })),
-    figure(t("Accuracy"), passes.length ? pct(accuracy) : "–", passes.length ? tn(passes.length, "average of the last {n} pass", "average of the last {n} passes") : t("no passes yet")),
+    figure(t("Accuracy"), passes.length ? pct(accuracy) : "–", passes.length ? tn(passes.length, "in your last pass ({n})", "on average in your last {n} passes") : t("no passes yet")),
   ];
 }

@@ -121,7 +121,7 @@ export class HistoryView {
       return;
     }
     if (!history.plays.length) {
-      body.innerHTML = empty("clock", t("No plays yet"), `${t("Your plays in osu!lazer show up here after the next library update.")} ${this.account ? "" : t("Log in with osu! to bring in your scores from other computers too.")}`);
+      body.innerHTML = empty("clock", t("No plays yet"), `${t("What you play in osu!lazer appears here when the library is updated the next time.")} ${this.account ? "" : t("With an osu! login, the scores from your other computers come here as well.")}`);
       return;
     }
     const { plays } = this;
@@ -216,7 +216,7 @@ export class HistoryView {
     const result = await syncHistory();
     if (result.ok) {
       const { added } = result.summary;
-      toast(added ? tn(added, "{n} new score from osu!", "{n} new scores from osu!") : t("Up to date with osu!"), { kind: "success" });
+      toast(added ? tn(added, "{n} score came in from osu!", "{n} scores came in from osu!") : t("Up to date with osu!"), { kind: "success" });
       return;
     }
     toast(t("Couldn't sync with osu!: {error}", { error: result.error.message }), { kind: "danger", timeout: 6000 });

@@ -44,7 +44,7 @@ async function copyForBot(pool: Pool): Promise<void> {
   const count = text.split("\n").length;
   await copyText(text, left.length
     ? t("{maps} copied, without {slots}: osu! doesn't have those.", { maps: tn(count, "{n} map", "{n} maps"), slots: left.join(", ") })
-    : tn(count, "{n} map copied for the RPRO bot", "{n} maps copied for the RPRO bot"));
+    : tn(count, "Copied {n} map for the RPRO bot", "Copied {n} maps for the RPRO bot"));
 }
 
 export const shareMenu = (pool: Pool): MenuEntry[] => [

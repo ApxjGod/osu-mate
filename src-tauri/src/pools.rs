@@ -135,7 +135,7 @@ fn tidy_categories(typed: &[Category]) -> Result<Vec<Category>> {
         tidy.push(Category { code, count: *count, mods: tidy_mods(mods) });
     }
     if tidy.is_empty() || tidy.len() > 12 {
-        return Err(Error::known("bad-slots", "Those kinds of slot don't work: one to four letters each, all different, up to 16 slots of each."));
+        return Err(Error::known("bad-slots", "The names of slots have one to four letters, no two are the same, and there are at most 16 of each."));
     }
     Ok(tidy)
 }
@@ -216,7 +216,7 @@ pub fn list(db: &Connection) -> Result<Vec<Pool>> {
 /// An empty one, after the others. Says its id.
 pub fn create(db: &Connection, name: &str, mode: i64, keys: Option<i64>, categories: &[Category]) -> Result<String> {
     if !(0..4).contains(&mode) {
-        return Err(Error::known("bad-mode", "A pool is for osu!, osu!taiko, osu!catch or osu!mania."));
+        return Err(Error::known("bad-mode", "A pool needs one of osu!'s four modes."));
     }
     let keys = keys.filter(|keys| mode == 3 && (1..=18).contains(keys));
     let id = entry::id();
@@ -276,14 +276,14 @@ fn no_slot() -> Error {
     Error::known("no-slot", "That pool has no such slot.")
 }
 fn other_mode() -> Error {
-    Error::known("wrong-ruleset", "This difficulty is for another ruleset than the pool.")
+    Error::known("wrong-ruleset", "The pool is for another mode than this difficulty.")
 }
 
 /// Puts one of the library's difficulties into a slot. If it's in another slot, that one is empty then.
 pub fn set_slot(db: &mut Connection, pool: &str, slot: &str, map: &str) -> Result<()> {
     let (mode, _) = check_slot(db, pool, slot)?;
     let found = db.query_row("SELECT md5, online_id, ruleset_id FROM maps WHERE id = ?1", [map], |row| <(Option<String>, Option<i64>, Option<i64>)>::try_from(row)).optional()?;
-    let (md5, online_id, its_mode) = found.ok_or_else(|| Error::known("chart-missing", "This difficulty isn't in the library anymore."))?;
+    let (md5, online_id, its_mode) = found.ok_or_else(|| Error::known("chart-missing", "The library doesn't have this difficulty any more."))?;
     let md5 = md5.filter(|md5| !md5.is_empty()).ok_or_else(|| Error::known("no-md5", "This difficulty has no hash to keep it by."))?;
     if its_mode != Some(mode) {
         return Err(other_mode());
@@ -298,7 +298,7 @@ pub fn set_online(db: &mut Connection, pool: &str, slot: &str, md5: &str, online
         return Err(other_mode());
     }
     if mode == 3 && keys.is_some_and(|keys| keys != online.keys) {
-        return Err(Error::known("wrong-keys", "This difficulty has another key count than the pool."));
+        return Err(Error::known("wrong-keys", "The pool is for another number of keys."));
     }
     put(db, pool, slot, md5, Some(online.beatmap_id), Some(online))
 }
@@ -358,7 +358,7 @@ pub fn online_chart(folder: &Path, beatmap: i64, md5: Option<&str>) -> Result<(S
     if let Some((its, text)) = kept.filter(|(its, _)| md5.is_none_or(|md5| md5.eq_ignore_ascii_case(its))) {
         return Ok((text, its));
     }
-    let text = download_chart(&chart_agent(), beatmap, 0)?.ok_or_else(|| Error::known("not-on-mirrors", "No mirror has this difficulty. Is the link right?"))?;
+    let text = download_chart(&chart_agent(), beatmap, 0)?.ok_or_else(|| Error::known("not-on-mirrors", "None of the mirrors knows this difficulty. Check the link again."))?;
     fs::create_dir_all(folder)?;
     fs::write(file, &text)?;
     let md5 = md5_of(&text);

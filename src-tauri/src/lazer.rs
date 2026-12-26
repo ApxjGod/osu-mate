@@ -39,7 +39,7 @@ pub fn windowless(program: &mut Command) -> &mut Command {
 fn start(arguments: &[&OsStr]) -> Result<Child> {
     let helper = std::env::current_exe()?.with_file_name(format!("osu-mate-reader{}", std::env::consts::EXE_SUFFIX));
     if !helper.is_file() {
-        return Err(Error::known("sidecar-missing", format!("The lazer reader is missing ({}). Run `npm run sidecar`.", helper.display())));
+        return Err(Error::known("sidecar-missing", format!("The part that reads lazer isn't there ({}). `npm run sidecar` builds it.", helper.display())));
     }
     let mut command = Command::new(helper);
     command.args(arguments).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -70,7 +70,7 @@ fn failure(complaints: &str) -> Error {
     match code {
         "unsupported-format" => Error::known("lazer-format", message),
         "not-found" => Error::known("lazer-not-found", message),
-        _ => Error::known("lazer-read-failed", format!("Reading lazer's database failed: {message}")),
+        _ => Error::known("lazer-read-failed", format!("lazer's database can't be read: {message}")),
     }
 }
 
@@ -250,7 +250,7 @@ pub fn import(conn: &mut Connection, file: &Path, install: &LazerInstall) -> Res
     let export: Export = serde_json::from_slice(&std::fs::read(file)?)?;
     if export.format != FORMAT {
         let format = export.format;
-        return Err(Error::known("lazer-read-failed", format!("Unexpected export format {format} (expected {FORMAT})")));
+        return Err(Error::known("lazer-read-failed", format!("The export has the format {format}, but it should be {FORMAT}")));
     }
     let tx = conn.transaction()?;
     // the same tables have osu!stable's, whose scores begin with "st-"

@@ -138,7 +138,7 @@ impl AppState {
     }
     /// The same for what can't be done without lazer.
     pub fn need_storage(&self) -> Result<PathBuf> {
-        self.storage().ok_or_else(|| Error::known("lazer-not-found", "osu!lazer's data folder wasn't found. Pick it in Settings."))
+        self.storage().ok_or_else(|| Error::known("lazer-not-found", "osu!mate doesn't know where osu!lazer's files are. Pick the folder in Settings."))
     }
     /// Where the library's files are.
     pub fn files(&self) -> Files {
@@ -198,7 +198,7 @@ impl AppState {
             match self.comparing.try_lock() {
                 Ok(free) => break free,
                 Err(TryLockError::Poisoned(broken)) => break broken.into_inner(),
-                Err(TryLockError::WouldBlock) if Instant::now() > late => return Err(Error::known("busy", "Another comparison is still stopping; try again in a moment.")),
+                Err(TryLockError::WouldBlock) if Instant::now() > late => return Err(Error::known("busy", "The last comparison isn't over yet, wait a moment.")),
                 Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(50)),
             }
         };

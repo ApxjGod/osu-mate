@@ -97,7 +97,7 @@ struct Chart<'a> {
 pub fn for_map(conn: &Connection, files: &Files, id: &str) -> Result<Sounds> {
     const FIND: &str = "SELECT maps.hash, sets.sounds FROM maps JOIN sets ON sets.id = maps.set_id WHERE maps.id = ?";
     let found: Option<(Option<String>, String)> = conn.query_row(FIND, [id], |row| row.try_into()).optional()?;
-    let (key, sounds) = found.ok_or_else(|| Error::known("chart-missing", "This difficulty isn't in the library anymore."))?;
+    let (key, sounds) = found.ok_or_else(|| Error::known("chart-missing", "The library doesn't have this difficulty any more."))?;
     let osu = crate::charts::read(files, &key.unwrap_or_default())?;
     let set = SetFiles::stored(&sounds);
     let osb = set.storyboard().and_then(|key| files.read(key));

@@ -80,9 +80,9 @@ pub fn set_of_beatmap(beatmap: u32) -> Result<u32> {
         }
     }
     Err(if why.iter().all(|(_, reason)| reason == "404") {
-        Error::known("not-found", format!("Beatmap {beatmap} wasn't found on the mirrors"))
+        Error::known("not-found", format!("No mirror knows the beatmap {beatmap}"))
     } else {
-        Error::known("download-failed", format!("Couldn't find beatmap {beatmap}'s set ({why})", why = in_words(why)))
+        Error::known("download-failed", format!("No mirror said which set the beatmap {beatmap} is from ({why})", why = in_words(why)))
     })
 }
 
@@ -260,7 +260,7 @@ pub fn download_set(set: u32, folder: &Path, pool: &Pool, mut go_on: impl FnMut(
     while let Some(opens) = pool.opens(&asked) {
         let Some(at) = pool.take(&asked) else {
             if opens > *waiting.get_or_insert_with(Instant::now) + PATIENCE {
-                return Err(Error::known("rate-limited", format!("The mirrors are busy for a while (rate limits); try this set again later ({why})", why = in_words(&asked))));
+                return Err(Error::known("rate-limited", format!("The mirrors allow no more downloads for now, so this set has to wait until later ({why})", why = in_words(&asked))));
             }
             if !go_on(Progress::Waiting(opens)) {
                 return Err(cancelled());
@@ -295,7 +295,7 @@ pub fn download_set(set: u32, folder: &Path, pool: &Pool, mut go_on: impl FnMut(
     Err(if asked.iter().all(|asked| asked.hasnt && !asked.why.starts_with("sent ")) {
         Error::known("not-found", format!("No download mirror has this set ({why})"))
     } else {
-        Error::known("download-failed", format!("No download mirror could deliver this set ({why})"))
+        Error::known("download-failed", format!("The download of this set failed on every mirror ({why})"))
     })
 }
 
@@ -426,7 +426,7 @@ pub fn download_chart(agent: &ureq::Agent, beatmap: i64, first: usize) -> Result
     if why.is_empty() {
         return Ok(None);
     }
-    Err(Error::known("download-failed", format!("Couldn't get difficulty {beatmap} ({why})", why = in_words(why))))
+    Err(Error::known("download-failed", format!("The difficulty {beatmap} didn't download ({why})", why = in_words(why))))
 }
 
 #[cfg(test)]

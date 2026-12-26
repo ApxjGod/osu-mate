@@ -60,7 +60,7 @@ export function offerHtml(has: Owned, set: number): string {
   const failed = state?.stage === "error";
   const about = failed ? t("Failed: {error}. Again?", { error: state.message ? fromRust(state.message) : t("unknown") })
     : !takes() ? whyNot()
-    : importTarget() === "stable" ? t("Download it into osu!stable's Songs folder") : t("Download it and put it into osu!lazer");
+    : importTarget() === "stable" ? t("Get it into the Songs folder of osu!stable") : t("Download it and put it into osu!lazer");
   return `<button class="btn btn-sm${failed ? " failed" : ""}" type="button" data-do="add"${takes() ? "" : " disabled"} data-tip="${esc(about)}">${icon(failed ? "refresh" : "download")}<span>${failed ? t("Again") : t("Add")}</span></button>`;
 }
 
