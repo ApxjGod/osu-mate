@@ -1,5 +1,7 @@
+# the same line ends everywhere
 * text=auto eol=lf
-*.png binary
-*.ico binary
+
 *.icns binary
+*.ico binary
+*.png binary
 *.woff2 binary

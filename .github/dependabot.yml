@@ -1,18 +1,6 @@
-# Dependabot: weekly update PRs for the Actions (pinned to commits), npm and Cargo, and security
-# alerts for all of them.
+# Once a week GitHub looks for newer versions of what osu!mate is made with, and opens a pull request for each.
 version: 2
 updates:
-  - package-ecosystem: github-actions
-    directory: /
-    schedule:
-      interval: weekly
-  - package-ecosystem: npm
-    directory: /
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-  - package-ecosystem: cargo
-    directory: /src-tauri
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
+  - { package-ecosystem: npm, directory: /, schedule: { interval: weekly }, open-pull-requests-limit: 5 }
+  - { package-ecosystem: cargo, directory: /src-tauri, schedule: { interval: weekly }, open-pull-requests-limit: 5 }
+  - { package-ecosystem: github-actions, directory: /, schedule: { interval: weekly } }

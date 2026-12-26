@@ -2,8 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <!-- the heart rate monitor (src/heart.rs): macOS asks before Bluetooth is used, with this -->
+  <!-- macOS shows this when it asks whether osu!mate may use Bluetooth -->
   <key>NSBluetoothAlwaysUsageDescription</key>
-  <string>osu!mate connects to your heart rate monitor to keep your pulse with each try.</string>
+  <string>For your heart rate monitor: osu!mate shows your pulse and remembers it for each play.</string>
 </dict>
 </plist>

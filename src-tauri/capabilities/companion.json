@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "companion",
-  "description": "The osu!mate companion window, moving and closing itself",
+  "description": "What the companion may do: move and close itself",
   "windows": [
     "companion"
   ],

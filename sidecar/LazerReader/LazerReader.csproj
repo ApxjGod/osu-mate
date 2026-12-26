@@ -1,38 +1,31 @@
 <Project Sdk="Microsoft.NET.Sdk">
-
-  <!--
-    osu-mate-reader: reads osu!lazer's client.realm (a copy of it) in dynamic, read-only mode and
-    writes the parts osu!mate needs as one JSON document. Bundled with the app as a Tauri sidecar.
-    Keep the Realm version in step with osu!lazer's, otherwise the file format may not match.
-  -->
+  <!-- Reads a copy of osu!lazer's database and writes what osu!mate needs as JSON. -->
   <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <TargetFramework>net8.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
     <AssemblyName>osu-mate-reader</AssemblyName>
     <RootNamespace>LazerReader</RootNamespace>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
     <InvariantGlobalization>true</InvariantGlobalization>
-    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <DebugType>none</DebugType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
-  <!-- Single self-contained exe (~13 MB). Partial trimming is verified to produce byte-identical
-       exports; "full" trimming strips Realm's dynamic accessors. -->
+  <!-- One file that needs no .NET on the computer, with what isn't used cut off. More than "partial" cuts off
+       what Realm finds by name; the warnings are about such things in Realm, too. -->
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
     <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
-    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <PublishTrimmed>true</PublishTrimmed>
     <TrimMode>partial</TrimMode>
-    <!-- Realm/Remotion.Linq report generic IL2104 warnings; output verified identical above. -->
     <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- as new as lazer's own, or it can't open the file -->
     <PackageReference Include="Realm" Version="20.1.0" />
   </ItemGroup>
-
 </Project>

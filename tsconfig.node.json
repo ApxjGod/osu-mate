@@ -1,13 +1,5 @@
 {
-  "compilerOptions": {
-    "target": "ES2022",
-    "module": "ESNext",
-    "moduleResolution": "bundler",
-    "lib": ["ES2023"],
-    "types": ["node"],
-    "strict": true,
-    "noEmit": true,
-    "skipLibCheck": true
-  },
-  "include": ["vite.config.ts", "scripts/preview/vite.config.ts"]
+  "extends": "./tsconfig.json",
+  "include": ["vite.config.ts", "vitest.config.ts", "scripts/preview/vite.config.ts"],
+  "compilerOptions": { "lib": ["ES2023"], "types": ["node"] }
 }

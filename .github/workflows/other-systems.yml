@@ -1,0 +1,87 @@
+name: Linux and macOS
+
+# osu!mate for the systems it isn't released for. Started by hand under Actions; what it built can be
+# downloaded there for two weeks.
+on: workflow_dispatch
+
+permissions: { contents: read }
+
+concurrency:
+  group: other-systems-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  LINUX_PACKAGES: >-
+    libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev
+    pkg-config patchelf file
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # an old Ubuntu: what's built there also runs on newer systems, but not the other way round
+          - { name: Linux, system: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { name: Mac (Apple Silicon), system: macos-15, target: aarch64-apple-darwin }
+          - { name: Mac (Intel), system: macos-15, target: x86_64-apple-darwin }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - &packages
+        name: Packages
+        if: runner.os == 'Linux'
+        timeout-minutes: 15
+        run: sudo apt-get update && sudo apt-get install -y -o Acquire::Retries=5 -o Acquire::http::Timeout=20 $LINUX_PACKAGES
+      - uses: ./.github/actions/tools
+        with:
+          target: ${{ matrix.target }}
+          cache: ${{ matrix.target }}
+      - run: npm run sidecar -- --target ${{ matrix.target }}
+      - run: npm run tauri -- build --target ${{ matrix.target }}
+        env:
+          OSU_MATE_OAUTH_API_URL: ${{ vars.OSU_MATE_OAUTH_API_URL }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: osu-mate-${{ matrix.target }}
+          path: |
+            src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
+            src-tauri/target/${{ matrix.target }}/release/bundle/deb/*.deb
+            src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 14
+
+  # Adds a map to a real osu!lazer, and looks whether it's there. That's on a computer of its own, so nothing
+  # of the game can end up in the builds.
+  lazer:
+    name: Adds maps to lazer (${{ matrix.name }})
+    runs-on: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, system: ubuntu-22.04, game: osu.AppImage }
+          - { name: Mac, system: macos-15, game: osu.app.Apple.Silicon.zip }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - *packages
+      - uses: ./.github/actions/tools
+        with: { cache: lazer }
+      - run: npm run sidecar
+      - run: npx vite build
+      - name: Get osu!lazer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GAME: ${{ matrix.game }}
+        run: |
+          mkdir -p ~/Applications
+          gh release download --repo ppy/osu --pattern "$GAME" --dir game
+          case "$GAME" in
+            *.zip) ditto -x -k "game/$GAME" ~/Applications ;;
+            *) install -m 755 "game/$GAME" ~/Applications/ ;;
+          esac
+      - run: cargo test --lib lazer_verify::a_new_library -- --ignored --exact --nocapture
+        working-directory: src-tauri

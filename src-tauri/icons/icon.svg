@@ -1,20 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <rect x="48" y="48" width="928" height="928" rx="208" fill="#16151c"/>
-  <!-- four lanes -->
-  <g fill="#ffffff" opacity=".055">
-    <rect x="216" y="176" width="130" height="672" rx="28"/>
-    <rect x="370" y="176" width="130" height="672" rx="28"/>
-    <rect x="524" y="176" width="130" height="672" rx="28"/>
-    <rect x="678" y="176" width="130" height="672" rx="28"/>
-  </g>
-  <!-- judgement line -->
-  <rect x="200" y="752" width="624" height="10" rx="5" fill="#ffffff" opacity=".28"/>
-  <!-- a staircase into a long note -->
-  <g fill="#8b7cff">
-    <rect x="224" y="648" width="114" height="58" rx="22"/>
-    <rect x="378" y="528" width="114" height="58" rx="22"/>
-    <rect x="532" y="408" width="114" height="58" rx="22"/>
-    <rect x="686" y="196" width="114" height="150" rx="26" opacity=".42"/>
-    <rect x="686" y="288" width="114" height="58" rx="22"/>
-  </g>
+  <!-- Two hit circles that share a part: you and your mate. `npx tauri icon src-tauri/icons/icon.svg` makes the other sizes. -->
+  <defs>
+    <linearGradient id="back" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2a2150"/>
+      <stop offset="1" stop-color="#120e22"/>
+    </linearGradient>
+    <linearGradient id="you" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a99cff"/>
+      <stop offset="1" stop-color="#6f5cff"/>
+    </linearGradient>
+    <linearGradient id="mate" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff9ccb"/>
+      <stop offset="1" stop-color="#ff5c9e"/>
+    </linearGradient>
+    <clipPath id="shared"><circle cx="398" cy="512" r="226"/></clipPath>
+  </defs>
+  <rect x="40" y="40" width="944" height="944" rx="232" fill="url(#back)"/>
+  <circle cx="626" cy="512" r="226" fill="url(#mate)"/>
+  <circle cx="398" cy="512" r="226" fill="url(#you)"/>
+  <circle cx="626" cy="512" r="226" fill="#fff" clip-path="url(#shared)"/>
 </svg>

@@ -1,5 +1,4 @@
+/* test-setup.ts: runs before every file of tests. They compare English texts, whatever language the computer has. */
 import { vi } from "vitest";
 
-// English text assertions must not depend on the developer's system language.
-// German dictionary completeness is covered separately by i18n.test.ts.
-vi.stubGlobal("navigator", { language: "en-GB" });
+vi.stubGlobal("navigator", { language: "en" });
