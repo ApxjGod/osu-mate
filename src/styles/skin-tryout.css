@@ -1,0 +1,34 @@
+/* A community skin on the playfield (views/skin-tryout.ts) */
+.skin-try-panel { display: flex; flex-direction: column; width: min(1180px, 100%, calc((100vh - 300px) * 1.7)); min-width: min(720px, 100%); overflow: hidden; scrollbar-gutter: auto; outline: none; }
+.skin-try-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; }
+.skin-try-step { display: flex; gap: 2px; }
+.skin-try-who { flex: 1; min-width: 0; padding-left: 4px; }
+.skin-try-who h2 { font-size: var(--fs-16); font-weight: 700; }
+.skin-try-who :is(h2, span), .skin-try-song > :is(b, span) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skin-try-sub { font-size: var(--fs-12); color: var(--t3); }
+.skin-try-head .active .ic { color: var(--accent-ink); }
+
+.skin-try-stage { position: relative; flex: 0 1 auto; aspect-ratio: 16 / 9; min-height: 0; overflow: hidden; background: #000; }
+.skin-try-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .22; }
+.skin-try-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.skin-try-note { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; background: rgba(0, 0, 0, .5); color: rgba(255, 255, 255, .86); font-size: var(--fs-13); text-align: center; animation: backdrop-in .25s var(--ease-std); }
+.skin-try-note[hidden] { display: none; }
+.skin-try-note img { max-width: 100%; max-height: calc(100% - 40px); min-height: 0; object-fit: contain; border-radius: var(--r-lg); }
+.skin-try-note.busy { background: rgba(0, 0, 0, .25); }
+
+.skin-try-foot { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+.skin-try-play .ic-pause, .skin-try.playing .skin-try-play .ic-play { display: none; }
+.skin-try.playing .skin-try-play .ic-pause { display: block; }
+.skin-try-song { flex: 1 1 220px; min-width: 0; font-size: var(--fs-13); line-height: 1.5; }
+.skin-try-song b { font-weight: 600; }
+.skin-try-song > span { font-size: var(--fs-12); color: var(--t3); }
+.skin-try-song .sr-chip { display: inline-flex; }
+.skin-try-foot > .skin-try-seek { flex: 1 1 240px; width: auto; }
+.skin-try-time { flex: none; font-size: var(--fs-12); color: var(--t3); }
+
+/* the pieces it's made of */
+.skin-try-pieces { display: flex; gap: 6px; height: 72px; padding: 0 14px 14px; overflow: hidden; }
+.skin-try-pieces span { display: grid; place-items: center; flex: 1 1 0; min-width: 0; max-width: 76px; border-radius: var(--r-md); background: rgba(0, 0, 0, .38); animation: rise-in .4s var(--ease-soft) backwards; }
+.skin-try-pieces img { max-width: calc(100% - 12px); max-height: 44px; object-fit: contain; }
+@keyframes rise-in { from { opacity: 0; transform: translateY(10px); } }
+:root.reduce-motion .skin-try-pieces span { animation: none; }

@@ -1,0 +1,105 @@
+/* settings.css: the list of the settings' pages and the rows on them. Rows after each other are one card. */
+.settings-view { container: settings / inline-size; }
+.settings { display: grid; grid-template: "head head" auto "nav pages" 1fr / 216px minmax(0, 780px); gap: 0 40px; padding-bottom: 40px; }
+.settings > .view-head { grid-area: head; }
+.settings-nav { grid-area: nav; position: sticky; z-index: 2; top: 16px; display: grid; gap: 14px; align-self: start; }
+.settings-pages { grid-area: pages; min-width: 0; }
+
+/* ---------- The list ---------- */
+.settings-search { display: flex; align-items: center; gap: 9px; height: 38px; padding: 0 13px; border-radius: var(--r-full); background: var(--fill-subtle); color: var(--t3); transition: background .15s, box-shadow .2s; }
+.settings-search:is(:hover, :focus-within) { background: var(--fill-mod); }
+.settings-search:focus-within { box-shadow: 0 0 0 1.5px var(--accent-line); color: var(--accent-ink); }
+.settings-search .ic { width: 16px; height: 16px; }
+.settings-search input[type="search"] { flex: 1; min-width: 0; height: 100%; padding: 0; border-radius: 0; background: none; box-shadow: none; font-size: var(--fs-13); }
+.settings-list { display: grid; gap: 2px; }
+.settings-list > button { display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 13px; border-radius: var(--r-full); color: var(--t2); font-size: var(--fs-13); font-weight: 550; text-align: left; white-space: nowrap; transition: background .2s, color .15s, opacity .2s, padding .4s var(--ease-soft); }
+.settings-list > button:hover { background: var(--fill-subtle); color: var(--t1); }
+.settings-list .ic { width: 18px; height: 18px; transition: scale .4s var(--ease-spring); }
+.settings-list span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.settings-list small { color: var(--accent-ink); font-size: var(--fs-11); font-weight: 700; }
+.settings:not(.searching) .settings-list > .active { padding-left: 18px; background: var(--accent-soft); color: var(--accent-ink); }
+.settings:not(.searching) .settings-list > .active .ic { scale: 1.12; }
+.settings-list > .none { opacity: .35; }
+
+/* ---------- A page ---------- */
+.settings-section { display: none; }
+.settings:not(.searching) .settings-section.on { display: block; }
+.settings:not(.searching) .settings-section.on > * { animation: rise-in .42s var(--ease-out) backwards; }
+.settings:not(.searching) .settings-section.on > :nth-child(2) { animation-delay: 30ms; }
+.settings:not(.searching) .settings-section.on > :nth-child(3) { animation-delay: 60ms; }
+.settings:not(.searching) .settings-section.on > :nth-child(n + 4) { animation-delay: 90ms; }
+.settings-title { margin: 4px 0 16px 4px; font-size: var(--fs-20); font-weight: 750; letter-spacing: -.02em; }
+.settings-sub { margin: 28px 0 10px 6px; }
+.settings-title + .settings-sub { margin-top: 0; }
+.settings-empty { padding: 40px 6px; color: var(--t3); font-size: var(--fs-13); }
+
+/* ---------- A row ---------- */
+.setting-row { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 14px 24px; min-height: 66px; padding: 14px 20px; background: color-mix(in srgb, var(--surface-1) 86%, transparent); }
+.setting-row { border-radius: var(--r-2xl); transition: background .2s, opacity .25s; }
+.setting-row:hover { background: var(--surface-1); }
+.setting-row:has(+ .setting-row:not([hidden]), + .setting-row[hidden] + .setting-row:not([hidden]), + .setting-row[hidden] + .setting-row[hidden] + .setting-row:not([hidden]), + .setting-row[hidden] + .setting-row[hidden] + .setting-row[hidden] + .setting-row:not([hidden])) { border-end-start-radius: 0; border-end-end-radius: 0; }
+.setting-row + .setting-row { border-start-start-radius: 0; border-start-end-radius: 0; box-shadow: inset 0 1px var(--stroke-dim); }
+.setting-row[data-off] { opacity: .45; }
+.setting-text { flex: 1; min-width: 0; }
+.setting-title { font-size: var(--fs-13); font-weight: 650; }
+.setting-desc { max-width: 62ch; margin-top: 3px; color: var(--t3); font-size: var(--fs-12); line-height: 1.5; text-wrap: pretty; }
+.setting-desc:empty { display: none; }
+.setting-row > :is(.btn, .seg-pill, input, .setting-actions, .setting-range) { flex: none; }
+.setting-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; max-width: 60%; }
+.setting-path { color: var(--t2); font: var(--fs-11) / 1.5 "Cascadia Code", Consolas, ui-monospace, monospace; overflow-wrap: anywhere; user-select: text; }
+.setting-range { display: flex; align-items: center; gap: 12px; }
+.setting-range > input { width: 180px; }
+.setting-range > b { min-width: 46px; color: var(--t2); font-size: var(--fs-13); font-weight: 650; text-align: right; }
+.is-missing { color: var(--warning); }
+.is-good { color: var(--success); font-weight: 600; }
+.is-good::before { display: inline-block; width: 7px; height: 7px; margin-right: 6px; content: ""; border-radius: 50%; background: currentColor; vertical-align: 1px; }
+
+/* ---------- What single rows have ---------- */
+.account-avatar { position: relative; display: grid; place-items: center; flex: none; width: 46px; height: 46px; overflow: hidden; border-radius: 50%; background: var(--accent-soft); color: var(--accent-ink); font-size: var(--fs-16); font-weight: 700; }
+.account-avatar img { position: absolute; width: 100%; height: 100%; object-fit: cover; animation: fade-in .3s; }
+
+.swatches { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 11px; }
+.swatches > .swatch { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: var(--c); cursor: pointer; transition: scale .35s var(--ease-spring), box-shadow .2s; }
+.swatches > .swatch:hover { scale: 1.16; }
+.swatches > .swatch.active { box-shadow: 0 0 0 3px var(--surface-1), 0 0 0 5px var(--c); }
+.swatches > .swatch-own { background: conic-gradient(#ff6b6b, #ffd166, #6ee7a0, #5cc8ff, #a78bfa, #ff7ab8, #ff6b6b); appearance: none; }
+.swatches > .swatch-own.active { background: var(--c); }
+.swatch-own::-webkit-color-swatch-wrapper { display: none; }
+
+.heart-now svg { display: inline-block; width: 13px; height: 13px; margin-right: 4px; color: var(--danger); vertical-align: -2px; }
+.heart-found { display: flex; flex-wrap: wrap; gap: 6px; }
+.heart-found:not(:empty) { margin-top: 10px; }
+.heart-found > p { max-width: 62ch; color: var(--t3); font-size: var(--fs-12); line-height: 1.5; }
+.heart-device .ic { color: var(--danger); }
+.heart-device small { margin-left: 4px; color: var(--t3); }
+
+.obs-login { display: flex; gap: 8px; }
+.obs-login > input[type="number"] { width: 84px; }
+.obs-login > input[type="password"] { width: 170px; }
+.obs-scenes:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); }
+.obs-scene { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; color: var(--t2); font-size: var(--fs-12); font-weight: 600; }
+.obs-scene > .cs { max-width: 200px; }
+.obs-clips { flex-wrap: wrap; justify-content: flex-start; gap: 6px; }
+.obs-clips > .btn { margin-left: auto; }
+.cmp-set-num { width: 76px; text-align: right; }
+
+/* ---------- Searching: everything that fits, from every page ---------- */
+.settings.searching .settings-section { display: block; }
+.settings.searching .settings-section:not(.s-miss) ~ .settings-section:not(.s-miss) { margin-top: 32px; }
+.settings.searching .settings-sub { display: none; }
+.settings.searching .setting-row { margin-top: 6px; border-radius: var(--r-2xl) !important; box-shadow: none; }
+.settings .s-miss { display: none; }
+.settings.searching :is(.settings-section, .setting-row).s-miss { display: none; }
+
+/* ---------- Narrow: the list above the page ---------- */
+@container settings (max-width: 780px) {
+  .settings { grid-template: "head" auto "nav" auto "pages" 1fr / minmax(0, 1fr); row-gap: 20px; }
+  .settings-nav { position: static; }
+  .settings-list { display: flex; flex-wrap: wrap; gap: 6px; }
+  .settings-list > button { height: 32px; background: var(--fill-subtle); }
+}
+@container settings (max-width: 560px) {
+  .setting-row { flex-wrap: wrap; }
+  .setting-row:has(.setting-actions, .seg-pill, .setting-range) > .setting-text { flex-basis: 100%; }
+  .setting-actions { max-width: 100%; justify-content: flex-start; }
+}

@@ -1,0 +1,224 @@
+[
+  {
+    "version": "1.8.0",
+    "date": "2026-12-26",
+    "en": [
+      "New: osu!mate is rebuilt from the ground up, with a new icon, a fresh look for the main window, the menu, Home and the settings, and new animations.",
+      "New: Maps you don't have open inside osu!mate instead of the browser: your favourites, friends' plays, Insights, Training, tournament pools and the companion.",
+      "New: Settings has text size, high contrast and any accent colour you like.",
+      "New: The visualizer has two more styles, and Home can show your level.",
+      "New: Click Collections in the menu to fold the list away."
+    ],
+    "de": [
+      "Neu: osu!mate ist von Grund auf neu gebaut, mit neuem Icon, einem frischen Aussehen für Hauptfenster, Menü, Startseite und Einstellungen und neuen Animationen.",
+      "Neu: Maps, die du nicht hast, öffnen sich in osu!mate statt im Browser: deine Favoriten, Plays von Freunden, Einblicke, Training, Turnier-Pools und das Begleitfenster.",
+      "Neu: In den Einstellungen gibt es Textgröße, hohen Kontrast und jede Akzentfarbe, die du magst.",
+      "Neu: Der Visualizer hat zwei weitere Stile, und die Startseite kann dein Level zeigen.",
+      "Neu: Klick im Menü auf „Sammlungen“, um die Liste einzuklappen."
+    ]
+  },
+  {
+    "version": "1.7.1",
+    "date": "2026-12-25",
+    "en": [
+      "Fixed: Big imports no longer get stuck: a map waiting for a busy download site lets the others go first, and two more download sites work again.",
+      "Fixed: Maps osu!lazer adds slowly are no longer called failed: osu!mate waits for it, also while you play.",
+      "New: Maps from an osu!Collector link go into a collection with its name, which fills up as they arrive.",
+      "Fixed: Songs in Browse start right away, and Guess the song loads the next one early and swaps out any that won't play. The volume slider shows the real volume.",
+      "Fixed: Skins download in osu!mate and go straight into osu! with Add to osu!. Skins kept on other sites open their page.",
+      "New: Every friend has their own page with challenges, snipe list and latest plays, and a pasted challenge shows up with the friend who sent it."
+    ],
+    "de": [
+      "Behoben: Große Importe bleiben nicht mehr hängen: Eine Map, die auf eine ausgelastete Download-Seite wartet, lässt die anderen vor, und zwei weitere Download-Seiten funktionieren wieder.",
+      "Behoben: Maps, die osu!lazer langsam hinzufügt, gelten nicht mehr als fehlgeschlagen: osu!mate wartet darauf, auch während du spielst.",
+      "Neu: Maps aus einem osu!Collector-Link kommen in eine Sammlung mit dessen Namen, die sich füllt, sobald sie da sind.",
+      "Behoben: Songs in Entdecken starten sofort, und „Song erraten“ lädt den nächsten früh und tauscht aus, was nicht abspielt. Der Lautstärkeregler zeigt die echte Lautstärke.",
+      "Behoben: Skins werden in osu!mate heruntergeladen und kommen mit „Zu osu! hinzufügen“ direkt in osu!. Skins auf anderen Seiten öffnen ihre Seite.",
+      "Neu: Jeder Freund hat eine eigene Seite mit Challenges, Snipe-Liste und letzten Plays, und eine eingefügte Challenge erscheint beim Freund, der sie geschickt hat."
+    ]
+  },
+  {
+    "version": "1.7.0",
+    "date": "2026-12-25",
+    "en": [
+      "New: The companion window is rebuilt. It shows your last play with cover, pp and misses, your accuracy as a line, the pp and XP of the session, a goal for the day, today's challenge and a map to play next.",
+      "New: Settings has a page for the companion. Turn off the parts you don't need, choose one of three sizes and a corner, and set how see-through and how big it is.",
+      "New: The companion disappears while you play a map in osu! and comes back after it (Windows). You can turn that off.",
+      "New: The companion can remind you to take a break. This is off until you turn it on.",
+      "Changed: Practice maps in Skills fit better. They are hard because of the skill you practise, and maps from osu! no longer repeat a song.",
+      "Fixed: Choosing a mod for practice maps in Skills, or \"No mod\", now gives a full list instead of one or two maps."
+    ],
+    "de": [
+      "Neu: Das Begleitfenster ist neu gebaut. Es zeigt deinen letzten Play mit Cover, pp und Misses, deine Accuracy als Linie, pp und XP der Session, ein Ziel für den Tag, die Tagesaufgabe und eine Map als Nächstes.",
+      "Neu: Die Einstellungen haben eine Seite für das Begleitfenster. Schalte Teile aus, die du nicht brauchst, wähle eine von drei Größen und eine Ecke, und stell ein, wie durchsichtig und wie groß es ist.",
+      "Neu: Das Begleitfenster verschwindet, während du in osu! eine Map spielst, und kommt danach wieder (Windows). Das lässt sich ausschalten.",
+      "Neu: Das Begleitfenster kann dich an eine Pause erinnern. Das ist aus, bis du es einschaltest.",
+      "Geändert: Übungsmaps in Skills passen besser. Sie sind wegen der Fähigkeit schwer, die du übst, und bei Maps von osu! kommt kein Song mehr doppelt vor.",
+      "Behoben: Wählst du bei den Übungsmaps in Skills einen Mod oder „Keine Mods“, bekommst du jetzt eine volle Liste statt ein oder zwei Maps."
+    ]
+  },
+  {
+    "version": "1.6.0",
+    "date": "2026-12-25",
+    "en": [
+      "Fixed: Home scrolls again. In 1.5.20 and 1.5.21 everything below the first screen was cut off.",
+      "Fixed: History and Insights show your real play counts from osu! for every month and year. Before, they only counted the scores osu!mate had saved.",
+      "New: Training has a daily challenge, a session plan with a warm-up, courses, a play later list, map roulette, weekly bingo, a song quiz and achievements.",
+      "New: Insights shows your best time to play, how you do with each mod, where you miss, what a play would do to your pp and rank, forgotten maps and your year.",
+      "New: A level on your profile. Every map you pass gives 10 XP per star.",
+      "New: Friends, with maps where they're just ahead of you, challenge links, a weekly club and mappers to follow.",
+      "New: Suggestions come from all ranked maps on osu!, not only your library. The button \"Only my maps\" switches that on every page.",
+      "New: Try skins from Browse on the playfield before you download them, compare two of your skins, or mix your own.",
+      "New: Ctrl+K finds pages, maps, collections, settings and actions.",
+      "New: Backup and restore, notes and tags on maps, a phone page for your home network, song requests from Twitch chat, posts to your Discord channel, a compact mode and colour-blind colours.",
+      "Changed: Every page now has the Library's layout and cards, with new animations for the menu and page changes.",
+      "Changed: Skills opens on osu!standard first.",
+      "Changed: PP Maps, Profile and long lists load faster and scroll more smoothly."
+    ],
+    "de": [
+      "Behoben: Die Startseite lässt sich wieder scrollen. In 1.5.20 und 1.5.21 war alles unter dem ersten Bildschirm abgeschnitten.",
+      "Behoben: Verlauf und Einblicke zeigen deine echten Play-Zahlen von osu! für jeden Monat und jedes Jahr. Vorher zählten nur die Scores, die osu!mate gespeichert hatte.",
+      "Neu: Training mit täglicher Herausforderung, Plan für eine Session samt Aufwärmen, Kursen, einer Liste für später, Map-Roulette, wöchentlichem Bingo, Song-Quiz und Erfolgen.",
+      "Neu: Einblicke zeigen deine beste Spielzeit, wie du mit jedem Mod spielst, wo du Fehler machst, was ein Play für pp und Rang bringt, vergessene Maps und dein Jahr.",
+      "Neu: Ein Level in deinem Profil. Jede bestandene Map gibt 10 XP pro Stern.",
+      "Neu: Freunde, mit Maps, auf denen sie knapp vor dir liegen, Links für Herausforderungen, einem wöchentlichen Club und Mappern, denen du folgst.",
+      "Neu: Vorschläge kommen aus allen Ranked-Maps auf osu!, nicht nur aus deiner Bibliothek. Der Knopf \"Nur meine Maps\" stellt das auf jeder Seite um.",
+      "Neu: Probiere Skins vor dem Herunterladen auf dem Spielfeld aus, vergleiche zwei deiner Skins oder mische deinen eigenen.",
+      "Neu: Strg+K findet Seiten, Maps, Sammlungen, Einstellungen und Aktionen.",
+      "Neu: Sichern und Wiederherstellen, Notizen und Tags für Maps, eine Handy-Seite für dein Heimnetz, Songwünsche aus dem Twitch-Chat, Beiträge in deinen Discord-Kanal, ein kompakter Modus und Farben für Farbenblinde.",
+      "Geändert: Alle Seiten haben jetzt den Aufbau und die Karten der Bibliothek, dazu neue Animationen für das Menü und den Seitenwechsel.",
+      "Geändert: Skills öffnet zuerst osu!standard.",
+      "Geändert: PP Maps, Profil und lange Listen laden schneller und scrollen flüssiger."
+    ]
+  },
+  {
+    "version": "1.5.21",
+    "date": "2026-12-24",
+    "en": [
+      "New: A profile page with your osu! stats, up to 50 best performances, pinned scores, favourite beatmaps and recent plays.",
+      "New: Every osu! medal, split into unobtained and obtained. Select one to see how to get it.",
+      "New: Add beatmaps accepts osu!Collector collection links and makes the collection in osu!mate (osu!lazer only).",
+      "Changed: Navigation moved from the sidebar to a full-window menu.",
+      "Changed: PP Maps has catalog highlights and pages through every matching map.",
+      "Changed: Animations now follow only the Reduce motion setting in osu!mate, not the system's."
+    ],
+    "de": [
+      "Neu: Eine Profilseite mit deinen osu!-Statistiken, bis zu 50 besten Leistungen, angehefteten Scores, favorisierten Beatmaps und letzten Plays.",
+      "Neu: Alle osu!-Medaillen, aufgeteilt in noch nicht erhaltene und erhaltene. Wähle eine aus, um zu sehen, wie du sie bekommst.",
+      "Neu: Beim Hinzufügen von Beatmaps funktionieren jetzt Links zu osu!Collector-Sammlungen; osu!mate legt die Sammlung an (nur osu!lazer).",
+      "Geändert: Die Navigation ist von der Seitenleiste in ein fensterfüllendes Menü gewandert.",
+      "Geändert: PP Maps zeigt Katalog-Highlights und blättert durch alle passenden Maps.",
+      "Geändert: Animationen richten sich nur noch nach der Einstellung für reduzierte Bewegung in osu!mate, nicht mehr nach der des Systems."
+    ]
+  },
+  {
+    "version": "1.5.20",
+    "date": "2026-12-07",
+    "en": [
+      "Changed: Opening a map from Browse or PP Maps now opens an osu!mate detail page in the Library style. Maps already in your library open their full chart analysis directly."
+    ],
+    "de": [
+      "Geändert: Beim Öffnen einer Beatmap in Browse oder PP Maps erscheint jetzt eine osu!mate-Detailseite im Bibliotheksstil. Bereits vorhandene Beatmaps öffnen direkt ihre vollständige Chartanalyse."
+    ]
+  },
+  {
+    "version": "1.5.19",
+    "date": "2026-12-07",
+    "en": [
+      "New: PP Maps has expanded filters for pp, length, BPM, stars, AR, CS, OD, and HP, with a cover-led map layout.",
+      "Changed: Browse uses richer library-style beatmap and skin cards. Skin details show the catalog's images and playable preview."
+    ],
+    "de": [
+      "Neu: PP Maps bietet erweiterte Filter für PP, Länge, BPM, Sterne, AR, CS, OD und HP sowie ein Cover-Layout.",
+      "Geändert: Browse zeigt Beatmaps und Skins jetzt in detailreicheren Karten wie in der Bibliothek. Skin-Details enthalten die Katalogbilder und eine spielbare Vorschau."
+    ]
+  },
+  {
+    "version": "1.5.18",
+    "date": "2026-12-04",
+    "en": [
+      "Fix: Discord Rich Presence now observes tosu independently of the Follow osu! audio-sync setting. Settings explain the Discord desktop and tosu requirements."
+    ],
+    "de": [
+      "Behoben: Discord Rich Presence liest tosu jetzt unabhängig von Follow osu!. Die Einstellungen erklären nun die Voraussetzungen für Discord Desktop und tosu."
+    ]
+  },
+  {
+    "version": "1.5.17",
+    "date": "2026-12-04",
+    "en": [
+      "Fix: PP Maps now uses osu-pps' current ruleset data paths, and skin browsing handles catalog entries with no listed creator."
+    ],
+    "de": [
+      "Behoben: PP Maps verwendet jetzt die aktuellen Ruleset-Datenpfade von osu-pps, und die Skin-Suche verarbeitet Katalogeinträge ohne angegebenen Creator."
+    ]
+  },
+  {
+    "version": "1.5.16",
+    "date": "2026-12-04",
+    "en": [
+      "Fix: The app window now shows its interface immediately during startup instead of staying black if an initialization step stalls or fails. Startup errors are also shown in the app.",
+      "Fix: Local history remains compatible with cached score records, and osu!mate is no longer mistaken for osu!lazer on Linux."
+    ],
+    "de": [
+      "Behoben: Das App-Fenster zeigt die Oberfläche sofort beim Start an und bleibt nicht schwarz, wenn ein Initialisierungsschritt hängt oder fehlschlägt. Startfehler werden jetzt in der App angezeigt.",
+      "Behoben: Der lokale Verlauf bleibt mit gespeicherten Score-Einträgen kompatibel und osu!mate wird unter Linux nicht mehr mit osu!lazer verwechselt."
+    ]
+  },
+  {
+    "version": "1.5.15",
+    "date": "2026-12-04",
+    "en": [
+      "Fix: The app window now shows its interface immediately during startup instead of staying black if an initialization step stalls or fails. Startup errors are also shown in the app."
+    ],
+    "de": [
+      "Behoben: Das App-Fenster zeigt die Oberfläche sofort beim Start an und bleibt nicht schwarz, wenn ein Initialisierungsschritt hängt oder fehlschlägt. Startfehler werden jetzt in der App angezeigt."
+    ]
+  },
+  {
+    "version": "1.5.14",
+    "date": "2026-12-04",
+    "en": [
+      "Changed: Sign-in uses the osu!mate Cloudflare OAuth Worker; osu! profile and score requests go directly to osu!. Updates are served from signed GitHub Releases.",
+      "Removed: old online services, cloud score and collection sync, remote mirror-control checks, and startup telemetry. Cached score history stays on this PC.",
+      "New: Browse skins with previews and creator links, practice pp maps, use saved filters and recently viewed items, and share practice lists. Discord presence shows the current map, cover, pp, and play timer.",
+      "Changed: History separates your osu! profile play total from the score records available on this PC and from osu!. Activity days are calculated from those available score records."
+    ],
+    "de": [
+      "Geändert: Die Anmeldung läuft über den Cloudflare-OAuth-Worker von osu!mate; Profil- und Score-Anfragen gehen direkt an osu!. Updates kommen aus signierten GitHub-Releases.",
+      "Entfernt: alte Online-Dienste, Cloud-Synchronisierung von Scores und Sammlungen, entfernte Mirror-Steuerung und Start-Telemetrie. Gespeicherte Score-Verläufe bleiben auf diesem PC.",
+      "Neu: Skins mit Vorschau und Creator-Links durchstöbern, PP-Maps zum Üben finden, Filter und zuletzt angesehene Inhalte speichern und Übungslisten teilen. Discord zeigt Map, Cover, pp und Spieltimer.",
+      "Geändert: Die History zeigt die Spielanzahl aus deinem osu!-Profil getrennt von den Scores auf diesem PC und von osu!. Aktivitätstage berechnen sich aus diesen verfügbaren Score-Einträgen."
+    ]
+  },
+  {
+    "version": "1.5.13",
+    "date": "2026-12-04",
+    "en": [
+      "New: Browse community skins with image previews, creator credits and original source links; save and share your own skin collection. Browse and PP Maps remember filters and recently viewed items; Surprise me and keyboard shortcuts make discovery quicker. Practice lists copy as linked maps. Discord Rich Presence puts live pp first and shows the map cover and play timer."
+    ],
+    "de": [
+      "Neu: Durchsuche Community-Skins mit Bildvorschau, Creator-Angaben und Links zur Originalquelle; speichere und teile deine eigene Skin-Sammlung. Browse und PP Maps merken Filter und zuletzt angesehene Inhalte; Surprise me und Tastenkürzel erleichtern die Suche. Übungslisten lassen sich als verlinkte Maps kopieren. Discord Rich Presence zeigt pp zuerst, dazu das Map-Cover und den Spieltimer."
+    ]
+  },
+  {
+    "version": "1.5.12",
+    "date": "2026-12-04",
+    "en": [
+      "New: Sign in with osu! from the app. osu!mate handles OAuth through its own service, keeping the client secret off your PC and out of the app build."
+    ],
+    "de": [
+      "Neu: Melde dich direkt in der App bei osu! an. osu!mate wickelt OAuth über seinen eigenen Dienst ab. Das Client-Secret bleibt aus der App und dem Build heraus."
+    ]
+  },
+  {
+    "version": "1.5.11",
+    "date": "2026-12-03",
+    "en": [
+      "The first osu!mate: your osu!lazer and osu!stable library, plays, skills and practice in one app."
+    ],
+    "de": [
+      "Das erste osu!mate: deine Bibliothek aus osu!lazer und osu!stable, Plays, Skills und Training in einer App."
+    ]
+  }
+]

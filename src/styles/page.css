@@ -1,0 +1,54 @@
+/* page.css: what pages have in common: headings, panels, bars, and how it looks when there's nothing (yet). */
+
+.view-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 22px 0 14px; }
+.view-head-text { min-width: 0; }
+.view-title { font-size: var(--fs-22); font-weight: 700; line-height: 1.15; letter-spacing: -.025em; }
+.view-sub { margin-top: 4px; color: var(--t3); font-size: var(--fs-12); }
+.view-tools { display: flex; align-items: center; flex: none; gap: 6px; }
+.page-credit { margin-top: 26px; color: var(--t4); font-size: var(--fs-11); line-height: 1.5; }
+
+.section:not(:first-child) { margin-top: 34px; }
+.section-title { display: flex; align-items: baseline; gap: 8px; margin: 0 0 14px; font-size: var(--fs-16); font-weight: 700; letter-spacing: -.015em; }
+.section-count { color: var(--t3); font-size: var(--fs-12); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.panel { padding: 18px; border-radius: var(--r-2xl); background: var(--surface-1); }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 28px; margin: -4px 0 12px; }
+
+/* how much of something, in the colour --c */
+.bar { height: 6px; overflow: hidden; border-radius: var(--r-full); background: var(--fill-mod); }
+.bar > i { display: block; height: 100%; border-radius: inherit; background: var(--c, var(--accent)); transform-origin: left; animation: bar-grow .8s var(--ease-out) both; }
+@keyframes bar-grow { from { transform: scaleX(0); } }
+
+/* "Ranked · 7K · 180 BPM" */
+.meta-line { display: flex; flex-wrap: wrap; align-items: baseline; color: var(--t2); font-size: var(--fs-12); }
+.meta-line > :not(:first-child)::before { margin: 0 7px; content: "·"; color: var(--t4); }
+
+.img-badge { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: var(--r-full); background: rgb(0 0 0 / .52); color: #fff; font-size: var(--fs-10); font-weight: 650; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+.img-missing { background: var(--placeholder-gradient) !important; color: transparent; }
+
+.empty-state { padding: 52px 20px; color: var(--t3); font-size: var(--fs-13); text-align: center; text-wrap: balance; }
+.empty-state > .ic { width: 34px; height: 34px; margin: 0 auto 12px; color: var(--t4); }
+.skeleton { border-radius: var(--r-lg); background: linear-gradient(100deg, var(--fill-subtle) 30%, var(--fill-mod) 50%, var(--fill-subtle) 70%) 0 0 / 300% 100%; animation: shimmer 1.6s linear infinite; }
+@keyframes shimmer { from { background-position-x: 150%; } to { background-position-x: 0; } }
+
+/* what a search is asked of (ui/mine-chip.ts), and why there's nothing from the web */
+.mine-chip { flex: none; }
+.pager .mine-chip { margin-right: 6px; }
+.source-note { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; color: var(--t3); font-size: var(--fs-12); }
+
+/* what's new (views/changelog.ts) */
+.changelog { display: flex; flex-direction: column; width: 500px; max-height: min(640px, 100%); overflow: hidden; }
+.changelog-body { margin: 0 -10px; padding: 2px 10px; overflow-y: auto; }
+.version { position: relative; padding: 0 0 14px 22px; }
+.version::before { content: ""; position: absolute; top: 9px; left: 4px; width: 9px; height: 9px; border-radius: 50%; background: var(--fill-mod); transition: background .25s, box-shadow .25s; }
+.version[open]::before { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+.version:not(:last-child)::after { content: ""; position: absolute; top: 25px; bottom: -4px; left: 8px; width: 1px; background: var(--stroke-dim); }
+.version summary { display: flex; align-items: baseline; gap: 10px; padding: 3px 0; list-style: none; color: var(--t3); font-size: var(--fs-12); cursor: pointer; }
+.version summary b { color: var(--t1); font-size: var(--fs-15, 15px); }
+.version summary small { margin-left: auto; font-size: var(--fs-11); }
+.version summary:hover b { color: var(--accent-ink); }
+.version ul { display: grid; gap: 6px; margin: 6px 0 4px; padding: 0; list-style: none; color: var(--t2); font-size: var(--fs-13); line-height: 1.5; }
+.version li { animation: rise-in .4s calc(var(--k) * 25ms) var(--ease-soft) backwards; }
+
+:root.compact .map-grid { grid-template-columns: repeat(auto-fill, minmax(min(168px, 100%), 1fr)); gap: 16px 14px; }
+:root.compact .setting-row { padding-block: 10px; }

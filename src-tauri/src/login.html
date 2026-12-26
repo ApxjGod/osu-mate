@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>{title} · osu!mate</title>
+<style>
+  :root { color-scheme: dark; --colour: #8b7cff; }
+  .bad { --colour: #ff6f7d; }
+  body { display: grid; place-items: center; min-height: 100vh; margin: 0; background: radial-gradient(60vmax 40vmax at 50% 0, color-mix(in srgb, var(--colour) 22%, transparent), transparent), #0b0b0e; color: #fffe; font: 16px/1.55 "Instrument Sans", system-ui, sans-serif; }
+  main { max-width: 25rem; margin: 1.5rem; padding: 2.75rem 2.5rem 2.25rem; border: 1px solid #ffffff17; border-radius: 1.75rem; background: #ffffff0a; text-align: center; box-shadow: 0 2rem 5rem #0008; animation: rise .6s cubic-bezier(.2, .9, .3, 1.15) backwards; }
+  svg { width: 5rem; fill: none; stroke: var(--colour); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+  path, circle { stroke-dasharray: 1; animation: draw .55s .25s ease-out backwards; }
+  path { animation-delay: .65s; }
+  .good .cross, .bad .tick { display: none; }
+  h1 { margin: 1.1rem 0 .4rem; font-size: 1.7rem; letter-spacing: -.025em; }
+  p { margin: 0; color: #fff9; overflow-wrap: anywhere; }
+  @keyframes rise { from { opacity: 0; transform: translateY(1.5rem) scale(.96); } }
+  @keyframes draw { from { stroke-dashoffset: 1; } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+</style>
+<body class="{kind}">
+<main>
+  <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="28" pathLength="1"/><path class="tick" d="M21 33l8 8 15-17" pathLength="1"/><path class="cross" d="M23 23l18 18M41 23L23 41" pathLength="1"/></svg>
+  <h1>{title}</h1>
+  <p>{text}</p>
+</main>

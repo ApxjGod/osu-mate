@@ -1,0 +1,8 @@
+/* consent.css: what the online features are, before they're turned on (src/lib/consent.ts) */
+.dialog.consent { width: 520px; }
+.consent-terms { display: grid; gap: 2px; margin: 16px 0 0; padding: 0; overflow: hidden; border-radius: var(--r-lg); list-style: none; }
+.consent-terms li { display: grid; grid-template-columns: 20px 1fr; gap: 12px; padding: 12px 14px; background: var(--fill-subtle); color: var(--t2); font-size: var(--fs-12); line-height: 1.5; }
+.consent-terms svg { width: 18px; height: 18px; color: var(--accent); }
+.consent-login { margin: 12px 0 0; color: var(--warning); font-size: var(--fs-12); line-height: 1.5; }
+.consent-links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 12px 0 0; }
+.consent-links span { margin-left: 6px; color: var(--t3); font-size: var(--fs-12); }

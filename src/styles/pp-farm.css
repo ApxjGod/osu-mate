@@ -1,0 +1,18 @@
+/* PP maps: the library's frame and cards over the osu! PP Calculator catalog */
+.pp-farm-view { container-type: inline-size; }
+.pp-farm-view .lib-toolbar { flex-wrap: wrap; row-gap: 8px; }
+.pp-farm-view .seg-pill > button { padding: 0 12px; }
+.pp-farm-view .br-search { flex-basis: 150px; min-width: 0; }
+.pp-farm-view .br-search input { width: 0; min-width: 0; }
+@container (max-width: 1000px) { .pp-farm-view .seg-pill > button { padding: 0 9px; } }
+.pp-full-filters { margin: 2px 0 14px; }
+.pp-range-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 18px; }
+.pp-range-field { display: grid; gap: 6px; font-size: var(--fs-11); font-weight: 600; color: var(--t3); }
+.pp-range-field > div { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.pp-range-field input { width: 100%; min-width: 0; height: 32px; padding: 0 10px; border: 0; border-radius: var(--r-md); background: var(--fill-subtle); color: var(--t1); font: inherit; font-size: var(--fs-12); outline: none; }
+.pp-range-field input:focus { box-shadow: inset 0 0 0 1px var(--accent-line); }
+.pp-filter-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; font-size: var(--fs-11); color: var(--t3); }
+.pp-filter-foot .btn { flex: none; }
+.pp-pagination { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 18px 0 2px; color: var(--t3); font-size: var(--fs-12); }
+.pp-pagination button:disabled { opacity: .42; cursor: default; }
+@container (max-width: 760px) { .pp-range-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

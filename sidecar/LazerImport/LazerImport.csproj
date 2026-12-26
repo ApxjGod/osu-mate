@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Adds maps to osu!lazer. It's started inside a copy of lazer's own folder, with lazer's .NET, and finds
+       everything of lazer by its name while it runs. So nothing of lazer is needed to build it. -->
+  <PropertyGroup>
+    <AssemblyName>osu-mate-import</AssemblyName>
+    <RootNamespace>LazerImport</RootNamespace>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
+    <UseAppHost>true</UseAppHost>
+    <SelfContained>false</SelfContained>
+    <DebugType>none</DebugType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+</Project>

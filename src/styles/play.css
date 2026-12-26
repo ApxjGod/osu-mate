@@ -1,0 +1,117 @@
+/* play.css: the pages about a play and about tries, the graph of a song, and the dialog for a new goal. */
+
+.play-view { container-type: inline-size; display: grid; align-content: start; gap: 14px; padding-top: 14px; padding-bottom: 56px; }
+.play-view > * { min-width: 0; margin: 0 !important; }
+.play-view > .section { padding-top: 18px; }
+.play-view > [hidden] { display: none; }
+.hero-back { position: absolute; top: 18px; left: 22px; background: rgb(0 0 0 / .4); color: #fff; backdrop-filter: blur(12px); }
+.hero-back:hover { background: rgb(0 0 0 / .62); }
+.hero p .sr-chip { vertical-align: middle; }
+
+.play-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 40px; }
+.play-counts { flex: 1 1 340px; }
+.play-counts .shares { display: flex; gap: 3px; height: 8px; }
+.play-counts .shares i { flex: 0 1 0; min-width: 4px; border-radius: 4px; background: var(--c); }
+.play-counts .num { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 11px; }
+.play-counts span { display: inline-flex; align-items: baseline; gap: 6px; }
+.play-counts span i { color: var(--c); font-size: var(--fs-12); font-style: normal; font-weight: 600; }
+.play-counts b { font-size: var(--fs-15); }
+.play-facts { display: flex; flex-wrap: wrap; gap: 14px 30px; }
+.play-facts :is(i, b) { display: block; }
+.play-facts i { color: var(--t3); font-size: var(--fs-11); font-style: normal; }
+.play-facts b { margin-top: 2px; font-size: var(--fs-18); font-weight: 700; letter-spacing: -.02em; }
+.play-facts small { margin-left: 3px; color: var(--t3); font-size: var(--fs-11); font-weight: 600; letter-spacing: 0; }
+.play-facts .lean { flex: 1; min-width: 180px; max-width: 320px; }
+.play-facts .lean::after { display: block; height: 6px; margin-top: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--info) calc(var(--early) - 1px), transparent 0 calc(var(--early) + 1px), var(--warning) 0); content: ""; }
+
+/* the skills it brought up */
+.play-skills > header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.play-skills .section-title { margin: 0; }
+.play-raised { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
+.play-raised > div { display: flex; align-items: baseline; gap: 9px; padding: 11px 16px; border-radius: var(--r-xl); background: var(--success-soft); }
+.play-raised span { color: var(--t2); font-size: var(--fs-12); font-weight: 600; }
+.play-raised b { font-size: var(--fs-16); }
+.play-raised i { color: var(--success); font-size: var(--fs-12); font-style: normal; font-weight: 700; }
+.play-note { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 10px; padding: 7px 8px 7px 14px; border-radius: var(--r-lg); background: var(--fill-subtle); color: var(--t2); font-size: var(--fs-12); line-height: 1.45; }
+.play-note span { flex: 1; }
+.play-note > .ic { flex: none; width: 16px; height: 16px; color: var(--t3); }
+.play-note.warn { background: var(--warning-soft); color: var(--t1); }
+.play-note.warn > .ic { color: var(--warning); }
+
+/* a song from left to right */
+.song-graph { position: relative; height: 130px; overflow: hidden; border-radius: var(--r-lg); background: var(--fill-subtle); }
+.song-graph > svg { position: absolute; inset: 14px 0 0; width: 100%; height: calc(100% - 14px); overflow: visible; pointer-events: none; }
+.song-graph .density { fill: color-mix(in srgb, var(--t1) 15%, transparent); }
+.song-graph .lost { fill: var(--danger); }
+.song-graph .part { position: absolute; inset-block: 0; border-radius: 8px; background: var(--accent-dim); box-shadow: inset 0 0 0 1px var(--accent-line); transition: background .15s; }
+.song-graph button.part:hover { background: var(--accent-dim-hover); }
+.song-graph .miss { position: absolute; top: 0; width: 2px; height: 9px; border-radius: 0 0 1px 1px; background: var(--danger); translate: -50%; pointer-events: none; }
+.song-graph .heat { inset: 0; height: 100%; }
+.song-graph .heat stop { stop-color: color-mix(in srgb, var(--danger) 72%, var(--warning)); }
+.song-graph .heat rect { opacity: .6; }
+.song-graph .end { position: absolute; bottom: 0; width: 3px; height: 12px; border-radius: 2px 2px 0 0; background: var(--c); opacity: .75; translate: -50%; pointer-events: none; }
+.song-graph .end.this { z-index: 1; width: 4px; height: 26px; opacity: 1; box-shadow: 0 0 0 2px var(--surface-1); }
+.of-pulse { margin-top: 16px; }
+.of-pulse .curve, .of-pulse .peak { margin-block: 12px 8px; }
+.of-pulse .curve { inset: 0; height: calc(100% - 20px); }
+.of-pulse .curve path { fill: none; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.of-pulse .curve .fill { fill: color-mix(in srgb, var(--danger) 14%, transparent); }
+.of-pulse .curve .line { stroke: var(--danger); stroke-width: 2.2; }
+.of-pulse .curve .hrv { stroke: var(--info); stroke-dasharray: 5 4; stroke-width: 1.6; }
+.of-pulse .peak { position: absolute; width: 10px; height: 10px; margin: 0; border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 4px color-mix(in srgb, var(--danger) 26%, transparent); translate: -50% calc(-50% + 6px); }
+.song-graph .nerves { position: absolute; inset-block: 0; border-radius: 8px; background: color-mix(in srgb, var(--warning) 20%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warning) 45%, transparent); }
+.song-axis { display: flex; justify-content: space-between; gap: 14px; margin-top: 7px; color: var(--t3); font-size: var(--fs-11); }
+.song-axis .legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 16px; }
+.song-axis .legend i { display: inline-flex; align-items: center; gap: 6px; font-style: normal; }
+.song-axis .legend i::before { width: 14px; height: 3px; border-radius: 2px; background: var(--danger); content: ""; }
+.song-axis .legend .hrv::before { background: repeating-linear-gradient(90deg, var(--info) 0 5px, transparent 0 8px); }
+.song-axis .legend .nerves::before { width: 9px; height: 9px; border-radius: 3px; background: var(--warning); opacity: .6; }
+
+/* its worst parts */
+.play-parts { display: grid; gap: 2px; margin: 12px -8px -8px; }
+.play-parts button { display: flex; align-items: center; gap: 16px; min-height: 42px; padding: 0 12px 0 10px; border-radius: var(--r-md); color: var(--t2); font-size: var(--fs-12); text-align: left; transition: background .12s; }
+.play-parts button:hover { background: var(--tint-hover); }
+.play-parts button > b { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-ink); font-size: var(--fs-11); }
+.play-parts strong { flex: 1; overflow: hidden; color: var(--t1); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.play-parts em { width: 58px; color: var(--danger); font-style: normal; font-weight: 700; text-align: right; }
+.play-parts .ic { width: 16px; height: 16px; color: var(--t3); }
+.play-parts button:hover .ic { color: var(--accent-ink); }
+
+/* the other plays or tries */
+.play-row { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 44px; padding: 0 14px; border-radius: var(--r-lg); outline-offset: -2px; font-size: var(--fs-13); text-align: left; transition: background .12s; }
+.play-row:hover { background: var(--tint-hover); }
+.play-row[aria-current] { background: var(--accent-soft); }
+.play-row > * { flex: none; }
+.play-row .grade { width: 26px; text-align: center; }
+.play-row .name { flex: 1; min-width: 0; overflow: hidden; color: var(--t3); text-overflow: ellipsis; white-space: nowrap; }
+.play-row .name b { color: var(--t1); font-weight: 600; }
+.play-row em { color: var(--success); font-size: var(--fs-11); font-style: normal; font-weight: 600; }
+.play-row time { width: 110px; color: var(--t3); font-size: var(--fs-12); text-align: right; }
+.of-try .how { width: 76px; color: var(--c); font-size: var(--fs-12); font-weight: 600; }
+.of-try .grade { display: inline-block; text-align: left; }
+.of-try .far { flex: 1 1 160px; height: 6px; overflow: hidden; border-radius: 3px; background: var(--fill-mod); }
+.of-try .far i { display: block; height: 100%; border-radius: inherit; background: var(--c); }
+.of-try .name { flex: 1 1 130px; font-size: var(--fs-12); }
+.of-try .name .ic { display: inline-block; width: 11px; height: 11px; margin-right: 3px; color: var(--danger); vertical-align: -1px; }
+
+@container (max-width: 700px) {
+  .play-row time, .play-parts button > span:nth-of-type(2), .of-try .name { display: none; }
+}
+
+/* a new goal */
+.dialog.goal-new { width: 430px; }
+.goal-new-body { display: grid; gap: 16px; margin-top: 12px; }
+.goal-new-body > .seg-pill { justify-self: start; }
+.goal-what { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 36px; }
+.goal-map { flex: 1; min-width: 0; }
+.goal-map > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.goal-map b { font-size: var(--fs-13); font-weight: 600; }
+.goal-map span { color: var(--t3); font-size: var(--fs-11); }
+.goal-rate { display: flex; align-items: center; gap: 4px; }
+.goal-target { display: flex; align-items: center; justify-content: space-between; padding: 14px; border-radius: 20px; background: var(--fill-subtle); }
+.goal-target label { display: flex; align-items: baseline; justify-content: center; gap: 4px; cursor: text; }
+.goal-target i { color: var(--t3); font-size: var(--fs-16); font-style: normal; font-weight: 600; }
+.goal-target input { width: 5.2ch; min-width: 0; height: auto; padding: 0; border: 0; background: none; box-shadow: none; font-size: 38px; font-variant-numeric: tabular-nums; font-weight: 750; letter-spacing: -.03em; line-height: 1.2; text-align: center; field-sizing: content; }
+.goal-target .icon-btn { background: var(--fill-mod); }
+.goal-now { display: grid; gap: 3px; min-height: 36px; margin: 0; color: var(--t3); font-size: var(--fs-12); text-align: center; }
+.goal-now .wrong { color: var(--danger); }

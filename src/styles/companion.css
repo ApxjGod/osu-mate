@@ -1,0 +1,97 @@
+/* companion.css: the small window over the game (src/companion). Only the panel is to be seen of it. */
+html:has(.companion), .companion { background: none; }
+.companion { display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; font-size: 12px; font-variant-numeric: tabular-nums; }
+.companion.top { justify-content: flex-start; }
+
+#companion { flex: none; display: flex; flex-direction: column; gap: 10px; box-sizing: border-box; padding: 0 12px 12px; overflow: hidden auto; scrollbar-width: none; border-radius: 18px; background: linear-gradient(var(--accent-dim), transparent 120px) var(--bg-surface); box-shadow: inset 0 0 0 1px var(--stroke); opacity: var(--seen); transition: opacity .25s, translate .35s var(--ease-out); }
+#companion > * { flex: none; }
+.companion.through #companion { opacity: .15; }
+.companion.away #companion { opacity: 0; translate: 0 12px; }
+.companion.away.top #companion { translate: 0 -12px; }
+.hint { position: fixed; inset: 0; margin: auto; width: max-content; height: max-content; padding: 6px 14px; border-radius: 99px; background: var(--bg-elevated); color: var(--t1); font-weight: 600; pointer-events: none; opacity: 0; transition: opacity .2s; }
+.companion.through:not(.away) .hint { opacity: 1; }
+
+#companion :is(h1, h2, p) { margin: 0; }
+#companion h2 { font-size: 11px; font-weight: 600; color: var(--t2); }
+#companion small { font-size: 11px; color: var(--t3); }
+#companion .up { color: var(--success); }
+#companion .line { display: flex; align-items: center; gap: 8px; }
+#companion .line > :is(h2, .names, p) { flex: 1; min-width: 0; }
+
+#companion > header { display: flex; align-items: center; gap: 8px; height: 34px; margin: 0 -8px -6px 0; }
+#companion h1 { flex: 1; min-width: 0; overflow: hidden; font-size: 12px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+#companion h1.on::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+#companion nav { display: flex; margin-left: auto; opacity: .5; transition: opacity .15s; }
+#companion:hover nav { opacity: 1; }
+#companion nav .icon-btn { width: 23px; height: 23px; }
+#companion nav .ic { width: 13px; height: 13px; }
+
+/* all of it in one line */
+[data-size=mini] #companion { padding: 0; border-radius: 99px; }
+#companion > header.only { position: relative; height: 38px; margin: 0; padding: 0 8px 0 16px; overflow: hidden; white-space: nowrap; }
+.only > :is(b, small, span) { pointer-events: none; }
+.only .grade { font-size: 17px; }
+
+.names { display: flex; flex-direction: column; min-width: 0; text-align: left; }
+.names > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.names b { font-weight: 600; }
+.grade { color: var(--c); font-weight: 750; }
+
+/* on a cover it's dark in every theme */
+#companion :is(.last, .map) { position: relative; display: flex; flex-direction: column; gap: 9px; width: 100%; box-sizing: border-box; padding: 12px; overflow: hidden; border-radius: 13px; background: var(--fill-subtle); text-align: left; isolation: isolate; }
+#companion :is(.last, .map):has(.cover) { --t1: #fff; --t3: rgb(255 255 255 / .75); --fill-mod: rgb(255 255 255 / .16); --success: #7df0b0; background: #101014; color: #fff; }
+#companion .cover { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .5; mask-image: linear-gradient(75deg, rgb(0 0 0 / .25), #000); transition: scale .6s var(--ease-out), opacity .3s; }
+#companion :is(.last, .map):hover .cover { opacity: .65; scale: 1.05; }
+.last .grade { min-width: 26px; font-size: 26px; line-height: 1; text-align: center; }
+.result { display: flex; flex-direction: column; align-items: flex-end; }
+.result b { font-size: 15px; letter-spacing: -.02em; }
+#companion :is(.last, .only)::after { content: ""; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 40%, rgb(255 255 255 / .35) 50%, transparent 60%) 150% 0 / 220% 100% no-repeat; pointer-events: none; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.chips > span { padding: 2px 7px; border-radius: 99px; background: var(--fill-mod); font-size: 11px; font-weight: 600; }
+.chips > .new { background: var(--accent); color: var(--on-accent); }
+#companion .sr-chip { padding: 2px 7px; border-radius: 99px; background: var(--c); color: var(--ink); font-size: 11px; font-weight: 700; }
+.counts { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 11px; opacity: .85; }
+
+.numbers { display: flex; justify-content: space-between; padding: 0 4px; }
+.numbers div { display: flex; flex-direction: column; }
+.numbers b { font-size: 15px; font-weight: 650; letter-spacing: -.02em; }
+
+#companion .box { display: flex; flex-direction: column; gap: 7px; box-sizing: border-box; width: 100%; padding: 10px 12px; border-radius: 13px; background: var(--fill-subtle); }
+#companion .box.line { flex-direction: row; }
+#companion button.box:hover { background: var(--fill-mod); }
+.box .line small { margin-left: auto; }
+.box svg:not(.ic) { display: block; width: 100%; overflow: visible; }
+.box path { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.box .ic path { stroke: currentColor; }
+.box path.under { fill: var(--accent-dim-hover); stroke: none; }
+.box circle { fill: var(--accent); stroke: var(--bg-surface); stroke-width: 2; }
+.meter { height: 6px; overflow: hidden; border-radius: 9px; background: var(--fill-mod); }
+.meter i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.meter.full i { background: var(--success); }
+.box.reached { animation: reached .8s var(--ease-spring); }
+@keyframes reached { 35% { scale: 1.05; box-shadow: 0 0 0 2px var(--success); } }
+#companion .rest { background: var(--accent-soft); }
+.rest p { line-height: 1.35; }
+
+.tick { display: grid; flex: none; place-items: center; width: 17px; height: 17px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--stroke-med); }
+.tick.done { background: var(--success); box-shadow: none; color: #06140c; }
+.tick .ic { width: 11px; height: 11px; }
+
+.next { display: flex; flex-direction: column; gap: 7px; }
+.next .line .btn { flex: 1; justify-content: center; }
+.next > .btn { align-self: flex-start; }
+.none { color: var(--t2); line-height: 1.45; }
+.picker { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 70%; margin-right: -6px; padding: 3px 6px 3px 10px; border-radius: 99px; font-weight: 600; }
+.picker:hover { background: var(--tint-hover); }
+.picker span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker .ic { flex: none; width: 14px; height: 14px; }
+
+#companion section:has(> .rows) { display: flex; flex-direction: column; gap: 6px; }
+.rows { max-height: 160px; margin: 0 -6px; overflow-y: auto; }
+[data-size=full] .rows { max-height: 250px; }
+#companion .row { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto auto; align-items: center; gap: 8px; width: 100%; box-sizing: border-box; padding: 5px 6px; border-radius: 9px; text-align: left; }
+#companion button.row { margin: 0 -6px; width: calc(100% + 12px); }
+#companion button.row:hover { background: var(--tint-hover); }
+.row .grade { text-align: center; }
+.row.missing { opacity: .45; }
+.row .old { color: var(--t3); }

@@ -1,0 +1,21 @@
+# packages
+node_modules/
+
+# what gets built
+dist/
+sidecar/*/bin/
+sidecar/*/obj/
+sidecar/out/
+src-tauri/binaries/
+src-tauri/gen/
+src-tauri/target/
+oauth-worker/.wrangler/
+
+# only for this computer
+.claude/
+.idea/
+.vscode/
+site/
+*.log
+.DS_Store
+Thumbs.db

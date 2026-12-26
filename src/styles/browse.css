@@ -1,0 +1,44 @@
+/* browse.css: Browse, in the library's grid and with its cards, and the search field other pages have, too. */
+.br-search { display: flex; align-items: center; gap: 8px; flex: 1 1 240px; max-width: 380px; height: 36px; padding: 0 8px 0 14px; border-radius: var(--r-full); background: var(--fill-subtle); color: var(--t3); transition: background .2s, box-shadow .2s, max-width .45s var(--ease-soft); }
+.br-search:is(:hover, :focus-within) { background: var(--fill-mod); }
+.br-search:focus-within { box-shadow: 0 0 0 1px var(--accent-line), 0 0 0 5px var(--accent-soft); color: var(--accent-ink); }
+.br-toolbar .br-search:focus-within { max-width: 460px; }
+.br-search .ic { flex: none; width: 16px; height: 16px; }
+.br-search input, .br-search input:is(:hover, :focus, :focus-visible) { flex: 1; min-width: 0; height: 100%; padding: 0; border-radius: 0; outline: none; background: none; box-shadow: none; font-size: var(--fs-13); }
+.br-search input::-webkit-search-cancel-button { display: none; }
+.br-search kbd { flex: none; min-width: 20px; padding: 2px 6px; border-radius: 6px; background: var(--fill-mod); color: var(--t3); font: 600 var(--fs-11) var(--font-mono, monospace); text-align: center; transition: opacity .15s; }
+.br-search:focus-within kbd, .br-search input:not(:placeholder-shown) + kbd { opacity: 0; }
+
+.browse-view { container-type: inline-size; }
+.br-maps.waiting { height: 100%; overflow: hidden; }
+.br-toolbar { flex-wrap: wrap; row-gap: 8px; }
+.br-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 44px; margin-bottom: 8px; color: var(--t3); font-size: var(--fs-12); }
+.br-gone { animation: rise-in .3s var(--ease-soft); }
+.br-gone .ic { width: 12px; height: 12px; opacity: .7; }
+.br-gone:hover { background: var(--danger-soft, var(--fill-mod)); color: var(--t1); }
+
+.br-lazer { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; padding: 10px 14px; border-radius: 14px; background: var(--accent-soft); color: var(--t2); font-size: var(--fs-12); line-height: 1.5; animation: rise-in .4s var(--ease-soft); }
+.br-lazer[hidden] { display: none; }
+.br-lazer > .ic { flex: none; width: 16px; height: 16px; color: var(--accent-ink); }
+.br-lazer > span { flex: 1; }
+.br-lazer > .btn { flex: none; }
+
+/* a set on its way: the button fills up */
+.br-state { position: relative; display: inline-flex; align-items: center; gap: 5px; overflow: hidden; border-radius: var(--r-full); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.br-state > i { position: absolute; inset: 0; z-index: -1; background: var(--accent); opacity: .75; transform: scaleX(var(--share)); transform-origin: 0 0; transition: transform .35s linear; }
+.br-state { z-index: 0; }
+.br-state.over { color: var(--success); }
+.card-act .failed .ic { color: var(--danger); }
+.br-skins .card-act { display: flex; gap: 5px; }
+.br-shelves > .section { margin-top: 34px; }
+.br-heart.kept .ic { color: var(--accent-ink); }
+
+.br-empty { padding: 56px 0; }
+.br-foot { display: grid; justify-items: center; padding: 26px 0 40px; }
+.br-foot > .map-grid { justify-self: stretch; }
+.br-foot-note { display: flex; align-items: center; gap: 8px; color: var(--t3); font-size: var(--fs-12); }
+.br-foot-note > .ic { flex: none; width: 15px; height: 15px; }
+
+@container (max-width: 640px) {
+  .br-toolbar .br-search, .br-toolbar .br-search:focus-within { flex-basis: 100%; max-width: none; order: 1; }
+}

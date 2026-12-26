@@ -1,0 +1,30 @@
+name: Tools
+description: What building osu!mate needs - Node, .NET, Rust and the npm packages
+inputs:
+  target:
+    description: A computer to build for that isn't the one it runs on, by Rust's name
+    default: ""
+  components:
+    description: Parts of Rust besides the compiler
+    default: ""
+  cache:
+    description: Keeps what cargo built apart from other jobs
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      with: { node-version: 24, cache: npm }
+    - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+      with: { dotnet-version: 8.0.x }
+    - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      with:
+        targets: ${{ inputs.target }}
+        components: ${{ inputs.components }}
+    - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+      with:
+        workspaces: src-tauri
+        key: ${{ inputs.cache }}
+    - name: npm packages
+      shell: bash
+      run: npm ci

@@ -1,0 +1,23 @@
+name: Problem on Linux
+description: osu!mate is slow there, or doesn't look right
+labels: [linux]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happens?
+      description: Which page it's on, how bad it is, and what you've tried.
+    validations: { required: true }
+  - type: textarea
+    id: drawing
+    attributes:
+      label: Render test
+      description: Play a song, open Settings › About › Render test, choose "Run all and copy report" and paste it here.
+      render: text
+    validations: { required: true }
+  - type: textarea
+    id: frames
+    attributes:
+      label: Frame meter
+      description: Only if fullscreen is slow. Press Ctrl+Shift+F12 there while a song plays, and paste what it says for the playfield and for the visualizer.
+      render: text

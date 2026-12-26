@@ -1,0 +1,26 @@
+/* welcome.css: the first start. */
+
+.welcome { display: grid; place-items: center; padding-block: 32px; }
+.welcome-card { display: grid; gap: 14px; width: min(560px, 100%); }
+.welcome-card > * { margin: 0; animation: chart-in .6s var(--ease-out) backwards; }
+.welcome-card > :nth-child(2) { animation-delay: .08s; }
+.welcome-card > :nth-child(3) { animation-delay: .14s; }
+.welcome-card > :nth-child(n + 4) { animation-delay: .2s; }
+.welcome-card header { margin-bottom: 14px; text-align: center; }
+.welcome-card header > .ic { width: 76px; height: 76px; margin: 0 auto 16px; padding: 14px; border-radius: 24px; background: var(--accent-soft); color: var(--accent-ink); }
+.welcome-card h1 { margin: 0 0 8px; font-size: 40px; font-weight: 780; letter-spacing: -.04em; line-height: 1.1; }
+.welcome-card header p { margin: 0; color: var(--t2); font-size: var(--fs-14); }
+.welcome-card > [hidden] { display: none; }
+.welcome-osu { display: flex; gap: 16px; padding: 18px; border-radius: var(--r-2xl); background: var(--surface-1); }
+.welcome-osu > .ic { flex: none; width: 30px; height: 30px; padding: 7px; border-radius: 50%; background: var(--success-soft); color: var(--success); }
+.welcome-osu.missing > .ic { background: var(--warning-soft); color: var(--warning); }
+.welcome-osu > div { min-width: 0; }
+.welcome-osu b { font-size: var(--fs-15); }
+.welcome-osu code { display: block; margin: 3px 0; color: var(--t2); font-size: var(--fs-12); overflow-wrap: anywhere; user-select: text; }
+.welcome-osu p { margin: 0; color: var(--t3); font-size: var(--fs-12); line-height: 1.5; }
+.welcome-do { display: flex; gap: 10px; }
+.welcome-do [data-do="read"] { position: relative; flex: 1; justify-content: center; overflow: hidden; }
+.welcome-do .busy { opacity: 1; background: var(--accent-soft); color: var(--accent-ink); }
+.welcome-do .busy i { position: absolute; inset: 0; background: var(--accent); opacity: .38; transform-origin: left; scale: var(--done, 0) 1; transition: scale .3s var(--ease-out); }
+.welcome-do .btn > span { position: relative; }
+.welcome-card small { color: var(--t3); font-size: var(--fs-12); text-align: center; }

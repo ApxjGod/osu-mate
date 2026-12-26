@@ -1,0 +1,177 @@
+/* The song that plays, below the content. It has no surface of its own: what's behind the app shows through. */
+
+.player-bar {
+  grid-row: 3;
+  position: relative;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0 20px 0 18px;
+  opacity: 0;
+  translate: 0 100%;
+  transition: translate .5s var(--ease-out), opacity .3s;
+}
+body.has-player .player-bar { opacity: 1; translate: 0; }
+
+/* ---------- where it is ---------- */
+.pb-seek { --p: 0%; position: relative; flex: none; height: 16px; touch-action: none; cursor: pointer; }
+.pb-seek-track {
+  position: absolute;
+  inset: 5px 0;
+  overflow: hidden;
+  border-radius: var(--r-full);
+  background: var(--fill-strong);
+  transition: inset .22s var(--ease-out);
+}
+.pb-seek:is(:hover, .dragging, :focus-visible) .pb-seek-track { inset: 3.5px 0; }
+/* moved along rather than made wider, so the page isn't laid out anew all the time */
+.pb-seek-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent) calc(100% - 90px), color-mix(in srgb, var(--accent) 55%, #fff));
+  transform: translateX(calc(var(--p) - 100%));
+  transition: transform .25s linear;
+}
+.pb-seek.dragging .pb-seek-fill { transition: none; }
+.pb-seek-head {
+  position: absolute;
+  top: 1px;
+  left: calc(var(--p) - 7px);
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent), var(--elevation-1);
+  scale: 0;
+  transition: scale .22s var(--ease-spring);
+  pointer-events: none;
+}
+.pb-seek:is(:hover, .dragging) .pb-seek-head { scale: 1; }
+.pb-seek-tip {
+  position: absolute;
+  bottom: 100%;
+  left: var(--x, 0);
+  z-index: 2;
+  padding: 3px 8px;
+  border-radius: var(--r-lg);
+  background: var(--bg-elevated);
+  box-shadow: var(--elevation-2), 0 0 0 .5px var(--stroke);
+  font-size: var(--fs-11);
+  font-weight: 600;
+  color: var(--t1);
+  opacity: 0;
+  translate: -50% 4px;
+  transition: opacity .14s, translate .2s var(--ease-out);
+  pointer-events: none;
+}
+.pb-seek:hover .pb-seek-tip { opacity: 1; translate: -50% -3px; }
+
+/* ---------- what it is ---------- */
+.pb-row { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 24px; min-height: 0; }
+:is(.pb-left, .pb-center, .pb-right) { display: flex; align-items: center; min-width: 0; }
+.pb-left { gap: 14px; }
+.pb-art {
+  position: relative;
+  flex: none;
+  width: 60px;
+  height: 60px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--placeholder-gradient);
+  box-shadow: var(--elevation-2);
+  transition: scale .3s var(--ease-spring), border-radius .3s;
+}
+.pb-art:hover { scale: 1.05; border-radius: 18px; }
+.pb-art:active { scale: .97; }
+.pb-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pb-meta { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+:is(.pb-title, .pb-artist) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pb-title { max-width: 100%; font-size: var(--fs-13); font-weight: 650; color: var(--t1); text-align: left; transition: color .15s; }
+.pb-title:hover { color: var(--accent-ink); }
+.pb-artist { font-size: var(--fs-12); color: var(--t2); }
+.pb-diff::before { content: "·"; margin: 0 6px; color: var(--t4); }
+.pb-time { margin-top: 1px; font-size: var(--fs-11); color: var(--t3); }
+.pb-rate { margin-left: 8px; padding: 0 6px; border-radius: var(--r-full); background: var(--accent-soft); font: inherit; font-weight: 650; color: var(--accent-ink); }
+.pb-rate:hover { background: var(--accent-line); }
+.pb-rate:empty { display: none; }
+
+/* ---------- buttons ---------- */
+.pb-center { justify-content: center; gap: 8px; }
+.pb-btn {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: var(--t2);
+  transition: background .15s, color .15s, scale .22s var(--ease-spring);
+}
+.pb-btn .ic { width: 20px; height: 20px; }
+.pb-btn:hover { background: var(--tint-hover); color: var(--t1); }
+.pb-btn:active { background: var(--tint-press); scale: .9; }
+.pb-btn:disabled { opacity: .35; pointer-events: none; }
+.pb-btn.active { background: var(--accent-dim); color: var(--accent-ink); }
+.pb-skip { color: var(--t1); }
+.pb-skip .ic { width: 22px; height: 22px; transition: translate .25s var(--ease-spring); }
+.pb-prev:active .ic { translate: -5px; }
+.pb-next:active .ic { translate: 5px; }
+
+/* the triangle parts into two bars */
+.pb-play {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 62px;
+  height: 42px;
+  margin: 0 4px;
+  border-radius: 21px;
+  background: var(--accent);
+  color: var(--on-accent);
+  transition: background .15s, border-radius .35s var(--ease-out), scale .22s var(--ease-spring);
+}
+.pb-play::before {
+  content: "";
+  width: 15px;
+  height: 17px;
+  background: currentColor;
+  clip-path: polygon(0 0, 53% 26%, 53% 74%, 53% 74%, 53% 26%, 100% 50%, 100% 50%, 0 100%);
+  translate: 1.5px;
+  transition: clip-path .28s var(--ease-out), translate .28s var(--ease-out);
+}
+:is(.player-bar, .fs).playing .pb-play { border-radius: 15px; }
+:is(.player-bar, .fs).playing .pb-play::before {
+  clip-path: polygon(4% 0, 34% 0, 34% 100%, 66% 100%, 66% 0, 96% 0, 96% 100%, 4% 100%);
+  translate: 0;
+}
+.pb-play:hover { background: color-mix(in srgb, var(--accent) 84%, #fff); }
+.pb-play:active { scale: .92; }
+
+.pb-right { justify-content: flex-end; gap: 4px; }
+.pb-vol { --v: 60%; position: relative; flex: none; width: 110px; height: 24px; margin: 0 10px 0 2px; touch-action: none; cursor: pointer; }
+.pb-vol::before, .pb-vol-fill { content: ""; position: absolute; top: 9px; left: 0; height: 6px; border-radius: var(--r-full); }
+.pb-vol::before { right: 0; background: var(--fill-strong); }
+.pb-vol-fill { width: var(--v); background: var(--accent); }
+.pb-vol-fill::after {
+  content: "";
+  position: absolute;
+  top: -4px;
+  right: -7px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: var(--elevation-1);
+  scale: 0;
+  transition: scale .22s var(--ease-spring);
+}
+.pb-vol:is(:hover, .dragging, :focus-visible) .pb-vol-fill::after { scale: 1; }
+
+@media (max-width: 1180px) {
+  .pb-vol { width: 80px; }
+  .pb-row { gap: 16px; }
+}
+@media (max-width: 900px) {
+  .pb-right .pb-vol { display: none; }
+}

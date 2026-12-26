@@ -1,0 +1,80 @@
+[package]
+name = "osu-mate"
+version = "1.8.0"
+description = "Your osu! library, plays and practice in one app"
+license = "GPL-3.0-or-later"
+edition = "2021"
+rust-version = "1.88"
+
+[lib]
+# not the program's own name: Windows would put both in files of the same name
+name = "osu_mate_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+cc = "1"
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# the window
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-opener = "2"
+# Without "zip": no update comes in one, and the zip version it wants has known holes.
+tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "system-proxy"] }
+
+# stars and pp, as osu! works them out now. rosu-pp itself is a few changes behind this fork of it.
+rosu-pp = { package = "rosu-pp-gemini", version = "=5.0.4" }
+
+# files and data
+image = { version = "0.25", default-features = false, features = ["bmp", "jpeg", "png", "webp"] }
+lzma-rs = "0.3"
+notify = { version = "8", default-features = false }
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+rusqlite = { version = "0.40", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+zip = { version = "9.4", default-features = false, features = ["deflate"] }
+
+# the internet, and what has to be secret or checked
+getrandom = "0.3"
+md-5 = "0.10"
+sha2 = "0.10"
+ureq = "3"
+
+# heart rate monitors
+btleplug = "0.11"
+futures = "0.3"
+tokio = { version = "1", features = ["io-util", "net", "time"] }
+uuid = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Diagnostics_ToolHelp", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# has to be the version that Tauri has
+webkit2gtk = { version = "=2.0.2", features = ["v2_40"] }
+# there the developer tools are in the released app too, to see what's slow
+tauri = { version = "2", features = ["devtools"] }
+
+[dev-dependencies]
+flate2 = "1"
+
+[profile.dev]
+opt-level = 1
+# with it, building again after a change sometimes ends in LNK2019
+lto = "off"
+
+[profile.dev.package."*"]
+# pictures, the database and JSON would take ages otherwise
+opt-level = 3
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+# a broken file may stop the work on it, but not the whole app
+panic = "unwind"
