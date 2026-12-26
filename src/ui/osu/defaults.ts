@@ -1,7 +1,7 @@
 /* defaults.ts: what osu!lazer's own osu! skins have in common, and legacy skins fall back to (MIT, ppy Pty
  * Ltd). The pictures are lazer's too (osu.Game.Resources) and come with the triangles skin. */
 import { MISS, type Result } from "../../lib/replay";
-import { preload, type TexRef } from "../../lib/skin/skins";
+import { preload, type TexRef } from "../../lib/skin/textures";
 import { ease, share, tween } from "../tween";
 import { type Colour, css, disc, FONT, hex, layer, RED, ring, sprite } from "../paint";
 import { RESULT_LOOK } from "../results";

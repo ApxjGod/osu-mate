@@ -2,7 +2,8 @@
  * Ltd). What a skin doesn't have comes from lazer's classic one. */
 import type { Result } from "../../lib/replay";
 import { type ManiaLayout, maniaLayout, type Rgba, STABLE_SCALE, STRETCHED } from "../../lib/skin/ini";
-import { type Anim, frameAt, type LoadedSkin, preload, tex, TextureChain, type TexRef } from "../../lib/skin/skins";
+import type { LoadedSkin } from "../../lib/skin/skins";
+import { type Anim, frameAt, preload, tex, TextureChain, type TexRef } from "../../lib/skin/textures";
 import { type Colour, css, fromBytes, layer, sizeOf, sprite, stretch, WHITE, withAlpha } from "../paint";
 import { ease, share, tween } from "../tween";
 import {

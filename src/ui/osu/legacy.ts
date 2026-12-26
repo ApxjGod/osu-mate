@@ -2,7 +2,8 @@
  * What a skin doesn't have comes from lazer's classic one. */
 import { GREAT, MEH, MISS, OK, type Result } from "../../lib/replay";
 import { STABLE_SCALE } from "../../lib/skin/ini";
-import { type Anim, frameAt, type LoadedSkin, preload, tex, TextureChain, type TexRef } from "../../lib/skin/skins";
+import type { LoadedSkin } from "../../lib/skin/skins";
+import { type Anim, frameAt, preload, tex, TextureChain, type TexRef } from "../../lib/skin/textures";
 import { chance, ease, share, tween } from "../tween";
 import { BLACK, blend, type Canvas, type Colour, darken, fromBytes, layer, RED, sizeOf, sprite, WHITE, withAlpha } from "../paint";
 import { type OsuChart, RADIUS } from "./chart";

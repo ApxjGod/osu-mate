@@ -1,6 +1,6 @@
 /* triangles.ts: osu!lazer's triangles skin on the osu!catch playfield; other skins get from it what they
  * don't have. Its sizes, colours and timing are lazer's (MIT, ppy Pty Ltd). */
-import { preload, type TexRef } from "../../lib/skin/skins";
+import { preload, type TexRef } from "../../lib/skin/textures";
 import { firstOut } from "../keep";
 import { DEFAULT_COLOURS } from "../osu/defaults";
 import { blend, box, type Canvas, type Colour, css, darken, disc, layer, RED, ring, sizeOf, sprite, WHITE, withAlpha } from "../paint";

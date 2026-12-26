@@ -1,6 +1,6 @@
 /* paint.ts: what the skins of all four rulesets draw with. Colours go by osu!lazer's
  * and osu!framework's formulas (MIT, ppy Pty Ltd), so things look here as they do there. */
-import { tex, type TexRef } from "../lib/skin/skins";
+import { tex, type TexRef } from "../lib/skin/textures";
 import { firstOut } from "./keep";
 import { clamp } from "./tween";
 import { still } from "./still";

@@ -1,416 +1,189 @@
-/* skins.ts — lazer's skins for the playfield: the list, which one is used, and texture and sound
- * lookups the way lazer's skins do them (MIT, ppy Pty Ltd):
- *
- *  - a texture is looked up as itself, then with .png and .jpg, case-insensitively;
- *  - "@2x" versions win and count as half size;
- *  - animations are name-0, name-1, … from the first skin that has frame 0 or the plain name;
- *  - a legacy skin falls back to lazer's "classic" textures for anything it doesn't have;
- *  - a hit sound ("soft-hitclap") is looked up as itself, then without its bank ("hitclap"), as
- *    .wav / .mp3 / .ogg, in each skin of the chain in turn: a legacy skin, then classic, then
- *    triangles (lazer's last resort); argon pro, then argon, then triangles.
- */
-import { api, builtinSkinUrl, fileUrl, skinPreviewUrl, type BuiltinSkin, type SkinPreview } from "../api";
-import { store } from "../store";
-import type { SkinEntry, SkinList, UiPrefs } from "../types";
+/* skins.ts: the skins in osu!lazer, which of them is used, and reading them. What a skin doesn't have comes
+ * from others as in osu!lazer: the old kind from its classic one, argon pro's from argon, and hit sounds
+ * from triangles in the end. */
+import { api, builtinSkinUrl, type BuiltinSkin, fileUrl, type SkinPreview, skinPreviewUrl } from "../api";
 import { t } from "../i18n";
-import { mix, PARTS, type Part, type Source } from "./mix";
+import { store } from "../store";
+import type { SkinEntry, SkinKind, SkinList, UiPrefs } from "../types";
 import { LATEST_VERSION, parseSkinIni, type SkinIni } from "./ini";
+import { mix, PARTS, type Part, type Source } from "./mix";
+import { SoundChain } from "./sounds";
+import { FileSource } from "./textures";
 
-/** lazer's built-in skins */
+/** osu!lazer's own number for argon */
 export const ARGON_ID = "cffa69de-b3e3-4dee-8563-3c4f425c05d0";
-/** the player's own mix of skins (prefs skinMix, lib/skin/mix) */
-export const MIX_ID = "mix";
 const ARGON: SkinEntry = { id: ARGON_ID, name: 'osu! "argon" (2022)', creator: "team osu!", kind: "argon", protected: true };
+/** the one put together here (prefs skinMix) */
+export const MIX_ID = "mix";
 
 export const NO_SKINS: SkinList = { skins: [], selected: null, classic: [], retro: [], triangles: [], argon: [], argonPro: [] };
 
-let list: Promise<SkinList> | null = null;
-
-export function loadSkinList(refresh = false): Promise<SkinList> {
-  if (!list || refresh) {
-    list = api.getSkins();
-    list.catch(() => (list = null));
-  }
-  return list;
-}
-
-/** Maps that can have a skin of their own besides their ruleset's: the prefs modeSkins key; none for
- * the ones in between. High approach rates (and low ones) are where circles need to look different. */
-export const skinKind = (m: { mode: number; ar: number } | undefined): string | undefined => (m && (m.mode === 0 || m.mode === 2) ? (m.ar >= 9.5 ? `${m.mode}-high` : m.ar < 8 ? `${m.mode}-low` : undefined) : undefined);
-
-/** The skin the playfield uses: osu!mate's own pick, else lazer's, else argon (lazer's default). */
-export function currentSkin(l: SkinList | null, mode?: number, kind?: string): SkinEntry {
-  const skins = l?.skins ?? [];
-  // the ruleset's own, the one picked for every ruleset, lazer's
-  const there = (id: string | undefined) => (id && ((id === MIX_ID && store.prefs.skinMix) || skins.some((s) => s.id === id)) ? id : null);
-  const own = mode === undefined ? null : ((kind ? there(store.prefs.modeSkins?.[kind]) : null) ?? there(store.prefs.modeSkins?.[mode]));
-  const want = own ?? store.prefs.playfieldSkin ?? l?.selected ?? null;
-  if (want === MIX_ID && store.prefs.skinMix) return { id: MIX_ID, name: t("Your mix"), creator: "", kind: "legacy", protected: false };
-  return skins.find((s) => s.id === want) ?? skins.find((s) => s.id === l?.selected) ?? skins.find((s) => s.id === ARGON_ID) ?? ARGON;
-}
-
-// ── files and textures ────────────────────────────────────────────────────
-
-export interface TexRef {
-  url: string;
-  /** 2 for "@2x" textures */
-  ratio: number;
-}
-
-export interface Anim {
-  frames: TexRef[];
-  /** ms per frame */
-  frameLength: number;
-  loop: boolean;
-}
-
-/** lazer's ResourceStore lookup key: forward slashes, lowercase */
-const key = (name: string): string => name.replace(/\\/g, "/").toLowerCase();
-
-/** One skin's files plus its skin.ini. */
-export class FileSource {
-  private readonly files = new Map<string, string>();
-
-  constructor(
-    entries: Iterable<[string, string]>,
-    /** null when the skin has no skin.ini */
-    readonly ini: SkinIni | null,
-    /** lazer's classic skin is always the latest version */
-    private readonly forcedVersion?: number,
-  ) {
-    for (const [name, url] of entries) this.files.set(key(name), url);
-  }
-
-  get version(): number {
-    return this.forcedVersion ?? this.ini?.version ?? LATEST_VERSION;
-  }
-
-  /** TextureStore.Get: the name, then name.png, name.jpg */
-  find(name: string): string | undefined {
-    const k = key(name);
-    return this.files.get(k) ?? this.files.get(`${k}.png`) ?? this.files.get(`${k}.jpg`);
-  }
-
-  /** SampleStore.Get: the name, then name.wav, name.mp3, name.ogg */
-  sound(name: string): string | undefined {
-    const k = key(name);
-    return this.files.get(k) ?? this.files.get(`${k}.wav`) ?? this.files.get(`${k}.mp3`) ?? this.files.get(`${k}.ogg`);
-  }
-
-  /** LegacySkin.GetTexture: "@2x" first */
-  texture(name: string): TexRef | null {
-    name = name.replaceAll("@2x", "");
-    const slash = Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\"));
-    const dot = name.lastIndexOf(".");
-    const hasExt = dot > slash && dot < name.length - 1;
-    const twoX = hasExt ? `${name.slice(0, dot)}@2x${name.slice(dot)}` : `${name.replace(/\.$/, "")}@2x`;
-    const hi = this.find(twoX);
-    if (hi) return { url: hi, ratio: 2 };
-    const lo = this.find(name);
-    return lo ? { url: lo, ratio: 1 } : null;
-  }
-
-  /** skin.ini's AnimationFramerate, if positive */
-  get animationFramerate(): number | null {
-    const v = Number.parseInt(this.ini?.config.get("AnimationFramerate") ?? "", 10);
-    return v > 0 ? v : null;
-  }
-}
-
-const SIXTY_FRAME_TIME = 1000 / 60;
-
-/** A chain of skins to look textures up in (lazer's ISkinSource). */
-export class TextureChain {
-  constructor(readonly sources: FileSource[]) {}
-
-  texture(name: string): TexRef | null {
-    for (const s of this.sources) {
-      const t = s.texture(name);
-      if (t) return t;
-    }
-    return null;
-  }
-
-  /** LegacySkinExtensions.GetAnimation */
-  animation(name: string, animatable: boolean, looping: boolean, opts: { applyConfigFrameRate?: boolean; frameLength?: number } = {}): Anim | null {
-    const source = this.sources.find((s) => (animatable && s.texture(`${name}-0`)) || s.texture(name));
-    if (!source) return null;
-    const frames: TexRef[] = [];
-    if (animatable) {
-      for (let i = 0; ; i++) {
-        const t = source.texture(`${name}-${i}`);
-        if (!t) break;
-        frames.push(t);
-      }
-    }
-    if (!frames.length) {
-      const t = source.texture(name);
-      if (!t) return null;
-      return { frames: [t], frameLength: SIXTY_FRAME_TIME, loop: looping };
-    }
-    let frameLength = opts.frameLength;
-    if (frameLength === undefined) {
-      if (opts.applyConfigFrameRate) {
-        const rate = source.animationFramerate;
-        frameLength = rate ? 1000 / rate : 1000 / frames.length;
-      } else frameLength = SIXTY_FRAME_TIME;
-    }
-    return { frames, frameLength, loop: looping };
-  }
-}
-
-/** The frame of an animation `elapsed` ms after it started. */
-export function frameAt(a: Anim, elapsed: number): TexRef {
-  const n = a.frames.length;
-  if (n === 1 || !(elapsed > 0)) return a.frames[0];
-  const i = Math.floor(elapsed / a.frameLength);
-  return a.frames[a.loop ? i % n : Math.min(i, n - 1)];
-}
-
-// ── images ────────────────────────────────────────────────────────────────
-
-const images = new Map<string, Promise<HTMLImageElement | null>>();
-const ready = new Map<string, HTMLImageElement>();
-
-function loadImage(url: string): Promise<HTMLImageElement | null> {
-  let p = images.get(url);
-  if (!p) {
-    p = new Promise((resolve) => {
-      const img = new Image();
-      img.crossOrigin = "anonymous";
-      img.decoding = "async";
-      img.onload = () => {
-        ready.set(url, img);
-        resolve(img);
-      };
-      img.onerror = () => resolve(null);
-      img.src = url;
-    });
-    images.set(url, p);
-  }
-  return p;
-}
-
-/** Loads every texture of the animations / textures given. */
-export async function preload(refs: (TexRef | Anim | null | undefined)[]): Promise<void> {
-  const urls = new Set<string>();
-  for (const r of refs) {
-    if (!r) continue;
-    if ("frames" in r) r.frames.forEach((f) => urls.add(f.url));
-    else urls.add(r.url);
-  }
-  await Promise.all([...urls].map(loadImage));
-}
-
-/** A loaded texture's image and its size in skin units (pixels / ratio), or null. */
-export function tex(ref: TexRef | null | undefined): { img: HTMLImageElement; w: number; h: number } | null {
-  if (!ref) return null;
-  const img = ready.get(ref.url);
-  if (!img || !img.naturalWidth) return null;
-  return { img, w: img.naturalWidth / ref.ratio, h: img.naturalHeight / ref.ratio };
-}
-
-// ── skins ─────────────────────────────────────────────────────────────────
-
 export interface LoadedSkin {
   entry: SkinEntry;
-  /** legacy skins: the skin, then lazer's classic textures (empty for argon / triangles) */
+  /** the skin and what stands in for it; none for those drawn without pictures */
   chain: FileSource[];
-  /** the skin itself (null for argon / triangles; classic for the classic skin) */
   own: FileSource | null;
 }
 
-const loaded = new Map<string, Promise<LoadedSkin>>();
+/** Keeps what's loaded, but not what couldn't be. */
+class Loads<T> {
+  private readonly jobs = new Map<string, Promise<T>>();
 
-async function fetchIni(url: string | undefined): Promise<SkinIni | null> {
+  get(id: string, start: () => Promise<T>): Promise<T> {
+    let job = this.jobs.get(id);
+    if (!job) {
+      job = start();
+      this.jobs.set(id, job);
+      job.catch(() => this.jobs.get(id) === job && this.jobs.delete(id));
+    }
+    return job;
+  }
+
+  forget(id?: string): void {
+    if (id === undefined) this.jobs.clear();
+    else this.jobs.delete(id);
+  }
+}
+
+const lists = new Loads<SkinList>();
+const loads = new Loads<LoadedSkin>();
+
+export const loadSkinList = (): Promise<SkinList> => lists.get("", () => api.getSkins());
+export const forgetSkin = (id: string): void => loads.forget(id);
+/** After the library was read again: a skin may have changed. */
+export function clearSkins(): void {
+  lists.forget();
+  loads.forget();
+}
+
+// ── which one ────────────────────────────────────────────────────────────────
+
+/** Fast and slow maps can have a skin of their own in osu! and osu!catch, where circles look different then:
+ * its name in the prefs' modeSkins. */
+export function skinKind(map: { mode: number; ar: number } | undefined): string | undefined {
+  if (map?.mode !== 0 && map?.mode !== 2) return undefined;
+  if (map.ar >= 9.5) return `${map.mode}-high`;
+  return map.ar < 8 ? `${map.mode}-low` : undefined;
+}
+
+/** The skin for a ruleset and kind of map, or the one for everything, or osu!lazer's. */
+export function currentSkin(list: SkinList | null, mode?: number, kind?: string): SkinEntry {
+  const { modeSkins, playfieldSkin, skinMix } = store.prefs;
+  const own = [kind, mode?.toString()].map((key) => (key === undefined || mode === undefined ? undefined : modeSkins?.[key]));
+  // a pick that isn't there any more counts as none
+  for (const id of [...own, playfieldSkin, list?.selected, ARGON_ID]) {
+    if (id === MIX_ID && skinMix) return { id: MIX_ID, name: t("Your mix"), creator: "", kind: "legacy", protected: false };
+    const skin = list?.skins.find((entry) => entry.id === id);
+    if (skin) return skin;
+  }
+  return ARGON;
+}
+
+// ── reading them ─────────────────────────────────────────────────────────────
+
+const DRAWN: readonly SkinKind[] = ["argon", "argon-pro", "triangles"];
+const LISTS = { classic: "classic", retro: "retro", triangles: "triangles", argon: "argon", "argon-pro": "argonPro" } as const satisfies Record<BuiltinSkin, keyof SkinList>;
+
+type Files = (readonly [name: string, url: string])[];
+const iniOf = (files: Files): string | undefined => files.find(([name]) => name.toLowerCase() === "skin.ini")?.[1];
+
+async function text(url: string | undefined): Promise<string | null> {
   if (!url) return null;
-  const res = await fetch(url);
-  if (!res.ok) return null;
-  return parseSkinIni(new TextDecoder().decode(await res.arrayBuffer()));
+  const answer = await fetch(url).catch(() => null);
+  return answer?.ok ? new TextDecoder().decode(await answer.arrayBuffer()) : null;
 }
 
-/** A built-in skin's extracted files (no skin.ini). */
-function builtinFiles(l: SkinList, skin: BuiltinSkin): FileSource | null {
-  const names = { classic: l.classic, retro: l.retro, triangles: l.triangles, argon: l.argon, "argon-pro": l.argonPro }[skin] ?? [];
-  return names.length ? new FileSource(names.map((n): [string, string] => [n, builtinSkinUrl(skin, n)]), null) : null;
+/** One of osu!lazer's own; null if this computer's doesn't have its files. */
+async function builtin(list: SkinList, skin: BuiltinSkin): Promise<FileSource | null> {
+  const files: Files = (list[LISTS[skin]] ?? []).map((name) => [name, builtinSkinUrl(skin, name)]);
+  if (!files.length) return null;
+  const ini = skin === "retro" ? await text(iniOf(files)) : null;
+  return new FileSource(files, ini === null ? null : parseSkinIni(ini), skin === "classic" ? LATEST_VERSION : undefined);
 }
 
-async function builtinSource(l: SkinList, skin: "classic" | "retro"): Promise<FileSource | null> {
-  const names = skin === "classic" ? l.classic : l.retro;
-  if (!names.length) return null;
-  const entries = names.map((n): [string, string] => [n, builtinSkinUrl(skin, n)]);
-  if (skin === "classic") return new FileSource(entries, null, 2.7);
-  const ini = await fetchIni(entries.find(([n]) => n.toLowerCase() === "skin.ini")?.[1]).catch(() => null);
-  return new FileSource(entries, ini);
-}
-
-/** A skin's files and skin.ini as text. */
 async function sourceOf(id: string): Promise<Source> {
   const files = await api.getSkinFiles(id);
-  const hash = files.find(([n]) => n.toLowerCase() === "skin.ini")?.[1];
-  const ini = hash ? await fetch(fileUrl(hash)).then((r) => (r.ok ? r.text() : ""), () => "") : "";
-  return { files, ini };
+  const hash = iniOf(files);
+  return { files, ini: (await text(hash && fileUrl(hash))) ?? "" };
 }
 
-/** The player's mix, put together from the skins it names. */
-export async function buildMix(p: NonNullable<UiPrefs["skinMix"]>, name: string): Promise<Source> {
-  const picks: Partial<Record<Part, Source>> = {};
-  for (const part of PARTS) if (p[part] && p[part] !== p.base) picks[part] = await sourceOf(p[part]);
-  return mix(await sourceOf(p.base), picks, name);
+/** A skin put together from others. */
+export async function buildMix(picks: NonNullable<UiPrefs["skinMix"]>, name: string): Promise<Source> {
+  const own = PARTS.filter((part) => picks[part] && picks[part] !== picks.base);
+  const [base, ...parts] = await Promise.all([picks.base, ...own.map((part) => picks[part])].map(sourceOf));
+  return mix(base, Object.fromEntries(own.map((part, i) => [part, parts[i]])) as Partial<Record<Part, Source>>, name);
 }
 
-export const forgetSkin = (id: string): void => void loaded.delete(id);
-
-export function loadSkin(entry: SkinEntry, l: SkinList): Promise<LoadedSkin> {
-  let p = loaded.get(entry.id);
-  if (!p) {
-    p = (async (): Promise<LoadedSkin> => {
-      if (entry.kind === "argon" || entry.kind === "argon-pro" || entry.kind === "triangles") return { entry, chain: [], own: null };
-      const classic = await builtinSource(l, "classic");
-      let own: FileSource | null;
-      if (entry.kind === "classic") own = classic;
-      else if (entry.id === MIX_ID) {
-        const m = await buildMix(store.prefs.skinMix!, entry.name);
-        own = new FileSource(m.files.map(([name, hash]): [string, string] => [name, fileUrl(hash)]), parseSkinIni(m.ini));
-      } else if (entry.kind === "retro") own = await builtinSource(l, "retro");
-      else {
-        const files = await api.getSkinFiles(entry.id);
-        const entries = files.map(([name, hash]): [string, string] => [name, fileUrl(hash)]);
-        const ini = await fetchIni(entries.find(([n]) => n.toLowerCase() === "skin.ini")?.[1]).catch(() => null);
-        own = new FileSource(entries, ini);
-      }
-      const chain = [own, own === classic ? null : classic].filter((s): s is FileSource => !!s);
-      return { entry, chain, own };
-    })();
-    p.catch(() => loaded.delete(entry.id));
-    loaded.set(entry.id, p);
-  }
-  return p;
+async function ownFiles(entry: SkinEntry, list: SkinList): Promise<FileSource | null> {
+  if (entry.kind === "retro") return builtin(list, "retro");
+  const { files, ini } = entry.id === MIX_ID ? await buildMix(store.prefs.skinMix!, entry.name) : await sourceOf(entry.id);
+  // a skin without a skin.ini is a new one, one that doesn't say its version an old one
+  return new FileSource(files.map(([name, hash]) => [name, fileUrl(hash)] as const), ini ? parseSkinIni(ini) : null);
 }
 
-/** skin.ini as the preview has it, written out again for parseSkinIni. */
-function previewIni(p: SkinPreview): SkinIni {
-  const v = p.ini ?? {};
-  const has = new Set(p.files.map(([n]) => n.replace(/(@2x)?\.\w+$/, "")));
-  const line = (key: string, name: string) => (v[name] === undefined || v[name] === null ? [] : [`${key}: ${typeof v[name] === "boolean" ? +v[name] : v[name]}`]);
-  const colour = (key: string, c: unknown) => (Array.isArray(c) && c.length >= 3 ? [`${key}: ${c.slice(0, 3).join(",")}`] : []);
-  // the pieces are named the usual way unless they carry the skin's own prefix
-  const prefix = typeof v.hitCirclePrefix === "string" && has.has(`${v.hitCirclePrefix}-1`) ? v.hitCirclePrefix : "default";
+export function loadSkin(entry: SkinEntry, list: SkinList): Promise<LoadedSkin> {
+  return loads.get(entry.id, async () => {
+    if (DRAWN.includes(entry.kind)) return { entry, chain: [], own: null };
+    const classic = await builtin(list, "classic");
+    if (entry.kind === "classic") return { entry, chain: classic ? [classic] : [], own: classic };
+    const own = await ownFiles(entry, list);
+    return { entry, chain: [own, classic].filter((source) => source !== null), own };
+  });
+}
+
+export async function loadSkinSounds(entry: SkinEntry, list: SkinList): Promise<SoundChain> {
+  const drawn = DRAWN.includes(entry.kind);
+  const argon = entry.kind.startsWith("argon");
+  const names: BuiltinSkin[] = entry.kind === "argon-pro" ? ["argon-pro", "argon"] : argon ? ["argon"] : [];
+  const chain = drawn ? await Promise.all(names.map((name) => builtin(list, name))) : (await loadSkin(entry, list)).chain;
+  return withTriangles(chain, list, argon);
+}
+
+async function withTriangles(chain: readonly (FileSource | null)[], list: SkinList, argon = false): Promise<SoundChain> {
+  const own = chain.filter((source) => source !== null);
+  const last = await builtin(list, "triangles");
+  return new SoundChain(last ? [...own, last] : own, argon ? 0 : own.length, argon);
+}
+
+// ── skins from the web, before they're downloaded ────────────────────────────
+
+/** what a preview calls the settings it has, by section */
+const PREVIEWED = {
+  General: { CursorExpand: "cursorExpand", CursorRotate: "cursorRotate", CursorCentre: "cursorCentre", AllowSliderBallTint: "allowSliderBallTint", SliderBallFlip: "sliderBallFlip", HitCircleOverlayAboveNumber: "hitCircleOverlayAboveNumber", AnimationFramerate: "animationFramerate" },
+  Fonts: { HitCircleOverlap: "hitCircleOverlap" },
+};
+
+/** A preview's settings as a skin.ini would have them. */
+function previewIni({ files, ini }: SkinPreview): SkinIni {
+  const given = ini ?? {};
+  const written = (section: keyof typeof PREVIEWED): string[] =>
+    Object.entries(PREVIEWED[section]).flatMap(([name, key]) => {
+      const value = given[key] ?? null;
+      return value === null ? [] : [`${name}: ${typeof value === "boolean" ? Number(value) : value}`];
+    });
+  const colour = (name: string, value: unknown): string[] => (Array.isArray(value) && value.length >= 3 ? [`${name}: ${value.slice(0, 3).join()}`] : []);
+  // its numbers have the usual name, unless there are some with the skin's own
+  const prefix = given.hitCirclePrefix;
+  const named = typeof prefix === "string" && files.some(([name]) => name.replace(/(@2x)?\.\w+$/, "") === `${prefix}-1`);
+  const combo = Array.isArray(given.combo) ? given.combo : [];
   return parseSkinIni(
     [
-      "[General]",
-      `Version: ${v.version ?? 2.5}`,
-      ...line("CursorExpand", "cursorExpand"),
-      ...line("CursorRotate", "cursorRotate"),
-      ...line("CursorCentre", "cursorCentre"),
-      ...line("AllowSliderBallTint", "allowSliderBallTint"),
-      ...line("SliderBallFlip", "sliderBallFlip"),
-      ...line("HitCircleOverlayAboveNumber", "hitCircleOverlayAboveNumber"),
-      ...line("AnimationFramerate", "animationFramerate"),
-      "[Fonts]",
-      `HitCirclePrefix: ${prefix}`,
-      ...line("HitCircleOverlap", "hitCircleOverlap"),
+      `[General]\nVersion: ${given.version ?? 2.5}`,
+      ...written("General"),
+      `[Fonts]\nHitCirclePrefix: ${named ? prefix : "default"}`,
+      ...written("Fonts"),
       "[Colours]",
-      ...(Array.isArray(v.combo) ? v.combo.flatMap((c, i) => colour(`Combo${i + 1}`, c)) : []),
-      ...colour("SliderBorder", v.sliderBorder),
-      ...colour("SliderTrackOverride", v.sliderTrackOverride),
+      ...combo.flatMap((value, i) => colour(`Combo${i + 1}`, value)),
+      ...colour("SliderBorder", given.sliderBorder),
+      ...colour("SliderTrackOverride", given.sliderTrackOverride),
     ].join("\n"),
   );
 }
 
-/** A community skin from its preview pieces (views/skin-tryout.ts), lazer's classic for the rest. */
-export async function loadPreviewSkin(s: { slug: string; name: string; creator: string }, p: SkinPreview, l: SkinList): Promise<LoadedSkin> {
-  const own = new FileSource(p.files.map(([n, f]): [string, string] => [n, skinPreviewUrl(s.slug, f)]), previewIni(p));
-  const classic = await builtinSource(l, "classic");
-  return { entry: { id: `preview:${s.slug}`, name: s.name, creator: s.creator, kind: "legacy", protected: false }, chain: classic ? [own, classic] : [own], own };
+export async function loadPreviewSkin({ slug, name, creator }: { slug: string; name: string; creator: string }, preview: SkinPreview, list: SkinList): Promise<LoadedSkin> {
+  const own = new FileSource(preview.files.map(([file, saved]) => [file, skinPreviewUrl(slug, saved)] as const), previewIni(preview));
+  const classic = await builtin(list, "classic");
+  return { entry: { id: `preview:${slug}`, name, creator, kind: "legacy", protected: false }, chain: classic ? [own, classic] : [own], own };
 }
 
-/** Its hit sounds: its own, classic's, then triangles'. */
-export function previewSounds(skin: LoadedSkin, l: SkinList): SoundChain {
-  const triangles = builtinFiles(l, "triangles");
-  return new SoundChain([...skin.chain, ...(triangles ? [triangles] : [])], skin.chain.length);
-}
-
-// ── sounds ────────────────────────────────────────────────────────────────
-
-/** The skins a skin's hit sounds come from, in lookup order (lazer's ISkinSource for samples). */
-export class SoundChain {
-  constructor(
-    readonly sources: FileSource[],
-    /** how many of the first sources are legacy skins (osu!taiko looks "taiko-…" up in them) */
-    private readonly legacy = 0,
-    /** argon: osu!taiko plays argon's own drums */
-    private readonly argon = false,
-  ) {}
-
-  /**
-   * A skin sample: "soft-hitclap" (each skin in turn, with the bank, then without it), or an
-   * osu!taiko drum sound "taiko:<role>:<bank>-<name>:<argon bank>" (src-tauri/src/hitsounds.rs):
-   *
-   *  - argon (ArgonDrumSampleTriggerSource): the hit's sound in argon's bank for its volume (or
-   *    "strong"), as "taiko-<bank>-<name>"; a strong hit's second sound isn't played, the
-   *    flourish is; after a beatmap's own sound everything goes the usual way;
-   *  - legacy skins (LegacyTaikoSampleInfo): "taiko-<bank>-<name>", "taiko-<name>", then the bare
-   *    name, skin by skin; lazer's defaults after them without the prefix. No flourishes.
-   *
-   * or an osu!catch banana "catch:banana:<number>" (BananaHitSampleInfo): "metronomelow", then
-   * "catch-banana", skin by skin.
-   */
-  find(name: string): string | undefined {
-    if (name.startsWith("taiko:")) return this.drum(name);
-    if (name.startsWith("catch:banana")) {
-      for (const s of this.sources) {
-        const url = s.sound("metronomelow") ?? s.sound("catch-banana");
-        if (url) return url;
-      }
-      return undefined;
-    }
-    return this.lookup(name, this.sources);
-  }
-
-  private lookup(name: string, sources: FileSource[]): string | undefined {
-    const bare = name.slice(name.indexOf("-") + 1);
-    for (const s of sources) {
-      const url = s.sound(name) ?? s.sound(bare);
-      if (url) return url;
-    }
-    return undefined;
-  }
-
-  private drum(spec: string): string | undefined {
-    const [, role, sample, argonBank] = spec.split(":");
-    const bare = sample.slice(sample.indexOf("-") + 1);
-    const first = (sources: FileSource[], names: string[]) => {
-      for (const s of sources) {
-        for (const n of names) {
-          const url = s.sound(n);
-          if (url) return url;
-        }
-      }
-      return undefined;
-    };
-    if (this.argon && (role === "b" || role === "f")) return first(this.sources, [`taiko-${argonBank}-${bare}`, `taiko-${bare}`]);
-    if (role === "f" || (this.argon && role === "s")) return undefined;
-    // LegacySkin: the taiko names, then the bare one as a last resort (per skin)
-    return first(this.sources.slice(0, this.legacy), [`taiko-${sample}`, `taiko-${bare}`, bare]) ?? this.lookup(sample, this.sources.slice(this.legacy));
-  }
-}
-
-export async function loadSkinSounds(entry: SkinEntry, l: SkinList): Promise<SoundChain> {
-  const triangles = builtinFiles(l, "triangles");
-  let chain: (FileSource | null)[];
-  if (entry.kind === "triangles") chain = [];
-  else if (entry.kind === "argon") chain = [builtinFiles(l, "argon")];
-  else if (entry.kind === "argon-pro") chain = [builtinFiles(l, "argon-pro"), builtinFiles(l, "argon")];
-  // legacy, classic, retro: the skin, then classic (as for textures)
-  else chain = (await loadSkin(entry, l)).chain;
-  const sources = chain.filter((s): s is FileSource => !!s);
-  const legacy = entry.kind === "argon" || entry.kind === "argon-pro" || entry.kind === "triangles" ? 0 : sources.length;
-  return new SoundChain([...sources, ...(triangles ? [triangles] : [])], legacy, entry.kind === "argon" || entry.kind === "argon-pro");
-}
-
-/** Forget loaded skins (after a re-import, files may have changed). */
-export function clearSkins(): void {
-  loaded.clear();
-  list = null;
-}
+export const previewSounds = ({ chain }: LoadedSkin, list: SkinList): Promise<SoundChain> => withTriangles(chain, list);

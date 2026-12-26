@@ -17,7 +17,7 @@ import { api, fileUrl } from "./api";
 import { lowerBound } from "./charts";
 import { retimed } from "./retime";
 import { audioContext } from "./eq";
-import type { SoundChain } from "./skin/skins";
+import type { SoundChain } from "./skin/sounds";
 import { events as storeEvents, store } from "./store";
 import type { ChartSounds } from "./types";
 import { wavFallback } from "./wav";

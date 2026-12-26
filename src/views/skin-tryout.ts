@@ -280,7 +280,7 @@ class SkinTryout {
       else this.field = new OsuPlayfield(this.$<HTMLCanvasElement>("canvas"), data, renderer);
       this.note("");
       hitsounds.setActive(true);
-      await hitsounds.load(mapId, previewSounds(skin, this.list), skin.entry.id);
+      await hitsounds.load(mapId, await previewSounds(skin, this.list), skin.entry.id);
     } catch (e) {
       console.warn("[skin] preview", skin.entry.name, e);
       if (job === this.fieldJob && !this.closed) this.showPicture();

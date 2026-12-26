@@ -1,6 +1,7 @@
 /* load.ts: gets an osu! skin ready to draw. */
 import { builtinSkinUrl } from "../../lib/api";
-import { FileSource, type LoadedSkin } from "../../lib/skin/skins";
+import type { LoadedSkin } from "../../lib/skin/skins";
+import { FileSource } from "../../lib/skin/textures";
 import type { ChartData, SkinList } from "../../lib/types";
 import { ArgonSkin } from "./argon";
 import { OsuChart } from "./chart";

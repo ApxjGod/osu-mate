@@ -1,6 +1,7 @@
 /* legacy.ts: osu!stable's skins on the osu!catch playfield, drawn the way osu!lazer does it (MIT, ppy Pty
  * Ltd). What a skin doesn't have comes from lazer's classic one, or from its triangles. */
-import { type Anim, frameAt, type LoadedSkin, preload, tex, TextureChain, type TexRef } from "../../lib/skin/skins";
+import type { LoadedSkin } from "../../lib/skin/skins";
+import { type Anim, frameAt, preload, tex, TextureChain, type TexRef } from "../../lib/skin/textures";
 import { DEFAULT_COLOURS } from "../osu/defaults";
 import { type Colour, fromBytes, layer, RED, sizeOf, sprite, withAlpha } from "../paint";
 import { clamp, ease, tween } from "../tween";

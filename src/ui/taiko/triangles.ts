@@ -2,7 +2,7 @@
  * lazer's (MIT, ppy Pty Ltd). */
 import { MISS } from "../../lib/replay";
 import { firstAfter } from "../../lib/sorted";
-import type { TexRef } from "../../lib/skin/skins";
+import type { TexRef } from "../../lib/skin/textures";
 import { drawAsterisk, drawTriangles } from "../decor";
 import { glowBox } from "../glow";
 import { blend, box, type Canvas, type Colour, css, disc, hex, layer, ring, stretch, text, WHITE } from "../paint";

@@ -1,6 +1,7 @@
 /* load.ts: gets an osu!taiko skin ready to draw. */
 import { builtinSkinUrl } from "../../lib/api";
-import { FileSource, type LoadedSkin, preload } from "../../lib/skin/skins";
+import type { LoadedSkin } from "../../lib/skin/skins";
+import { FileSource, preload } from "../../lib/skin/textures";
 import type { SkinList } from "../../lib/types";
 import { ArgonSkin } from "./argon";
 import { LegacySkin } from "./legacy";
