@@ -1,27 +1,29 @@
-//! Beatmap search on the mirrors (never osu!'s servers): the sets matching a search, a page at a
-//! time, with each difficulty marked when it's one the search asks for.
+//! Looks for beatmaps on the mirrors, never on osu!'s own servers.
 //!
-//! osu.direct searches an index of osu!'s sets (Meilisearch: a text query plus filters on the
-//! difficulties' fields, sortable by date, plays, favourites, star rating). Its filters hold when
-//! *some* difficulty of a set passes each one, so the difficulties are checked again here and sets
-//! without one that passes them all are left out. When osu.direct can't answer (rate limit,
-//! outage), catboy.best's search takes the page: text, ruleset and status only, so its results are
-//! filtered here alone and come in its own order.
+//! osu.direct is asked first: it can sort, and narrow by keys and stars. If it can't answer,
+//! catboy.best is asked, which only knows words, ruleset and one status. Neither is exact: osu.direct
+//! takes a set when one difficulty has the keys and another one the stars. So every set is looked
+//! through again here, and each of its difficulties says whether it's one that was looked for.
 
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::time::Duration;
 
-use crate::downloads::{self, USER_AGENT};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
+
+use crate::downloads::{self, Ask, USER_AGENT};
 use crate::error::{Error, Result};
 
-/// sets asked for per page
-pub const PAGE: u32 = 50;
+/// Sets asked for at a time.
+const PAGE: usize = 50;
+const LONGEST_ANSWER: u64 = 64 << 20;
+const MANIA: u8 = 3;
 
-#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+// ── what's looked for ──────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Sort {
-    /// best match first (without text: newest ranked)
+    /// what fits the words best; without words the newest ranked ones
     #[default]
     Relevance,
     Ranked,
@@ -29,29 +31,44 @@ pub enum Sort {
     Favourites,
     /// easiest first
     Stars,
-    /// last submitted / updated
+    /// changed last
     Newest,
 }
 
-/// What to look for. Unset ranges and empty lists mean "any".
+/// Nothing set, nothing listed: anything will do.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Query {
     pub text: String,
-    /// 0 osu!, 1 taiko, 2 catch, 3 mania
     pub mode: Option<u8>,
-    /// osu!mania key counts
+    /// osu!mania's
     pub keys: Vec<u8>,
     pub sr_min: Option<f64>,
     pub sr_max: Option<f64>,
-    /// osu!'s numbers: -2 graveyard, -1 WIP, 0 pending, 1 ranked, 2 approved, 3 qualified, 4 loved
+    /// osu!'s numbers, -2 (graveyard) to 4 (loved)
     pub status: Vec<i8>,
     pub sort: Sort,
     /// from 0
-    pub page: u32,
+    pub page: usize,
 }
 
-#[derive(Debug, Serialize, PartialEq)]
+impl Query {
+    /// Key counts, where they mean something: only osu!mania has them.
+    fn keys(&self) -> &[u8] {
+        if self.mode.unwrap_or(MANIA) == MANIA { &self.keys } else { &[] }
+    }
+
+    fn wants(&self, map: &FoundMap) -> bool {
+        // the mirrors round to two decimals
+        let stars = self.sr_min.unwrap_or(f64::MIN) - 0.005..=self.sr_max.unwrap_or(f64::MAX) + 0.005;
+        let keys = self.keys();
+        stars.contains(&map.sr) && (keys.is_empty() || map.mode == MANIA && keys.contains(&(map.cs.round() as u8)))
+    }
+}
+
+// ── what's found ───────────────────────────────────────────────────────────
+
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FoundMap {
     pub id: u32,
@@ -64,14 +81,14 @@ pub struct FoundMap {
     pub bpm: f64,
     /// seconds
     pub length: u32,
-    /// notes and, in osu!mania, long notes (0 and 0: the mirror didn't say)
+    /// notes and long notes in osu!mania; both 0 when the mirror doesn't say
     pub circles: u32,
     pub sliders: u32,
-    /// one the search asks for
+    /// one of those looked for
     pub matches: bool,
 }
 
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FoundSet {
     pub id: u32,
@@ -83,13 +100,13 @@ pub struct FoundSet {
     pub artist_unicode: Option<String>,
     pub creator: String,
     pub status: i8,
-    /// unix ms
+    /// unix milliseconds
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ranked: Option<i64>,
     pub plays: u64,
     pub favourites: u64,
     pub video: bool,
-    /// the ruleset's difficulties (all of them without one), easiest first
+    /// the ruleset's, or all; easiest first
     pub maps: Vec<FoundMap>,
 }
 
@@ -97,15 +114,135 @@ pub struct FoundSet {
 #[serde(rename_all = "camelCase")]
 pub struct Page {
     pub sets: Vec<FoundSet>,
-    /// the mirror had more
+    /// there's a next page
     pub more: bool,
-    /// the mirror that answered
+    /// who answered
     pub mirror: &'static str,
-    /// that mirror can't sort or filter on its side: the order is its own
+    /// it can't sort or narrow by itself
     pub plain: bool,
 }
 
-/// The mirrors' search endpoints (tests point them elsewhere).
+// ── the mirrors' answers, in the words of osu!'s API ───────────────────────
+
+/// Anything that isn't what it should be is as good as missing: no mirror is worth losing a set for.
+fn lenient<'de, D: Deserializer<'de>, T: serde::de::DeserializeOwned + Default>(from: D) -> std::result::Result<T, D::Error> {
+    Ok(serde_json::from_value(Value::deserialize(from)?).unwrap_or_default())
+}
+
+#[derive(Deserialize)]
+struct RawSet {
+    id: u32,
+    beatmaps: Vec<Value>,
+    #[serde(default)]
+    status: Value,
+    #[serde(default, deserialize_with = "lenient")]
+    title: String,
+    #[serde(default, deserialize_with = "lenient")]
+    title_unicode: String,
+    #[serde(default, deserialize_with = "lenient")]
+    artist: String,
+    #[serde(default, deserialize_with = "lenient")]
+    artist_unicode: String,
+    #[serde(default, deserialize_with = "lenient")]
+    creator: String,
+    #[serde(default, deserialize_with = "lenient")]
+    ranked_date: String,
+    #[serde(default, deserialize_with = "lenient")]
+    play_count: u64,
+    #[serde(default, deserialize_with = "lenient")]
+    favourite_count: u64,
+    #[serde(default, deserialize_with = "lenient")]
+    video: bool,
+}
+
+#[derive(Deserialize)]
+struct RawMap {
+    id: u32,
+    #[serde(default, deserialize_with = "lenient")]
+    mode_int: Option<u8>,
+    #[serde(default, deserialize_with = "lenient")]
+    mode: String,
+    #[serde(default, deserialize_with = "lenient")]
+    version: String,
+    #[serde(default, deserialize_with = "lenient")]
+    difficulty_rating: f64,
+    #[serde(default, deserialize_with = "lenient")]
+    cs: f64,
+    #[serde(default, deserialize_with = "lenient")]
+    ar: f64,
+    #[serde(default, deserialize_with = "lenient")]
+    accuracy: f64,
+    #[serde(default, deserialize_with = "lenient")]
+    bpm: f64,
+    #[serde(default, deserialize_with = "lenient")]
+    total_length: u32,
+    #[serde(default, deserialize_with = "lenient")]
+    count_circles: u32,
+    #[serde(default, deserialize_with = "lenient")]
+    count_sliders: u32,
+}
+
+/// osu!'s number of a status, said as a number or by name.
+fn status_number(status: &Value) -> i8 {
+    const NAMES: [&str; 7] = ["graveyard", "wip", "pending", "ranked", "approved", "qualified", "loved"];
+    let named = status.as_str().and_then(|name| NAMES.iter().position(|n| *n == name)).map(|at| at as i64 - 2);
+    named.or(status.as_i64()).unwrap_or(0).clamp(-2, 4) as i8
+}
+
+impl RawMap {
+    fn read(self) -> Option<FoundMap> {
+        let named = u8::try_from(crate::library::ruleset_mode(None, Some(&self.mode))).ok();
+        Some(FoundMap {
+            id: self.id,
+            mode: self.mode_int.or(named)?,
+            version: self.version,
+            sr: self.difficulty_rating,
+            cs: self.cs,
+            ar: self.ar,
+            od: self.accuracy,
+            bpm: self.bpm,
+            length: self.total_length,
+            circles: self.count_circles,
+            sliders: self.count_sliders,
+            matches: false,
+        })
+    }
+}
+
+/// The set as it's shown; none if it isn't one that was looked for.
+fn look_through(set: Value, query: &Query) -> Option<FoundSet> {
+    let raw: RawSet = serde_json::from_value(set).ok()?;
+    let status = status_number(&raw.status);
+    if !query.status.is_empty() && !query.status.contains(&status) {
+        return None;
+    }
+    let mut maps: Vec<FoundMap> = raw.beatmaps.into_iter().filter_map(|map| serde_json::from_value::<RawMap>(map).ok()?.read()).collect();
+    maps.retain(|map| query.mode.is_none_or(|mode| map.mode == mode));
+    maps.iter_mut().for_each(|map| map.matches = query.wants(map));
+    if !maps.iter().any(|map| map.matches) {
+        return None;
+    }
+    maps.sort_by(|a, b| a.mode.cmp(&b.mode).then(a.sr.total_cmp(&b.sr)));
+    let other = |unicode: String, romanised: &str| Some(unicode.trim().to_owned()).filter(|name| !name.is_empty() && name != romanised);
+    Some(FoundSet {
+        id: raw.id,
+        title_unicode: other(raw.title_unicode, &raw.title),
+        artist_unicode: other(raw.artist_unicode, &raw.artist),
+        title: raw.title,
+        artist: raw.artist,
+        creator: raw.creator,
+        status,
+        ranked: crate::osu_scores::parse_iso(&raw.ranked_date),
+        plays: raw.play_count,
+        favourites: raw.favourite_count,
+        video: raw.video,
+        maps,
+    })
+}
+
+// ── asking ─────────────────────────────────────────────────────────────────
+
+/// Where the mirrors' searches are.
 pub struct Endpoints {
     pub direct: String,
     pub catboy: String,
@@ -117,218 +254,89 @@ impl Default for Endpoints {
     }
 }
 
-fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .user_agent(USER_AGENT)
-        .timeout_global(Some(Duration::from_secs(20)))
-        .https_only(cfg!(not(test)))
-        .max_redirects(5)
-        .http_status_as_error(false)
-        .build()
-        .into()
-}
+type Parameters = Vec<(&'static str, String)>;
 
-/// osu.direct's filter: Meilisearch syntax on the difficulties' fields, in brackets after the text.
-fn direct_filter(q: &Query) -> String {
-    let mut parts = Vec::new();
-    if !q.keys.is_empty() && q.mode.is_none_or(|m| m == 3) {
-        let keys: Vec<String> = q.keys.iter().map(|k| format!("beatmaps.cs = {k}")).collect();
-        parts.push(if keys.len() == 1 { keys[0].clone() } else { format!("({})", keys.join(" OR ")) });
+/// The words, then in brackets what osu.direct's index (a Meilisearch) is to narrow by.
+fn direct_parameters(query: &Query) -> Parameters {
+    let keys = query.keys().iter().map(|keys| format!("beatmaps.cs = {keys}")).collect::<Vec<_>>().join(" OR ");
+    let narrow = [
+        (!keys.is_empty()).then(|| if query.keys().len() > 1 { format!("({keys})") } else { keys }),
+        query.sr_min.map(|stars| format!("beatmaps.difficulty_rating >= {stars}")),
+        query.sr_max.map(|stars| format!("beatmaps.difficulty_rating <= {stars}")),
+    ];
+    let narrow = narrow.into_iter().flatten().collect::<Vec<_>>().join(" AND ");
+    let words = query.text.trim();
+    let mut parameters = vec![("q", if narrow.is_empty() { words.to_owned() } else { format!("{words} [{narrow}]").trim_start().to_owned() }), ("amount", PAGE.to_string())];
+    if !query.status.is_empty() {
+        parameters.push(("status", query.status.iter().map(i8::to_string).collect::<Vec<_>>().join(",")));
     }
-    if let Some(v) = q.sr_min {
-        parts.push(format!("beatmaps.difficulty_rating >= {v}"));
-    }
-    if let Some(v) = q.sr_max {
-        parts.push(format!("beatmaps.difficulty_rating <= {v}"));
-    }
-    if parts.is_empty() {
-        return String::new();
-    }
-    format!("[{}]", parts.join(" AND "))
-}
-
-fn direct_sort(q: &Query) -> Option<&'static str> {
-    match q.sort {
-        Sort::Relevance if !q.text.trim().is_empty() => None,
+    let sort = match query.sort {
+        Sort::Relevance if !words.is_empty() => None,
         Sort::Relevance | Sort::Ranked => Some("ranked_date:desc"),
         Sort::Plays => Some("play_count:desc"),
         Sort::Favourites => Some("favourite_count:desc"),
         Sort::Stars => Some("beatmaps.difficulty_rating:asc"),
         Sort::Newest => Some("last_updated:desc"),
-    }
-}
-
-fn join<T: ToString>(v: &[T]) -> String {
-    v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",")
-}
-
-enum Asked {
-    Sets(Vec<Value>),
-    /// the mirror couldn't answer (why)
-    Failed(String),
-}
-
-/// Asks `mirror` within its budget (shared with the downloads); a "too many requests" rests it.
-fn ask(mirror: &'static str, req: ureq::RequestBuilder<ureq::typestate::WithoutBody>) -> Asked {
-    if downloads::off(mirror) {
-        return Asked::Failed("turned off".into());
-    }
-    if !downloads::book(mirror, downloads::Ask::Request, Duration::from_secs(5)) {
-        return Asked::Failed("resting after too many requests".into());
-    }
-    let answer = req.call();
-    if let Ok(res) = &answer {
-        downloads::note_limits(mirror, res);
-    }
-    match answer {
-        Ok(res) if res.status() == 429 => {
-            downloads::rest(mirror, downloads::retry_after(&res));
-            Asked::Failed("HTTP 429".into())
-        }
-        Ok(mut res) if res.status() == 200 => {
-            let body = res.body_mut().with_config().limit(64 * 1024 * 1024).read_to_string();
-            match body.map_err(|e| e.to_string()).and_then(|t| serde_json::from_str::<Value>(&t).map_err(|e| e.to_string())) {
-                Ok(Value::Array(sets)) => Asked::Sets(sets),
-                Ok(_) => Asked::Failed("answered something else".into()),
-                Err(e) => Asked::Failed(e),
-            }
-        }
-        Ok(res) => Asked::Failed(format!("HTTP {}", res.status().as_u16())),
-        Err(e) => Asked::Failed(e.to_string()),
-    }
-}
-
-/// One page of sets for the search: osu.direct's, else catboy.best's.
-pub fn search(ep: &Endpoints, q: &Query) -> Result<Page> {
-    crate::online::ensure()?;
-    let agent = agent();
-    let offset = (q.page * PAGE).to_string();
-    let text = q.text.trim();
-    let filter = direct_filter(q);
-    let mut req = agent
-        .get(&ep.direct)
-        .query("q", format!("{text}{}{filter}", if text.is_empty() || filter.is_empty() { "" } else { " " }))
-        .query("amount", PAGE.to_string())
-        .query("offset", &offset);
-    if let Some(m) = q.mode {
-        req = req.query("mode", m.to_string());
-    }
-    if !q.status.is_empty() {
-        req = req.query("status", join(&q.status));
-    }
-    if let Some(s) = direct_sort(q) {
-        req = req.query("sort", s);
-    }
-    let direct = match ask("osu.direct", req) {
-        Asked::Sets(sets) => return Ok(page(sets, q, "osu.direct", false)),
-        Asked::Failed(why) => why,
     };
-    // catboy.best: one status at a time, so with several it's left to the filter here
-    let mut req = agent.get(&ep.catboy).query("query", text).query("limit", PAGE.to_string()).query("offset", &offset);
-    if let Some(m) = q.mode {
-        req = req.query("mode", m.to_string());
-    }
-    if let [s] = q.status.as_slice() {
-        req = req.query("status", s.to_string());
-    }
-    match ask("catboy.best", req) {
-        Asked::Sets(sets) => Ok(page(sets, q, "catboy.best", true)),
-        Asked::Failed(why) => Err(Error::known("search-failed", format!("The mirrors couldn't search right now (osu.direct {direct}, catboy.best {why})"))),
-    }
+    parameters.extend(sort.map(|by| ("sort", by.to_owned())));
+    parameters
 }
 
-fn page(sets: Vec<Value>, q: &Query, mirror: &'static str, plain: bool) -> Page {
-    let more = sets.len() as u32 >= PAGE;
-    let sets = sets.iter().filter_map(|s| found(s, q)).collect();
-    Page { sets, more, mirror, plain }
+fn catboy_parameters(query: &Query) -> Parameters {
+    let mut parameters = vec![("query", query.text.trim().to_owned()), ("limit", PAGE.to_string())];
+    // more than one at a time it doesn't take
+    if let [status] = query.status[..] {
+        parameters.push(("status", status.to_string()));
+    }
+    parameters
 }
 
-/// osu!'s status names as numbers.
-fn status_of(v: &Value) -> i8 {
-    match v.as_str() {
-        Some("graveyard") => -2,
-        Some("wip") => -1,
-        Some("pending") => 0,
-        Some("ranked") => 1,
-        Some("approved") => 2,
-        Some("qualified") => 3,
-        Some("loved") => 4,
-        _ => v.as_i64().map_or(0, |n| n.clamp(-2, 4) as i8),
+/// The sets a mirror answers with, or why it doesn't. Its limits are the same ones downloads keep to.
+fn ask(agent: &ureq::Agent, mirror: &'static str, url: &str, parameters: Parameters) -> std::result::Result<Vec<Value>, String> {
+    if downloads::off(mirror) {
+        return Err("turned off".into());
     }
+    if !downloads::book(mirror, Ask::Request, Duration::from_secs(5)) {
+        return Err("resting after too many requests".into());
+    }
+    let mut answer = agent.get(url).query_pairs(parameters).call().map_err(|e| e.to_string())?;
+    downloads::note_limits(mirror, &answer);
+    match answer.status().as_u16() {
+        200 => {}
+        code => {
+            if code == 429 {
+                downloads::rest(mirror, downloads::retry_after(&answer));
+            }
+            return Err(format!("HTTP {code}"));
+        }
+    }
+    let text = answer.body_mut().with_config().limit(LONGEST_ANSWER).read_to_string().map_err(|e| e.to_string())?;
+    serde_json::from_str(&text).map_err(|_| "answered something else".into())
 }
 
-fn text(v: &Value) -> Option<String> {
-    v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from)
-}
-
-/// osu!'s "2026-10-13T12:00:00+00:00" as unix ms.
-fn date(v: &Value) -> Option<i64> {
-    crate::osu_scores::parse_iso(v.as_str()?)
-}
-
-/// A set as the search shows it, or None when none of its difficulties is one it asks for.
-fn found(s: &Value, q: &Query) -> Option<FoundSet> {
-    let id = u32::try_from(s["id"].as_u64()?).ok()?;
-    let status = status_of(&s["status"]);
-    if !q.status.is_empty() && !q.status.contains(&status) {
-        return None;
+pub fn search(at: &Endpoints, query: &Query) -> Result<Page> {
+    crate::online::ensure()?;
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .user_agent(USER_AGENT)
+        .https_only(!cfg!(test))
+        .http_status_as_error(false)
+        .max_redirects(5)
+        .timeout_global(Some(Duration::from_secs(20)))
+        .build()
+        .into();
+    let mut why = Vec::new();
+    for (mirror, url, mut parameters, plain) in [("osu.direct", &at.direct, direct_parameters(query), false), ("catboy.best", &at.catboy, catboy_parameters(query), true)] {
+        parameters.push(("offset", query.page.saturating_mul(PAGE).to_string()));
+        parameters.extend(query.mode.map(|mode| ("mode", mode.to_string())));
+        match ask(&agent, mirror, url, parameters) {
+            Ok(sets) => return Ok(Page { more: sets.len() >= PAGE, sets: sets.into_iter().filter_map(|set| look_through(set, query)).collect(), mirror, plain }),
+            Err(reason) => why.push(format!("{mirror} {reason}")),
+        }
     }
-    let mut maps: Vec<FoundMap> = s["beatmaps"]
-        .as_array()?
-        .iter()
-        .filter_map(|b| {
-            let mode = b["mode_int"].as_u64().map(|m| m as u8).or_else(|| match b["mode"].as_str()? {
-                "osu" => Some(0),
-                "taiko" => Some(1),
-                "fruits" => Some(2),
-                "mania" => Some(3),
-                _ => None,
-            })?;
-            Some(FoundMap {
-                id: u32::try_from(b["id"].as_u64()?).ok()?,
-                mode,
-                version: b["version"].as_str().unwrap_or_default().to_string(),
-                sr: b["difficulty_rating"].as_f64().unwrap_or(0.0),
-                cs: b["cs"].as_f64().unwrap_or(0.0),
-                ar: b["ar"].as_f64().unwrap_or(0.0),
-                od: b["accuracy"].as_f64().unwrap_or(0.0),
-                bpm: b["bpm"].as_f64().unwrap_or(0.0),
-                length: b["total_length"].as_u64().unwrap_or(0) as u32,
-                circles: b["count_circles"].as_u64().unwrap_or(0) as u32,
-                sliders: b["count_sliders"].as_u64().unwrap_or(0) as u32,
-                matches: false,
-            })
-        })
-        // the ruleset's own difficulties only (osu.direct lists every one of a set)
-        .filter(|m| q.mode.is_none_or(|mode| m.mode == mode))
-        .collect();
-    // key counts only mean something in osu!mania; asked for without a ruleset, they mean it
-    let keys_apply = !q.keys.is_empty() && q.mode.is_none_or(|mode| mode == 3);
-    let mut any = false;
-    for m in &mut maps {
-        m.matches = (!keys_apply || (m.mode == 3 && q.keys.contains(&(m.cs.round() as u8))))
-            && q.sr_min.is_none_or(|v| m.sr >= v - 0.005)
-            && q.sr_max.is_none_or(|v| m.sr <= v + 0.005);
-        any |= m.matches;
-    }
-    if !any {
-        return None;
-    }
-    maps.sort_by(|a, b| a.mode.cmp(&b.mode).then(a.sr.total_cmp(&b.sr)));
-    Some(FoundSet {
-        id,
-        title: s["title"].as_str().unwrap_or_default().to_string(),
-        title_unicode: text(&s["title_unicode"]).filter(|t| Some(t.as_str()) != s["title"].as_str()),
-        artist: s["artist"].as_str().unwrap_or_default().to_string(),
-        artist_unicode: text(&s["artist_unicode"]).filter(|t| Some(t.as_str()) != s["artist"].as_str()),
-        creator: s["creator"].as_str().unwrap_or_default().to_string(),
-        status,
-        ranked: date(&s["ranked_date"]),
-        plays: s["play_count"].as_u64().unwrap_or(0),
-        favourites: s["favourite_count"].as_u64().unwrap_or(0),
-        video: s["video"].as_bool().unwrap_or(false),
-        maps,
-    })
+    Err(Error::known("search-failed", {
+        let reasons = why.join(", ");
+        format!("The mirrors couldn't search right now ({reasons})")
+    }))
 }
 
 #[cfg(test)]
@@ -338,98 +346,97 @@ mod tests {
     use serde_json::json;
     use std::sync::{Arc, Mutex};
 
-    fn set(id: u64, status: &str, maps: Value) -> Value {
-        json!({ "id": id, "title": "Song", "title_unicode": "Song", "artist": "Artist", "artist_unicode": "アーティスト",
-            "creator": "Mapper", "status": status, "ranked_date": "2026-10-13T12:00:00+00:00", "play_count": 12,
-            "favourite_count": 3, "video": false, "beatmaps": maps })
+    fn set(id: u32, status: impl Into<Value>, maps: &[(u32, u8, f64, f64)]) -> Value {
+        let maps: Vec<Value> = maps.iter().map(|(id, mode, cs, sr)| json!({ "id": id, "mode_int": mode, "cs": cs, "difficulty_rating": sr })).collect();
+        json!({ "id": id, "status": status.into(), "title": "Song", "beatmaps": maps })
     }
-    fn map(id: u64, mode: u64, cs: f64, sr: f64) -> Value {
-        json!({ "id": id, "mode_int": mode, "version": format!("v{id}"), "difficulty_rating": sr, "cs": cs, "ar": 9, "accuracy": 8,
-            "bpm": 180, "total_length": 120 })
+
+    fn marks(found: Option<FoundSet>) -> Vec<(u32, bool)> {
+        found.map(|set| set.maps.iter().map(|map| (map.id, map.matches)).collect()).unwrap_or_default()
+    }
+
+    fn parameter(all: &Parameters, name: &str) -> Option<String> {
+        all.iter().find(|(n, _)| *n == name).map(|(_, value)| value.clone())
     }
 
     #[test]
-    fn asks_osu_direct_with_filters_and_sort() {
-        let q = Query { text: "camellia".into(), mode: Some(3), keys: vec![4, 7], sr_min: Some(4.5), sr_max: None, status: vec![1, 4], sort: Sort::Plays, page: 2 };
-        assert_eq!(direct_filter(&q), "[(beatmaps.cs = 4 OR beatmaps.cs = 7) AND beatmaps.difficulty_rating >= 4.5]");
-        assert_eq!(direct_sort(&q), Some("play_count:desc"));
-        // without text, "best match" is the newest ranked
-        assert_eq!(direct_sort(&Query::default()), Some("ranked_date:desc"));
-        assert_eq!(direct_filter(&Query::default()), "");
-        // keys mean nothing outside osu!mania
-        assert_eq!(direct_filter(&Query { mode: Some(0), keys: vec![4], ..Query::default() }), "");
+    fn asks_each_mirror_in_its_own_words() {
+        let query = Query { text: " camellia ".into(), mode: Some(3), keys: vec![4, 7], sr_min: Some(4.5), status: vec![1, 4], sort: Sort::Plays, ..Query::default() };
+        let direct = direct_parameters(&query);
+        assert_eq!(parameter(&direct, "q").unwrap(), "camellia [(beatmaps.cs = 4 OR beatmaps.cs = 7) AND beatmaps.difficulty_rating >= 4.5]");
+        assert_eq!((parameter(&direct, "status").as_deref(), parameter(&direct, "sort").as_deref()), (Some("1,4"), Some("play_count:desc")));
+        assert_eq!(parameter(&catboy_parameters(&query), "status"), None);
+        assert_eq!(parameter(&catboy_parameters(&Query { status: vec![4], ..query.clone() }), "status").as_deref(), Some("4"));
 
-        let seen = Arc::new(Mutex::new(Vec::new()));
-        let log = seen.clone();
-        let base = mock(Box::new(move |_, path, _, _| {
-            log.lock().unwrap().push(path.to_string());
-            (200, json!([set(1, "ranked", json!([map(10, 3, 4.0, 5.0), map(11, 3, 7.0, 3.0), map(12, 0, 4.0, 6.0)]))]).to_string())
-        }));
-        let ep = Endpoints { direct: format!("{base}/direct"), catboy: format!("{base}/catboy") };
-        let page = search(&ep, &q).unwrap();
-        let path = seen.lock().unwrap()[0].clone();
-        assert!(path.starts_with("/direct?"), "{path}");
-        for part in ["amount=50", "offset=100", "mode=3", "status=1%2C4", "sort=play_count%3Adesc", "q=camellia%20%5B(beatmaps.cs%20%3D%204%20OR"] {
-            assert!(path.contains(part), "{part} in {path}");
+        // no words: nothing to fit best, so the newest
+        let nothing = direct_parameters(&Query::default());
+        assert_eq!((parameter(&nothing, "q").as_deref(), parameter(&nothing, "sort").as_deref(), parameter(&nothing, "status")), (Some(""), Some("ranked_date:desc"), None));
+        assert_eq!(parameter(&direct_parameters(&Query { text: "a".into(), ..Query::default() }), "sort"), None);
+        assert_eq!(parameter(&direct_parameters(&Query { mode: Some(0), keys: vec![4], sr_max: Some(3.0), ..Query::default() }), "q").unwrap(), "[beatmaps.difficulty_rating <= 3]");
+    }
+
+    #[test]
+    fn one_difficulty_has_to_fit_everything() {
+        let maps = &[(1, 3, 7.0, 6.0), (2, 3, 7.0, 2.0), (3, 3, 4.0, 6.0), (4, 0, 4.0, 5.5)];
+        let hard7k = Query { keys: vec![7], sr_min: Some(5.0), ..Query::default() };
+        assert_eq!(marks(look_through(set(1, "ranked", maps), &hard7k)), [(4, false), (2, false), (1, true), (3, false)]);
+        assert_eq!(marks(look_through(set(1, "ranked", &maps[1..]), &hard7k)), []);
+        // another ruleset's difficulties aren't shown, and have no keys
+        let osu = Query { mode: Some(0), keys: vec![7], ..Query::default() };
+        assert_eq!(marks(look_through(set(1, "ranked", maps), &osu)), [(4, true)]);
+        // rounded stars are close enough
+        assert_eq!(marks(look_through(set(1, 1, maps), &Query { sr_min: Some(5.504), sr_max: Some(5.6), mode: Some(0), ..Query::default() })), [(4, true)]);
+    }
+
+    #[test]
+    fn statuses_by_name_and_number() {
+        let maps = &[(1, 0, 4.0, 1.0)];
+        let ranked = Query { status: vec![1, -2], ..Query::default() };
+        for (status, fits) in [(json!("ranked"), true), (json!(1), true), (json!("graveyard"), true), (json!(-2), true), (json!("loved"), false), (json!(null), false)] {
+            assert_eq!(look_through(set(1, status.clone(), maps), &ranked).is_some(), fits, "{status}");
         }
-        assert_eq!(page.mirror, "osu.direct");
-        assert!(!page.more);
-        // the osu! difficulty is left out, the 7K one is too easy
-        let s = &page.sets[0];
-        assert_eq!(s.maps.iter().map(|m| (m.id, m.matches)).collect::<Vec<_>>(), vec![(11, false), (10, true)]);
-        assert_eq!(s.title_unicode, None);
-        assert_eq!(s.artist_unicode.as_deref(), Some("アーティスト"));
-        assert_eq!(s.ranked, Some(1_791_892_800_000));
     }
 
     #[test]
-    fn leaves_out_sets_without_a_difficulty_that_fits_every_filter() {
-        // osu.direct's filters hold when some difficulty passes each: 7K easy + 4K hard isn't "7K hard"
-        let q = Query { mode: Some(3), keys: vec![7], sr_min: Some(5.0), ..Query::default() };
-        let s = set(1, "ranked", json!([map(10, 3, 7.0, 2.0), map(11, 3, 4.0, 6.0)]));
-        assert_eq!(found(&s, &q), None);
-        // and a status it didn't ask for
-        let q = Query { status: vec![1], ..Query::default() };
-        assert_eq!(found(&set(2, "loved", json!([map(10, 3, 7.0, 2.0)])), &q), None);
-        assert!(found(&set(3, "ranked", json!([map(10, 3, 7.0, 2.0)])), &q).is_some());
+    fn odd_answers_lose_only_what_is_odd() {
+        let odd = json!({ "id": 5, "title": "夜", "title_unicode": "夜", "artist": "Aya", "artist_unicode": " アヤ ", "ranked_date": "2026-10-13T12:00:00+00:00",
+            "play_count": "many", "video": 1, "favourite_count": 3, "beatmaps": [{ "id": 1, "mode": "fruits", "bpm": null, "total_length": 90 }, { "id": "x" }, { "id": 2, "mode": "rush" }] });
+        let found = look_through(odd, &Query::default()).unwrap();
+        assert_eq!((found.title_unicode, found.artist_unicode.as_deref(), found.ranked), (None, Some("アヤ"), Some(1_791_892_800_000)));
+        assert_eq!((found.plays, found.favourites, found.video, found.status), (0, 3, false, 0));
+        assert_eq!(found.maps.iter().map(|m| (m.id, m.mode, m.length)).collect::<Vec<_>>(), [(1, 2, 90)]);
+        assert!(look_through(json!("nothing"), &Query::default()).is_none());
     }
 
     #[test]
-    fn falls_back_to_catboy_when_osu_direct_cannot_answer() {
+    fn the_second_mirror_steps_in_and_then_nobody() {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let log = asked.clone();
         let base = mock(Box::new(move |_, path, _, _| {
-            if path.starts_with("/direct") {
-                return (429, json!({ "code": 429, "message": "slow down" }).to_string());
+            log.lock().unwrap().push(path.to_owned());
+            if path.starts_with("/catboy") && path.contains("offset=100") {
+                return (200, Value::Array((0..50).map(|id| set(id, "ranked", &[(id, 0, 4.0, 5.0)])).collect()).to_string());
             }
-            assert!(path.contains("query=freedom%20dive") && path.contains("status=1") && path.contains("limit=50"), "{path}");
-            let maps: Vec<Value> = (0..3).map(|i| map(10 + i, 0, 4.0, 5.0 + i as f64)).collect();
-            (200, Value::Array((0..50).map(|i| set(100 + i, "ranked", Value::Array(maps.clone()))).collect()).to_string())
+            (503, "{}".into())
         }));
-        let ep = Endpoints { direct: format!("{base}/direct"), catboy: format!("{base}/catboy") };
-        let page = search(&ep, &Query { text: "freedom dive".into(), status: vec![1], ..Query::default() }).unwrap();
-        assert_eq!(page.mirror, "catboy.best");
-        assert!(page.plain && page.more);
-        assert_eq!(page.sets.len(), 50);
+        let at = Endpoints { direct: format!("{base}/direct"), catboy: format!("{base}/catboy") };
+        let page = search(&at, &Query { text: "freedom dive".into(), mode: Some(0), page: 2, ..Query::default() }).unwrap();
+        assert_eq!((page.mirror, page.plain, page.more, page.sets.len()), ("catboy.best", true, true, 50));
+        let asked = asked.lock().unwrap().clone();
+        assert!(asked[0].starts_with("/direct?") && asked[0].contains("offset=100") && asked[0].contains("mode=0"), "{asked:?}");
+        assert!(asked[1].contains("freedom") && asked[1].contains("limit=50"), "{asked:?}");
+
+        let failed = search(&at, &Query::default()).unwrap_err();
+        assert_eq!((failed.code(), failed.to_string().contains("osu.direct HTTP 503, catboy.best HTTP 503")), ("search-failed", true));
     }
 
     #[test]
-    fn says_so_when_no_mirror_answers() {
-        let base = mock(Box::new(|_, _, _, _| (503, "{}".into())));
-        let ep = Endpoints { direct: format!("{base}/direct"), catboy: format!("{base}/catboy") };
-        let e = search(&ep, &Query::default()).unwrap_err();
-        assert_eq!(e.code(), "search-failed");
-        assert!(e.to_string().contains("osu.direct HTTP 503"), "{e}");
-    }
-
-    /// The real mirrors (run by hand: they're on the internet).
-    #[test]
-    #[ignore]
+    #[ignore = "asks the real mirrors"]
     fn real_mirrors() {
-        let q = Query { mode: Some(3), keys: vec![4], sr_min: Some(4.0), sr_max: Some(5.0), status: vec![1], ..Query::default() };
-        let page = search(&Endpoints::default(), &q).unwrap();
-        assert!(!page.sets.is_empty());
-        for s in &page.sets {
-            assert!(s.maps.iter().any(|m| m.matches && m.cs == 4.0 && (4.0..=5.0).contains(&m.sr)), "{}", s.id);
-        }
+        let query = Query { mode: Some(3), keys: vec![4], sr_min: Some(4.0), sr_max: Some(5.0), status: vec![1], ..Query::default() };
+        let page = search(&Endpoints::default(), &query).unwrap();
         println!("{} sets from {}", page.sets.len(), page.mirror);
+        assert!(!page.sets.is_empty());
+        assert!(page.sets.iter().all(|set| set.status == 1 && set.maps.iter().any(|map| map.matches && map.cs == 4.0)));
     }
 }

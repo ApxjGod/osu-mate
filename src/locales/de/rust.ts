@@ -75,8 +75,8 @@ export const rust: Record<string, string> = {
     "Die Mirrors sind eine Weile ausgelastet (Rate Limits); versuch dieses Set später nochmal ({why})",
   "No download mirror has this set ({why})": "Kein Download-Mirror hat dieses Set ({why})",
   "No download mirror could deliver this set ({why})": "Kein Download-Mirror konnte dieses Set liefern ({why})",
-  "The mirrors couldn't search right now (osu.direct {direct}, catboy.best {why})":
-    "Die Mirrors konnten gerade nicht suchen (osu.direct {direct}, catboy.best {why})",
+  "The mirrors couldn't search right now ({reasons})":
+    "Die Mirrors konnten gerade nicht suchen ({reasons})",
 
   // osu! and the login
   "A login is already waiting for your browser.": "Eine Anmeldung wartet schon auf deinen Browser.",
