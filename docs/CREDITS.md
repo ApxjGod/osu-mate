@@ -1,6 +1,6 @@
 # Credits
 
-osu!mate is built on [fumen](https://github.com/DerTesti/fumen) by DerTesti, licensed under GPL-3.0-or-later. osu!mate has been changed and extended since December 2026 and is published under the same licence (see [LICENSE](../LICENSE)). It runs on its own and doesn't contact fumen's services.
+osu!mate is made by ApxjGod and published under the [GPL, version 3 or later](../LICENSE).
 
 Code that follows other open-source projects, and their licences, is listed in [THIRD_PARTY.md](THIRD_PARTY.md).
 

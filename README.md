@@ -46,4 +46,4 @@ Your library, collections and history stay on your PC. Signing in to osu! is opt
 
 ## Licence
 
-[GPL-3.0-or-later](LICENSE). osu!mate is built on [fumen](https://github.com/DerTesti/fumen) by DerTesti; see [Credits](docs/CREDITS.md) and [third-party code](docs/THIRD_PARTY.md). It's a fan project and not affiliated with ppy or osu!.
+[GPL-3.0-or-later](LICENSE). Code that follows other projects is listed in [third-party code](docs/THIRD_PARTY.md); see also [Credits](docs/CREDITS.md). osu!mate is a fan project and not affiliated with ppy or osu!.
