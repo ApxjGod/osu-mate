@@ -1,311 +1,300 @@
-/* feel.ts — how the play in osu! is going, for the visualizer to answer it (views/vis). What tosu
- * says through Follow osu! (lib/tosu-follow) becomes a few values that glide (how far the combo has
- * built the stage up, the sting after a combo break, the danger of low health, the breath held
- * after the last note) and moments (the start, a miss, a combo break, a combo milestone, a full
- * combo, a pass, a fail).
- *
- * Times are seconds on one clock (performance.now() / 1000 in the app; tests bring their own).
- * tosu says something about every 150 ms, so a moment comes up to that late: soon enough to feel
- * like an answer to the play. */
+/* feel.ts: what a play in osu! feels like. tosu tells how it goes a few times a second; out of that come the
+ * moments something can answer to (a miss, a lost combo, a full combo…) and moods that come and go. */
 import { NEAR_START, STATE, StartHold, type TosuNow } from "../tosu";
 
 export type FeelEvent =
-  /** the map really started (after loading), or started again (`retry`) */
+  /** the song really begins; `retry` if it does so again */
   | { kind: "start"; retry: boolean }
-  /** `n` misses since the last message, at `combo` */
   | { kind: "miss"; n: number; combo: number }
-  /** a combo of `lost` gone; `size` 0–1 says how much that hurts */
+  /** `size`: how much it hurts, 0 to 1 */
   | { kind: "break"; lost: number; size: number }
   | { kind: "milestone"; combo: number; big: boolean }
   | { kind: "fc" | "pass"; rank: string; accuracy: number; combo: number }
   | { kind: "fail"; progress: number | null };
 
-export interface FeelEnd {
+interface Outcome {
   kind: "fc" | "pass" | "fail";
-  /** seconds since */
-  t: number;
-  /** 1 while it's on, gliding to 0 once osu! has left it */
-  k: number;
   rank: string;
-  /** 0–1 */
+  /** 0 to 1 */
   accuracy: number;
   combo: number;
-  /** how far through the map, 0–1 (a fail's), null without the map's length */
+  /** how far into the map, 0 to 1, if that's known */
   progress: number | null;
 }
 
-export interface FeelFrame {
-  /** loading the map, playing it, on its end (fail screen, results), or out of it */
+export interface FeelEnd extends Outcome {
+  /** seconds ago */
+  t: number;
+  /** 1, then down to 0 after osu! went on */
+  k: number;
+}
+
+/** Moods, all 0 to 1. */
+interface Moods {
+  /** the combo grows */
+  energy: number;
+  /** a combo was just lost */
+  grief: number;
+  /** little health is left */
+  danger: number;
+  /** the last note is over and nothing was missed */
+  breath: number;
+  /** a break in the map */
+  rest: number;
+}
+
+export interface FeelFrame extends Moods {
   phase: "hold" | "play" | "end" | "idle";
-  /** the ruleset (0 osu!, 1 taiko, 2 catch, 3 mania) */
   mode: number;
   combo: number;
   maxCombo: number;
   misses: number;
-  /** 0–1 */
+  /** 0 to 1 */
   accuracy: number;
   pp: number | null;
   rank: string;
-  /** 0–1, null when tosu doesn't say */
+  /** 0 to 1, if it's known */
   health: number | null;
-  /** how far the combo has built the stage up, 0–1 */
-  energy: number;
-  /** the sting of a combo break, 0–1: it stays a moment, then fades */
-  grief: number;
-  /** low health, 0–1 */
-  danger: number;
-  /** after the last note, no combo lost: the breath before the full combo, 0–1 */
-  breath: number;
-  /** in one of the map's breaks, 0–1 */
-  rest: number;
-  /** seconds since the last miss and the last combo break (Infinity: none in this try) */
+  /** seconds since then */
   sinceMiss: number;
   sinceBreak: number;
-  /** how big the last combo break was, 0–1 */
   breakSize: number;
   end: FeelEnd | null;
-  /** the moments since the last frame, oldest first */
+  /** what happened since the last frame */
   events: FeelEvent[];
 }
 
-/** the combos that get a moment; after the last one every 500 */
-const MILESTONES = [100, 250, 500, 750, 1000];
-/** a combo lost smaller than this is just a miss */
-const BREAK_MIN = 20;
-/** a jump back in osu!'s time bigger than this (ms) is a restart */
-const RESTART_JUMP = 1000;
-/** ms past the last note before the breath is held (its hit window has gone by) */
-const LAST_NOTE_AFTER = 200;
-/** seconds the moments nobody drew are kept (the visualizer closed, hidden or slow): a late miss
- * or milestone means nothing any more, a late start, break or end still does */
-const EVENT_KEEP = 0.5;
-const EVENT_KEEP_LONG = 2.5;
-/** seconds a combo break's sting stays before it fades */
-const GRIEF_HOLD = 0.35;
+const TAIKO = 1;
+/** seconds until nobody wants to hear of it any more */
+const STALE: Record<FeelEvent["kind"], number> = { miss: 0.5, milestone: 0.5, start: 2.5, break: 2.5, fc: 2.5, pass: 2.5, fail: 2.5 };
+/** losing less than this is only a miss */
+const COMBO_WORTH = 20;
+/** ms: osu!'s clock going back this far is a restart, and a note this long gone can't be hit any more */
+const WENT_BACK = 1000;
+const NOTE_GONE = 200;
+/** seconds a lost combo hurts in full */
+const HURTS = 0.35;
 
-export function nextMilestone(combo: number): number {
-  for (const m of MILESTONES) if (m > combo) return m;
-  return (Math.floor(combo / 500) + 1) * 500;
+/** The next combo to celebrate. */
+export const nextMilestone = (combo: number): number => [100, 250, 500, 750].find((goal) => goal > combo) ?? (Math.floor(combo / 500) + 1) * 500;
+
+/** How much a lost combo hurts: 20 some, 100 a good deal, over 1000 couldn't be worse. */
+export const breakSize = (lost: number): number => Math.max(0, Math.min(1, Math.log10(Math.max(lost, 1)) / 3.1));
+
+/** What a combo does for the mood. A third of the map's gets one most of the way, and 600 always do. */
+export function comboEnergy(combo: number, whole: number | null): number {
+  const plenty = Math.max(80, Math.min(600, 0.3 * (whole ?? 1000)));
+  return -Math.expm1((-1.6 * Math.max(combo, 0)) / plenty);
 }
 
-/** How much losing a combo of `lost` hurts, 0–1: 20 a little, 100 well, 1000 all of it. */
-export function breakSize(lost: number): number {
-  return Math.min(1, Math.max(0, Math.log10(Math.max(1, lost)) / 3.1));
+/** 0 at `none` and 1 at `full`, softly. */
+function soften(value: number, none: number, full: number): number {
+  const x = Math.max(0, Math.min(1, (value - none) / (full - none)));
+  return x ** 2 * (3 - 2 * x);
 }
 
-/** How far a combo builds the stage up, 0–1, against the difficulty's whole combo: a third of a
- * long map's (600 at most, 80 at least) gets it most of the way. */
-export function comboEnergy(combo: number, mapCombo: number | null): number {
-  const scale = Math.min(600, Math.max(80, (mapCombo ?? 1000) * 0.3));
-  return 1 - Math.exp((-1.6 * Math.max(0, combo)) / scale);
+function progress({ firstObject, lastObject, live }: TosuNow): number | null {
+  const from = firstObject ?? 0;
+  return lastObject && lastObject > Math.max(0, from) ? Math.max(0, Math.min(1, (live - from) / (lastObject - from))) : null;
 }
 
-const smooth = (lo: number, hi: number, v: number): number => {
-  const t = Math.min(1, Math.max(0, (v - lo) / (hi - lo)));
-  return t * t * (3 - 2 * t);
-};
+/** One try at a map. */
+class Try {
+  combo = 0;
+  misses = 0;
+  hits = 0;
+  clean = true;
+  failed = false;
+  missedAt = -Infinity;
+  brokeAt = -Infinity;
+  broke = 0;
+  goal: number;
 
-/** glides `v` toward `to` with time constant `tau` (s) */
-const glide = (v: number, to: number, dt: number, tau: number): number => v + (to - v) * (1 - Math.exp(-dt / tau));
-
-export class Feel {
-  private phase: FeelFrame["phase"] = "idle";
-  private hold = new StartHold();
-  private retrying = false;
-  private md5 = "";
-  /** the message before */
-  private prev: TosuNow | null = null;
-  /** the latest message of the play (its numbers stay on the results) */
-  private last: TosuNow | null = null;
-  private prevLive = 0;
-  private maxHits = 0;
-  private combo = 0;
-  private misses = 0;
-  /** no combo lost in this try */
-  private clean = true;
-  private failed = false;
-  private next = MILESTONES[0];
-  private missAt = -Infinity;
-  private breakAt = -Infinity;
-  private lastBreak = 0;
-  private ending: Omit<FeelEnd, "t" | "k"> & { at: number } | null = null;
-  private endK = 0;
-  private anticipating = false;
-  private queue: (FeelEvent & { at: number })[] = [];
-  private energy = 0;
-  private grief = 0;
-  private danger = 0;
-  private breath = 0;
-  private rest = 0;
-
-  /** One message from tosu at `now` (s). */
-  feed(n: TosuNow, now: number): void {
-    const before = this.prev;
-    this.prev = n;
-    if (n.state === STATE.play) {
-      const fresh = before?.state !== STATE.play || n.md5 !== this.md5 || this.phase === "idle" || this.phase === "end";
-      if (fresh) return this.begin(n, before && before.md5 === n.md5 ? before.live : null, now, false);
-      if (this.phase === "hold") {
-        this.hold.update(n.live, now * 1000);
-        this.prevLive = n.live;
-        this.last = n;
-        if (!this.hold.on) {
-          this.phase = "play";
-          // what was there when it began (joined late, say) isn't a moment
-          this.combo = n.play.combo;
-          this.misses = n.play.misses;
-          this.next = nextMilestone(this.combo);
-          this.push({ kind: "start", retry: this.retrying }, now);
-        }
-        return;
-      }
-      return this.track(n, now);
-    }
-    if (before?.state === STATE.play && this.phase === "play" && n.state === STATE.resultScreen && !this.failed) return this.finish(n, now);
-    // out of the map (a quit, the fail screen left, the results left)
-    if (this.phase !== "idle" && !(this.phase === "end" && n.state === STATE.resultScreen)) this.phase = "idle";
+  constructor(
+    public now: TosuNow,
+    readonly retry: boolean,
+  ) {
+    this.goal = nextMilestone(now.play.combo);
   }
 
-  /** tosu went (or following stopped): out of whatever was on. */
-  stop(): void {
-    this.prev = null;
-    this.phase = "idle";
-    this.anticipating = false;
+  /** The song starts to move: what's there already isn't news. */
+  join({ play }: TosuNow): void {
+    this.combo = play.combo;
+    this.misses = play.misses;
+    this.goal = nextMilestone(play.combo);
   }
 
-  private begin(n: TosuNow, before: number | null, now: number, retry: boolean): void {
-    this.md5 = n.md5;
-    this.phase = "hold";
-    this.hold.begin(n.live, before, now * 1000);
-    this.retrying = retry;
-    this.prevLive = n.live;
-    this.maxHits = 0;
-    this.combo = 0;
-    this.misses = 0;
-    this.clean = true;
-    this.failed = false;
-    this.next = nextMilestone(n.play.combo);
-    this.missAt = -Infinity;
-    this.breakAt = -Infinity;
-    this.lastBreak = 0;
-    this.ending = null;
-    this.endK = 0;
-    this.anticipating = false;
-    this.last = n;
+  /** Did it start over? */
+  over({ live, play }: TosuNow): boolean {
+    return (play.hits <= 1 && play.hits < this.hits) || (live < NEAR_START && live < this.now.live - WENT_BACK);
   }
 
-  private track(n: TosuNow, now: number): void {
-    const p = n.play;
-    // a restart: the judgements start again, or the time jumps back to the beginning
-    if ((p.hits < this.maxHits && p.hits <= 1) || (n.live < this.prevLive - RESTART_JUMP && n.live < NEAR_START)) return this.begin(n, this.prevLive, now, true);
-    this.prevLive = n.live;
-    this.maxHits = Math.max(this.maxHits, p.hits);
-    this.last = n;
+  /** Takes in what tosu says, and what's news about it. */
+  *follow(now: TosuNow, at: number): Generator<FeelEvent> {
+    const { play } = now;
+    this.now = now;
+    this.hits = Math.max(this.hits, play.hits);
     if (this.failed) return;
-    if (p.failed) {
+    if (play.failed) {
       this.failed = true;
-      this.anticipating = false;
-      const prog = progressAt(n);
-      this.ending = { kind: "fail", at: now, rank: p.rank, accuracy: p.accuracy / 100, combo: p.maxCombo, progress: prog };
-      this.endK = 1;
-      return this.push({ kind: "fail", progress: prog }, now);
+      yield { kind: "fail", progress: progress(now) };
+      return;
     }
-    if (p.misses > this.misses) {
-      this.push({ kind: "miss", n: p.misses - this.misses, combo: this.combo }, now);
-      this.missAt = now;
-      this.clean = false;
+    const missed = play.misses - this.misses;
+    if (missed > 0) {
+      this.missedAt = at;
+      yield { kind: "miss", n: missed, combo: this.combo };
     }
-    this.misses = p.misses;
-    if (p.breaks > 0) this.clean = false;
-    if (p.combo < this.combo) {
-      const lost = this.combo;
-      this.clean = false;
-      if (lost >= BREAK_MIN) {
-        const size = breakSize(lost);
-        this.push({ kind: "break", lost, size }, now);
-        this.breakAt = now;
-        this.lastBreak = size;
-        this.grief = Math.max(this.grief, size);
-      }
-      this.next = nextMilestone(p.combo);
+    const lost = play.combo < this.combo ? this.combo : 0;
+    if (lost) this.goal = nextMilestone(play.combo);
+    if (lost >= COMBO_WORTH) {
+      this.brokeAt = at;
+      this.broke = breakSize(lost);
+      yield { kind: "break", lost, size: this.broke };
     }
-    while (p.combo >= this.next) {
-      this.push({ kind: "milestone", combo: this.next, big: this.next >= 500 }, now);
-      this.next = nextMilestone(this.next);
-    }
-    this.combo = p.combo;
-    this.anticipating = this.clean && n.lastObject !== null && n.lastObject > 0 && n.live >= n.lastObject + LAST_NOTE_AFTER;
+    for (; play.combo >= this.goal; this.goal = nextMilestone(this.goal)) yield { kind: "milestone", combo: this.goal, big: this.goal >= 500 };
+    this.clean &&= missed <= 0 && !lost && play.breaks <= 0;
+    this.misses = play.misses;
+    this.combo = play.combo;
   }
 
-  private finish(n: TosuNow, now: number): void {
-    const p = (this.last ?? n).play;
-    const r = n.results;
-    const kind = this.clean && p.misses === 0 && p.breaks === 0 ? "fc" : "pass";
-    const rank = r?.rank || p.rank;
-    const accuracy = (r ? r.accuracy : p.accuracy) / 100;
-    const combo = r?.maxCombo || p.maxCombo;
-    this.phase = "end";
-    this.anticipating = false;
-    this.ending = { kind, at: now, rank, accuracy, combo, progress: 1 };
-    this.endK = 1;
-    this.push({ kind, rank, accuracy, combo }, now);
+  /** Every note is over and none was missed. */
+  get through(): boolean {
+    const { lastObject, live } = this.now;
+    return this.clean && !this.failed && !!lastObject && lastObject > 0 && live >= lastObject + NOTE_GONE;
   }
 
-  private push(e: FeelEvent, now: number): void {
-    this.queue.push({ ...e, at: now });
-    if (this.queue.length > 64) this.queue.shift();
-  }
-
-  /** The play as it is at `now` (s), `dt` after the frame before; null when there's nothing to
-   * answer (out of a map, everything settled). */
-  frame(dt: number, now: number): FeelFrame | null {
-    const n = this.last;
-    const p = n?.play;
-    const playing = this.phase === "play" && !this.failed;
-    // the stage builds up with the combo, goes dark on a fail, stays lit for a pass
-    const goal = playing ? comboEnergy(this.combo, n?.mapCombo ?? null) : this.phase === "end" ? this.energy : 0;
-    this.energy = glide(this.energy, goal, dt, goal > this.energy ? 1.1 : this.failed ? 1 : 0.3);
-    if (now - this.breakAt > GRIEF_HOLD) this.grief = glide(this.grief, 0, dt, 1.4);
-    // health drains in every ruleset but taiko, where it fills up from nothing
-    const health = p?.health ?? null;
-    const risk = playing && health !== null && n!.mode !== 1 ? smooth(0.5, 0.15, health / 100) : 0;
-    this.danger = glide(this.danger, risk, dt, risk > this.danger ? 0.35 : 0.8);
-    this.breath = glide(this.breath, this.anticipating ? 1 : 0, dt, this.anticipating ? 0.45 : 0.2);
-    this.rest = glide(this.rest, playing && n!.inBreak ? 1 : 0, dt, 0.8);
-    if (this.ending && this.phase === "idle") this.endK = Math.max(0, this.endK - dt / 0.8);
-    if (this.ending && this.endK <= 0) this.ending = null;
-    const events = this.queue.filter((e) => now - e.at <= (e.kind === "miss" || e.kind === "milestone" ? EVENT_KEEP : EVENT_KEEP_LONG)).map(({ at: _, ...e }) => e as FeelEvent);
-    this.queue = [];
-    const quiet = this.energy < 0.003 && this.grief < 0.003 && this.danger < 0.003 && this.breath < 0.003 && this.rest < 0.003;
-    if (this.phase === "idle" && quiet && !this.ending && !events.length) return null;
+  outcome(kind: Outcome["kind"], results: TosuNow["results"] = null): Outcome {
+    const { play } = this.now;
     return {
-      phase: this.phase,
-      mode: n?.mode ?? 0,
-      combo: this.combo,
-      maxCombo: p?.maxCombo ?? 0,
-      misses: this.misses,
-      accuracy: (p?.accuracy ?? 100) / 100,
-      pp: p?.pp ?? null,
-      rank: p?.rank ?? "",
-      health: health === null ? null : health / 100,
-      energy: this.energy,
-      grief: this.grief,
-      danger: this.danger,
-      breath: this.breath,
-      rest: this.rest,
-      sinceMiss: now - this.missAt,
-      sinceBreak: now - this.breakAt,
-      breakSize: this.lastBreak,
-      end: this.ending ? { kind: this.ending.kind, t: now - this.ending.at, k: this.endK, rank: this.ending.rank, accuracy: this.ending.accuracy, combo: this.ending.combo, progress: this.ending.progress } : null,
-      events,
+      kind,
+      rank: results?.rank || play.rank,
+      accuracy: (results ?? play).accuracy / 100,
+      combo: results?.maxCombo || play.maxCombo,
+      progress: kind === "fail" ? progress(this.now) : 1,
     };
   }
 }
 
-/** How far through the map osu!'s time is, 0–1; null without the map's length. */
-function progressAt(n: TosuNow): number | null {
-  if (n.lastObject === null || n.lastObject <= 0) return null;
-  const start = n.firstObject ?? 0;
-  const span = n.lastObject - start;
-  return span > 0 ? Math.min(1, Math.max(0, (n.live - start) / span)) : null;
+/** seconds each mood takes to come and to go */
+const PACE: Record<keyof Moods, [comes: number, goes: number]> = { energy: [1.1, 0.3], grief: [0.01, 1.4], danger: [0.35, 0.8], breath: [0.45, 0.2], rest: [0.8, 0.8] };
+
+export class Feel {
+  private phase: FeelFrame["phase"] = "idle";
+  private readonly loading = new StartHold();
+  private before: TosuNow | null = null;
+  private current: Try | null = null;
+  private ended: (Outcome & { at: number; left: number }) | null = null;
+  private readonly moods: Moods = { energy: 0, grief: 0, danger: 0, breath: 0, rest: 0 };
+  private news: { event: FeelEvent; at: number }[] = [];
+
+  /** Tells it what tosu says. `at` is in seconds, on the same clock as for `frame`. */
+  feed(now: TosuNow, at: number): void {
+    const before = this.before;
+    this.before = now;
+    if (now.state !== STATE.play) return this.away(now, before, at);
+    const { current } = this;
+    const on = this.phase === "hold" || this.phase === "play";
+    if (!current || !on || before?.state !== STATE.play || current.now.md5 !== now.md5) return this.begin(now, before?.md5 === now.md5 ? before.live : null, at);
+    if (this.phase === "hold") return this.wait(current, now, at);
+    if (current.over(now)) return this.begin(now, current.now.live, at, true);
+    for (const event of current.follow(now, at)) {
+      this.tell(event, at);
+      if (event.kind === "break") this.moods.grief = Math.max(this.moods.grief, event.size);
+      if (event.kind === "fail") this.end(current.outcome("fail"), at);
+    }
+  }
+
+  /** tosu is gone. */
+  stop(): void {
+    this.before = null;
+    this.phase = "idle";
+  }
+
+  private begin(now: TosuNow, before: number | null, at: number, retry = false): void {
+    this.current = new Try(now, retry);
+    this.ended = null;
+    this.phase = "hold";
+    this.loading.begin(now.live, before, at * 1000);
+  }
+
+  private wait(current: Try, now: TosuNow, at: number): void {
+    this.loading.update(now.live, at * 1000);
+    current.now = now;
+    if (this.loading.on) return;
+    this.phase = "play";
+    current.join(now);
+    this.tell({ kind: "start", retry: current.retry }, at);
+  }
+
+  private away(now: TosuNow, before: TosuNow | null, at: number): void {
+    const { current } = this;
+    const results = now.state === STATE.resultScreen;
+    if (results && current && !current.failed && this.phase === "play" && before?.state === STATE.play) {
+      const whole = current.clean && now.play.misses === 0 && now.play.breaks === 0;
+      const { kind, rank, accuracy, combo } = this.end(current.outcome(whole ? "fc" : "pass", now.results), at);
+      this.tell({ kind: kind as "fc" | "pass", rank, accuracy, combo }, at);
+      this.phase = "end";
+    } else if (!results || this.phase !== "end") this.phase = "idle";
+  }
+
+  private end(outcome: Outcome, at: number): Outcome {
+    this.ended = { ...outcome, at, left: 1 };
+    return outcome;
+  }
+
+  private tell(event: FeelEvent, at: number): void {
+    this.news = [...this.news.slice(-63), { event, at }];
+  }
+
+  /** The play now, `dt` seconds after the last frame; null when there's nothing to feel. */
+  frame(dt: number, at: number): FeelFrame | null {
+    const { current, moods } = this;
+    const playing = this.phase === "play" && !!current && !current.failed;
+    const { play, mode = 0, inBreak = false, mapCombo = null } = current?.now ?? {};
+    const health = play?.health == null ? null : play.health / 100;
+
+    const goals: Moods = {
+      energy: playing ? comboEnergy(current.combo, mapCombo) : this.phase === "end" ? moods.energy : 0,
+      grief: current && at - current.brokeAt <= HURTS ? moods.grief : 0,
+      // osu!taiko's bar starts empty and fills up, so it says nothing
+      danger: playing && health !== null && mode !== TAIKO ? soften(health, 0.5, 0.15) : 0,
+      breath: playing && current.through ? 1 : 0,
+      rest: playing && inBreak ? 1 : 0,
+    };
+    for (const mood of Object.keys(goals) as (keyof Moods)[]) {
+      const [comes, goes] = PACE[mood];
+      // the lights don't go out at once when it's a fail
+      const time = goals[mood] > moods[mood] ? comes : mood === "energy" && current?.failed ? 1 : goes;
+      moods[mood] = goals[mood] + (moods[mood] - goals[mood]) * Math.exp(-dt / time);
+    }
+    if (this.ended && this.phase === "idle" && (this.ended.left -= dt / 0.8) <= 0) this.ended = null;
+
+    const events = this.news.filter((news) => at - news.at <= STALE[news.event.kind]).map(({ event }) => event);
+    this.news = [];
+    if (this.phase === "idle" && !this.ended && !events.length && Object.values(moods).every((mood) => mood < 0.003)) return null;
+
+    let end: FeelEnd | null = null;
+    if (this.ended) {
+      const { at: from, left, ...outcome } = this.ended;
+      end = { ...outcome, t: at - from, k: left };
+    }
+    return {
+      ...moods,
+      phase: this.phase,
+      mode,
+      combo: current?.combo ?? 0,
+      maxCombo: play?.maxCombo ?? 0,
+      misses: current?.misses ?? 0,
+      accuracy: (play?.accuracy ?? 100) / 100,
+      pp: play?.pp ?? null,
+      rank: play?.rank ?? "",
+      health,
+      sinceMiss: at - (current?.missedAt ?? -Infinity),
+      sinceBreak: at - (current?.brokeAt ?? -Infinity),
+      breakSize: current?.broke ?? 0,
+      end,
+      events,
+    };
+  }
 }

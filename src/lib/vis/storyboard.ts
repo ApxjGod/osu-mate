@@ -1,540 +1,317 @@
-/* storyboard.ts — an osu! storyboard read and played: the sprites and animations of a .osu's
- * [Events] and the set's .osb, with their commands (fade, move, scale, rotate, colour, flips,
- * additive), loops and variables, and every one of osu!'s easings. `state` says where a sprite is
- * at a moment; views/vis/storyboard-gl draws it.
+/* storyboard.ts: reads a beatmap's storyboard and tells where each of its pictures is at a moment.
  *
- * As osu! does it: the .osb's elements come first (under the difficulty's own), layers stack
- * Background, Fail, Pass, Foreground, Overlay (Fail never shows here: nothing fails), a value
- * before its first command is that command's start value and after its last that command's end
- * value, a sprite lives from its first command to its last (from its first fade when that starts
- * at nothing), and a loop's commands repeat after each other, as long as they last together.
- * Triggers (hitsounds, passing, failing) aren't played. */
+ * What's in the .osb is under what's in the difficulty itself. Like in osu!, something has the value it
+ * starts with even before that, and keeps the last one; a picture is there from its first command to its
+ * last. What only happens on a hitsound or a fail isn't played. */
+import { eased } from "./easings";
 
-/** Background, Fail, Pass, Foreground, Overlay */
 export const LAYERS = ["background", "fail", "pass", "foreground", "overlay"] as const;
-export const FAIL_LAYER = 1;
+type Layer = (typeof LAYERS)[number];
 
-const ORIGINS: Record<string, [number, number]> = {
-  topleft: [0, 0],
-  centre: [0.5, 0.5],
-  center: [0.5, 0.5],
-  centreleft: [0, 0.5],
-  topright: [1, 0],
-  bottomcentre: [0.5, 1],
-  topcentre: [0.5, 0],
-  custom: [0, 0],
-  centreright: [1, 0.5],
-  bottomleft: [0, 1],
-  bottomright: [1, 1],
-};
-const ORIGIN_NUMBERS = ["topleft", "centre", "centreleft", "topright", "bottomcentre", "topcentre", "custom", "centreright", "bottomleft", "bottomright"];
-
-/** a value from `a` to `b` between `s` and `t` (ms), eased */
-export interface Seg {
-  s: number;
-  t: number;
-  e: number;
-  a: number;
-  b: number;
-}
-
-/** a parameter (flip, additive) on from `s` to `t`, for good when they're the same */
-export interface Span {
-  s: number;
-  t: number;
-}
-
-type Channel = "x" | "y" | "sc" | "vx" | "vy" | "r" | "f" | "cr" | "cg" | "cb";
-
-export interface Sprite {
-  layer: number;
-  /** the image's name, normalised (lower case, `/`) */
-  path: string;
-  /** an animation's frames: how many, ms each, played once or over and over */
-  frames: { count: number; delay: number; once: boolean } | null;
-  /** origin, 0–1 of the image's width and height */
-  ox: number;
-  oy: number;
-  /** where it is without a move */
-  x: number;
-  y: number;
-  ch: Partial<Record<Channel, Seg[]>>;
-  flipH: Span[];
-  flipV: Span[];
-  add: Span[];
-  /** from its first command to its last, ms */
+/** One change of a value, in ms of the song. */
+export interface Change {
   start: number;
   end: number;
+  from: number;
+  to: number;
+  easing: number;
+}
+/** Changes one after another. */
+export type Track = Change[];
+type Moment = Pick<Change, "start" | "end">;
+
+const VALUES = ["x", "y", "size", "width", "height", "turn", "alpha", "red", "green", "blue"] as const;
+type Value = (typeof VALUES)[number];
+const SWITCHES = { H: "mirrored", V: "upsideDown", A: "additive" } as const;
+type Switch = (typeof SWITCHES)[keyof typeof SWITCHES];
+
+/** Which values a command changes. */
+const COMMANDS: Record<string, readonly Value[]> = {
+  F: ["alpha"],
+  M: ["x", "y"],
+  MX: ["x"],
+  MY: ["y"],
+  S: ["size"],
+  V: ["width", "height"],
+  R: ["turn"],
+  C: ["red", "green", "blue"],
+};
+
+/** the places of a picture that can be its middle, in the order osu! numbers them: across and down, 0 to 1 */
+const ANCHORS: [name: string, across: number, down: number][] = [
+  ["topleft", 0, 0],
+  ["centre", 0.5, 0.5],
+  ["centreleft", 0, 0.5],
+  ["topright", 1, 0],
+  ["bottomcentre", 0.5, 1],
+  ["topcentre", 0.5, 0],
+  ["custom", 0, 0],
+  ["centreright", 1, 0.5],
+  ["bottomleft", 0, 1],
+  ["bottomright", 1, 1],
+];
+
+/** How a picture looks at a moment. */
+export type Pose = Record<Exclude<Value, "size">, number> & Record<Switch, boolean> & { picture: string };
+
+/** The number of an animation's picture goes before the ending: "run.png" is "run0.png", "run1.png"… */
+export const numbered = (name: string, number: number): string => name.replace(/(\.[^./]*)?$/, (ending) => number + ending);
+
+/** The value of a track at a moment; `otherwise` if nothing ever changes it. */
+export function valueAt(track: Track | undefined, ms: number, otherwise: number): number {
+  if (!track?.length) return otherwise;
+  // the last one that has begun
+  let [begun, later] = [0, track.length];
+  while (later - begun > 1) {
+    const middle = (begun + later) >> 1;
+    if (track[middle].start <= ms) begun = middle;
+    else later = middle;
+  }
+  const { start, end, from, to, easing } = track[begun];
+  if (ms < start) return from;
+  return ms < end ? from + (to - from) * eased(easing, (ms - start) / (end - start)) : to;
+}
+
+export class Sprite {
+  readonly tracks: Partial<Record<Value, Track>> = {};
+  readonly switches: Record<Switch, Moment[]> = { mirrored: [], upsideDown: [], additive: [] };
+  start = Infinity;
+  end = -Infinity;
+
+  constructor(
+    readonly layer: Layer,
+    /** the picture's name as `plainName` has it */
+    readonly name: string,
+    readonly anchor: readonly [across: number, down: number],
+    private readonly place: { x: number; y: number },
+    private readonly film: { pictures: number; each: number; once: boolean } | null,
+  ) {}
+
+  /** All its commands are known. False if it's never there. */
+  settle(): boolean {
+    const all: Moment[][] = [...Object.values(this.tracks), ...Object.values(this.switches)];
+    for (const moments of all) {
+      moments.sort((a, b) => a.start - b.start);
+      for (const { start, end } of moments) {
+        this.start = Math.min(this.start, start);
+        this.end = Math.max(this.end, end);
+      }
+    }
+    // before it's faded in there's nothing to see
+    const appears = this.tracks.alpha?.[0];
+    if (appears?.from === 0) this.start = Math.max(this.start, appears.start);
+    return !!this.name && this.start < Infinity;
+  }
+
+  /** Every picture it can show. */
+  get pictures(): string[] {
+    return this.film ? Array.from({ length: this.film.pictures }, (_, i) => numbered(this.name, i)) : [this.name];
+  }
+
+  private pictureAt(ms: number): string {
+    if (!this.film) return this.name;
+    const { pictures, each, once } = this.film;
+    const shown = Math.floor((ms - this.start) / each);
+    return numbered(this.name, once ? Math.min(shown, pictures - 1) : shown % pictures);
+  }
+
+  private isOn(which: Switch, ms: number): boolean {
+    // one without a length stays on
+    return this.switches[which].some(({ start, end }) => start <= ms && (ms < end || start === end));
+  }
+
+  /** Null while there's nothing of it to see. */
+  at(ms: number): Pose | null {
+    if (ms < this.start || ms > this.end) return null;
+    const value = (which: Value, otherwise = 1): number => valueAt(this.tracks[which], ms, otherwise);
+    const alpha = Math.min(1, value("alpha"));
+    const size = value("size");
+    const [width, height] = [size * value("width"), size * value("height")];
+    if (alpha <= 0.001 || !width || !height) return null;
+    return {
+      x: value("x", this.place.x),
+      y: value("y", this.place.y),
+      width,
+      height,
+      turn: value("turn", 0),
+      alpha,
+      red: value("red"),
+      green: value("green"),
+      blue: value("blue"),
+      mirrored: this.isOn("mirrored", ms),
+      upsideDown: this.isOn("upsideDown", ms),
+      additive: this.isOn("additive", ms),
+      picture: this.pictureAt(ms),
+    };
+  }
 }
 
 export interface Storyboard {
+  /** what's drawn first comes first */
   sprites: Sprite[];
-  /** made for 16:9 (otherwise 4:3, the sides cut) */
+  /** for 16:9; otherwise it's cut off at 4:3 */
   widescreen: boolean;
-  /** the difficulty's background image is one of the storyboard's sprites: osu! doesn't draw it under */
+  /** one of its pictures is the background, so that isn't drawn as well */
   replacesBackground: boolean;
 }
 
-/** what a sprite looks like at a moment */
-export interface SpriteState {
-  x: number;
-  y: number;
-  sx: number;
-  sy: number;
-  rot: number;
-  alpha: number;
-  r: number;
-  g: number;
-  b: number;
-  flipH: boolean;
-  flipV: boolean;
-  add: boolean;
-  /** the image to draw (an animation's frame) */
-  path: string;
-}
+/** A file's name the way they're all compared. */
+export const plainName = (name: string): string =>
+  name
+    .trim()
+    .replace(/^"(.*)"$/, "$1")
+    .replaceAll("\\", "/")
+    .replace(/^\.\//, "")
+    .toLowerCase();
 
-/** A name as a set's files are looked up: lower case, `/`, no quotes or leading `./`. */
-export const normName = (name: string): string =>
-  name.trim().replace(/^"|"$/g, "").replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
-
-/** more segments than this in one storyboard and the rest of its loops are left out */
-const BUDGET = 2_000_000;
-
-/** Splits a line at commas, keeping quoted parts whole. */
-function split(line: string): string[] {
-  const out: string[] = [];
-  let cur = "";
-  let quoted = false;
-  for (const ch of line) {
-    if (ch === '"') quoted = !quoted;
-    else if (ch === "," && !quoted) {
-      out.push(cur);
-      cur = "";
-      continue;
-    }
-    cur += ch;
-  }
-  out.push(cur);
-  return out;
-}
-
-const num = (s: string | undefined, def = 0): number => {
-  const v = Number.parseFloat(s ?? "");
-  return Number.isFinite(v) ? v : def;
+/** What's between the commas; there can be commas within quotes. */
+const fields = (line: string): string[] => (line.includes('"') ? (line.match(/(?:"[^"]*"?|[^,"])+|(?<=,|^)(?=,|$)/g) ?? []) : line.split(",")).map((field) => field.trim());
+const number = (field: string | undefined, otherwise = 0): number => {
+  const value = parseFloat(field ?? "");
+  return Number.isFinite(value) ? value : otherwise;
+};
+/** By its name or its number. */
+const choice = (field: string, names: readonly string[]): number => {
+  const named = names.indexOf(field.toLowerCase());
+  return named < 0 ? Math.round(number(field)) : named;
 };
 
-interface Cmd {
+interface Command {
   type: string;
-  e: number;
-  s: number;
-  t: number;
-  /** values, or for P its letter */
-  v: number[];
-  p: string;
+  easing: number;
+  start: number;
+  end: number;
+  rest: string[];
+}
+function command([type, easing, start, end, ...rest]: string[]): Command | null {
+  if (type !== "P" && !(type in COMMANDS)) return null;
+  return { type, easing: Math.round(number(easing)), start: number(start), end: number(end, number(start)), rest };
 }
 
-const ARITY: Record<string, number> = { F: 1, S: 1, R: 1, MX: 1, MY: 1, M: 2, V: 2, C: 3 };
+/** The changes one storyboard may have; loops beyond that are cut short. */
+const MOST = 2_000_000;
 
-function parseCmd(parts: string[]): Cmd | null {
-  const type = parts[0].trim();
-  if (type === "P") {
-    const s = num(parts[2]);
-    const t = parts[3]?.trim() ? num(parts[3]) : s;
-    return { type, e: 0, s, t, v: [], p: (parts[4] ?? "").trim() };
+class Reader {
+  readonly sprites: Sprite[] = [];
+  /** pictures on the lowest layer, also of sprites that do nothing */
+  readonly lowest = new Set<string>();
+  background = "";
+  widescreen = false;
+  private readonly variables = new Map<string, string>();
+  private left = MOST;
+  private sprite: Sprite | null = null;
+  /** a loop's commands wait for its end; a trigger's are thrown away */
+  private group: { start: number; times: number; commands: Command[] } | "trigger" | null = null;
+
+  read(text: string, section: string): void {
+    for (const line of text.split(/\r?\n/)) {
+      if (!line.trim() || line.startsWith("//")) continue;
+      if (/^\uFEFF?\[/.test(line)) {
+        this.endSprite();
+        section = line.replace("\uFEFF", "").trim();
+      } else if (section === "[Events]") this.event(line);
+      else if (section === "[General]") this.widescreen = /^WidescreenStoryboard\s*:\s*1\b/.test(line) || this.widescreen;
+      else if (section === "[Variables]") {
+        const [, name, value] = /^(\$[^=]+)=(.*)$/.exec(line) ?? [];
+        if (name) this.variables.set(name.trim(), value.trim());
+      }
+    }
+    this.endSprite();
   }
-  if (!(type in ARITY)) return null;
-  const e = Math.round(num(parts[1]));
-  const s = num(parts[2]);
-  const t = parts[3]?.trim() ? num(parts[3]) : s;
-  return { type, e, s, t, v: parts.slice(4).map((p) => num(p)), p: "" };
-}
 
-class Builder {
-  ch: Partial<Record<Channel, Seg[]>> = {};
-  flipH: Span[] = [];
-  flipV: Span[] = [];
-  add: Span[] = [];
-  count = 0;
-
-  private push(c: Channel, seg: Seg): void {
-    (this.ch[c] ??= []).push(seg);
-    this.count++;
+  /** `$name` can stand for anything, also for several fields. */
+  private spelledOut(line: string): string {
+    if (!line.includes("$")) return line;
+    const longestFirst = [...this.variables].sort(([a], [b]) => b.length - a.length);
+    return longestFirst.reduce((text, [name, value]) => text.replaceAll(name, () => value), line);
   }
 
-  /** a command, `off` ms later than written */
-  apply(cmd: Cmd, off: number): void {
-    const s = cmd.s + off;
-    const t = cmd.t + off;
-    if (cmd.type === "P") {
-      const span = { s, t };
-      if (cmd.p === "H") this.flipH.push(span);
-      else if (cmd.p === "V") this.flipV.push(span);
-      else if (cmd.p === "A") this.add.push(span);
+  private event(line: string): void {
+    const depth = /^[ _]*/.exec(line)![0].length;
+    const parts = fields(this.spelledOut(line.slice(depth)));
+    if (!depth) {
+      this.endSprite();
+      this.object(parts);
+    } else if (!this.sprite) return;
+    else if (depth > 1) {
+      // without a group it belongs to nothing
+      const inside = command(parts);
+      if (inside && this.group && this.group !== "trigger") this.group.commands.push(inside);
+    } else {
+      this.endGroup();
+      if (parts[0] === "T") this.group = "trigger";
+      else if (parts[0] === "L") this.group = { start: number(parts[1]), times: Math.max(1, Math.round(number(parts[2], 1))), commands: [] };
+      else this.apply(command(parts));
+    }
+  }
+
+  private object([type, layer = "", anchor = "", name = "", x, y, pictures, each, loop = ""]: string[]): void {
+    if (type === "0" || type === "Background") this.background = plainName(anchor) || this.background;
+    const film = type === "6" || type === "Animation";
+    if (!film && type !== "4" && type !== "Sprite") return;
+    const [, across, down] = ANCHORS[choice(anchor, ANCHORS.map(([known]) => known))] ?? ANCHORS[0];
+    this.sprite = new Sprite(
+      LAYERS[Math.max(0, Math.min(LAYERS.length - 1, choice(layer, LAYERS)))],
+      plainName(name),
+      [across, down],
+      { x: number(x), y: number(y) },
+      film ? { pictures: Math.max(1, Math.round(number(pictures, 1))), each: Math.max(1, number(each, 1)), once: /^(loop)?once$|^1$/i.test(loop) } : null,
+    );
+  }
+
+  private apply(what: Command | null, later = 0): void {
+    if (!what || !this.sprite || this.left <= 0) return;
+    const { type, easing, rest } = what;
+    const [start, end] = [what.start + later, what.end + later];
+    if (type === "P") {
+      const which = SWITCHES[rest[0] as keyof typeof SWITCHES];
+      if (which) this.sprite.switches[which].push({ start, end });
+      this.left--;
       return;
     }
-    const n = ARITY[cmd.type];
-    const v = cmd.v;
-    if (v.length < n) return;
-    const chans: Channel[] =
-      cmd.type === "M" ? ["x", "y"] : cmd.type === "V" ? ["vx", "vy"] : cmd.type === "C" ? ["cr", "cg", "cb"] : [({ F: "f", S: "sc", R: "r", MX: "x", MY: "y" } as Record<string, Channel>)[cmd.type]];
-    const scale = cmd.type === "C" ? 1 / 255 : 1;
-    // one set of values: it stays; more: each next set over the next stretch as long
-    const sets = Math.floor(v.length / n);
-    const dur = t - s;
-    const steps = Math.max(1, sets - 1);
-    for (let i = 0; i < steps; i++) {
-      const from = i * n;
-      const to = sets > 1 ? (i + 1) * n : from;
-      chans.forEach((c, k) => this.push(c, { s: s + i * dur, t: t + i * dur, e: cmd.e, a: v[from + k] * scale, b: v[to + k] * scale }));
+    // several goals: one after another, each taking as long
+    const changed = COMMANDS[type];
+    const goals = Math.floor(rest.length / changed.length);
+    const whole = type === "C" ? 255 : 1;
+    for (let i = 0; i < Math.min(goals, Math.max(1, goals - 1)); i++) {
+      const wait = i * (end - start);
+      const next = Math.min(i + 1, goals - 1);
+      changed.forEach((value, k) => {
+        const [from, to] = [i, next].map((goal) => number(rest[goal * changed.length + k]) / whole);
+        (this.sprite!.tracks[value] ??= []).push({ start: start + wait, end: end + wait, from, to, easing });
+      });
+      this.left -= changed.length;
     }
   }
-}
 
-/** A loop's commands: its start and how many times it plays (at least once). */
-interface Loop {
-  start: number;
-  times: number;
-  cmds: Cmd[];
-}
-
-interface Pending {
-  layer: number;
-  path: string;
-  frames: Sprite["frames"];
-  ox: number;
-  oy: number;
-  x: number;
-  y: number;
-  b: Builder;
-}
-
-/** Reads a storyboard from the .osb (if any) and the .osu. */
-export function parseStoryboard(osu: string, osb: string | null): Storyboard {
-  const vars: [string, string][] = [];
-  const sprites: Sprite[] = [];
-  /** every image the Background layer names, with commands or without (osu! counts both) */
-  const bgLayer = new Set<string>();
-  let budget = BUDGET;
-  let bg: string | null = null;
-  let widescreen = false;
-
-  const read = (text: string, isOsb: boolean) => {
-    let section = isOsb ? "[Events]" : "";
-    let cur: Pending | null = null;
-    let loop: Loop | null = null;
-    /** inside a trigger: its commands are skipped */
-    let trigger = false;
-
-    const closeLoop = () => {
-      if (!loop || !cur) {
-        loop = null;
-        return;
-      }
-      const l: Loop = loop;
-      loop = null;
-      if (!l.cmds.length) return;
-      let lo = Infinity;
-      let hi = -Infinity;
-      for (const c of l.cmds) {
-        lo = Math.min(lo, c.s);
-        hi = Math.max(hi, c.t);
-      }
-      const dur = hi - lo;
-      let times = l.times;
-      // a loop that would take the storyboard over its budget plays as often as still fits
-      const per = l.cmds.length * 3;
-      if (per * times > budget) times = Math.max(1, Math.floor(budget / per));
-      budget -= per * times;
-      for (let i = 0; i < times; i++) for (const c of l.cmds) cur.b.apply(c, l.start + i * dur);
-    };
-    const closeSprite = () => {
-      closeLoop();
-      trigger = false;
-      if (!cur) return;
-      const p: Pending = cur;
-      cur = null;
-      if (p.layer === 0) bgLayer.add(p.path);
-      const sp = finish(p);
-      if (sp) sprites.push(sp);
-    };
-
-    for (const raw of text.replace(/^﻿/, "").split(/\r?\n/)) {
-      if (!raw.trim() || raw.startsWith("//")) continue;
-      if (raw.startsWith("[")) {
-        closeSprite();
-        section = raw.trim();
-        continue;
-      }
-      if (section === "[General]" && !isOsb) {
-        const m = /^WidescreenStoryboard\s*:\s*(\d+)/.exec(raw);
-        if (m) widescreen = m[1] === "1";
-        continue;
-      }
-      if (section === "[Variables]") {
-        const eq = raw.indexOf("=");
-        if (raw.startsWith("$") && eq > 1) vars.push([raw.slice(0, eq).trim(), raw.slice(eq + 1).trim()]);
-        vars.sort((a, b) => b[0].length - a[0].length);
-        continue;
-      }
-      if (section !== "[Events]") continue;
-      let depth = 0;
-      while (depth < raw.length && (raw[depth] === " " || raw[depth] === "_")) depth++;
-      let line = raw.slice(depth).trimEnd();
-      if (line.includes("$")) for (const [k, v] of vars) line = line.split(k).join(v);
-      const parts = split(line);
-
-      if (depth === 0) {
-        closeSprite();
-        const kind = parts[0].trim();
-        if (kind === "0" || kind === "Background") {
-          if (parts[2]) bg = normName(parts[2]);
-          continue;
-        }
-        const sprite = kind === "Sprite" || kind === "4";
-        const anim = kind === "Animation" || kind === "6";
-        if (!sprite && !anim) continue;
-        const layerName = (parts[1] ?? "").trim().toLowerCase();
-        let layer = LAYERS.indexOf(layerName as (typeof LAYERS)[number]);
-        if (layer < 0) layer = Math.min(4, Math.max(0, Math.round(num(layerName))));
-        const originName = (parts[2] ?? "").trim().toLowerCase();
-        const [ox, oy] = ORIGINS[originName] ?? ORIGINS[ORIGIN_NUMBERS[Math.round(num(originName, 0))] ?? "topleft"] ?? [0, 0];
-        const frames = anim
-          ? {
-              count: Math.max(1, Math.round(num(parts[6], 1))),
-              delay: Math.max(1, num(parts[7], 1)),
-              once: /^(loop)?once$|^1$/i.test((parts[8] ?? "").trim()),
-            }
-          : null;
-        cur = { layer, path: normName(parts[3] ?? ""), frames, ox, oy, x: num(parts[4]), y: num(parts[5]), b: new Builder() };
-        continue;
-      }
-      if (!cur) continue;
-      const pending: Pending = cur;
-      if (depth === 1) {
-        closeLoop();
-        trigger = false;
-        const type = parts[0].trim();
-        if (type === "L") {
-          loop = { start: num(parts[1]), times: Math.max(1, Math.round(num(parts[2], 1))), cmds: [] };
-        } else if (type === "T") {
-          trigger = true;
-        } else {
-          const c = parseCmd(parts);
-          if (c && budget > 0) {
-            const before = pending.b.count;
-            pending.b.apply(c, 0);
-            budget -= pending.b.count - before;
-          }
-        }
-        continue;
-      }
-      // deeper: a loop's or a trigger's commands
-      if (trigger) continue;
-      const l = loop as Loop | null;
-      if (l) {
-        const c = parseCmd(parts);
-        if (c) l.cmds.push(c);
-      }
-    }
-    closeSprite();
-  };
-
-  if (osb) read(osb, true);
-  read(osu, false);
-  // layers stack in order, each in the order its sprites were written
-  sprites.sort((a, b) => a.layer - b.layer);
-  const replacesBackground = !!bg && bgLayer.has(bg);
-  return { sprites, widescreen, replacesBackground };
-}
-
-function finish(p: Pending): Sprite | null {
-  const ch = p.b.ch;
-  let start = Infinity;
-  let end = -Infinity;
-  for (const k in ch) {
-    const segs = ch[k as Channel]!;
-    // in order of their start, those starting together as written
-    segs.sort((a, b) => a.s - b.s);
-    for (const g of segs) {
-      start = Math.min(start, g.s);
-      end = Math.max(end, g.t);
-    }
+  /** A loop takes as long as its commands do together, and starts over then. */
+  private endGroup(): void {
+    const { group } = this;
+    this.group = null;
+    if (!group || group === "trigger" || !group.commands.length) return;
+    const { start, times, commands } = group;
+    const length = Math.max(...commands.map(({ end }) => end)) - Math.min(...commands.map((first) => first.start));
+    for (let i = 0; i < times && this.left > 0; i++) for (const each of commands) this.apply(each, start + i * length);
   }
-  for (const spans of [p.b.flipH, p.b.flipV, p.b.add]) {
-    spans.sort((a, b) => a.s - b.s);
-    for (const g of spans) {
-      start = Math.min(start, g.s);
-      end = Math.max(end, g.t);
-    }
+
+  private endSprite(): void {
+    this.endGroup();
+    const { sprite } = this;
+    this.sprite = null;
+    if (sprite?.layer === "background") this.lowest.add(sprite.name);
+    if (sprite?.settle()) this.sprites.push(sprite);
   }
-  if (!Number.isFinite(start)) return null;
-  // a first fade from nothing: there's nothing to see before it
-  const f = ch.f;
-  if (f?.length && f[0].a === 0) start = Math.max(start, f[0].s);
-  if (!p.path) return null;
-  return { layer: p.layer, path: p.path, frames: p.frames, ox: p.ox, oy: p.oy, x: p.x, y: p.y, ch, flipH: p.b.flipH, flipV: p.b.flipV, add: p.b.add, start, end };
 }
 
-/** A channel's value at `t`: before its first command that one's start value, between commands the
- * last one's end value. */
-export function valueAt(segs: Seg[] | undefined, t: number, def: number): number {
-  if (!segs || !segs.length) return def;
-  if (t < segs[0].s) return segs[0].a;
-  // the last one started by now
-  let lo = 0;
-  let hi = segs.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (segs[mid].s <= t) lo = mid;
-    else hi = mid - 1;
-  }
-  const g = segs[lo];
-  if (t >= g.t) return g.b;
-  return g.a + (g.b - g.a) * ease(g.e, (t - g.s) / (g.t - g.s));
-}
-
-function on(spans: Span[], t: number): boolean {
-  for (const g of spans) {
-    if (g.s > t) break;
-    if (t < g.t || g.s === g.t) return true;
-  }
-  return false;
-}
-
-/** Where a sprite is at `t` ms; null while it isn't there or can't be seen. */
-export function spriteAt(sp: Sprite, t: number): SpriteState | null {
-  if (t < sp.start || t > sp.end) return null;
-  const ch = sp.ch;
-  const alpha = valueAt(ch.f, t, 1);
-  if (alpha <= 0.001) return null;
-  const sc = valueAt(ch.sc, t, 1);
-  const sx = sc * valueAt(ch.vx, t, 1);
-  const sy = sc * valueAt(ch.vy, t, 1);
-  if (sx === 0 || sy === 0) return null;
-  let path = sp.path;
-  if (sp.frames) {
-    const f = sp.frames;
-    let i = Math.floor((t - sp.start) / f.delay);
-    i = f.once ? Math.min(f.count - 1, Math.max(0, i)) : ((i % f.count) + f.count) % f.count;
-    path = framePath(sp.path, i);
-  }
+/** The storyboard of a difficulty, with the one its whole set shares. */
+export function readStoryboard(osu: string, osb: string | null): Storyboard {
+  const reader = new Reader();
+  if (osb) reader.read(osb, "[Events]");
+  reader.read(osu, "");
+  const { sprites, widescreen, background, lowest } = reader;
   return {
-    x: valueAt(ch.x, t, sp.x),
-    y: valueAt(ch.y, t, sp.y),
-    sx,
-    sy,
-    rot: valueAt(ch.r, t, 0),
-    alpha: Math.min(1, alpha),
-    r: valueAt(ch.cr, t, 1),
-    g: valueAt(ch.cg, t, 1),
-    b: valueAt(ch.cb, t, 1),
-    flipH: on(sp.flipH, t),
-    flipV: on(sp.flipV, t),
-    add: on(sp.add, t),
-    path,
+    sprites: LAYERS.flatMap((layer) => sprites.filter((sprite) => sprite.layer === layer)),
+    widescreen,
+    replacesBackground: lowest.has(background) && !!background,
   };
-}
-
-/** An animation's frame: the number before the extension ("a.png" → "a3.png"). */
-export function framePath(path: string, i: number): string {
-  const slash = path.lastIndexOf("/");
-  const dot = path.lastIndexOf(".");
-  return dot > slash ? `${path.slice(0, dot)}${i}${path.slice(dot)}` : `${path}${i}`;
-}
-
-/** Every image a sprite can show (an animation's frames). */
-export function spritePaths(sp: Sprite): string[] {
-  if (!sp.frames) return [sp.path];
-  return Array.from({ length: sp.frames.count }, (_, i) => framePath(sp.path, i));
-}
-
-// ── easings, as osu! numbers them (osu-framework's Easing) ──
-
-const ELASTIC = (Math.PI * 2) / 0.3;
-const ELASTIC2 = 0.3 / 4;
-const BACK = 1.70158;
-const BACK2 = BACK * 1.525;
-const EXPO = 2 ** -10;
-
-function outBounce(t: number): number {
-  if (t < 1 / 2.75) return 7.5625 * t * t;
-  if (t < 2 / 2.75) return 7.5625 * (t -= 1.5 / 2.75) * t + 0.75;
-  if (t < 2.5 / 2.75) return 7.5625 * (t -= 2.25 / 2.75) * t + 0.9375;
-  return 7.5625 * (t -= 2.625 / 2.75) * t + 0.984375;
-}
-
-/** Easing number `e` (0 linear … 34 InOutBounce) at `t` (0–1). */
-export function ease(e: number, t: number): number {
-  switch (e) {
-    case 1: // Out
-    case 4: // OutQuad
-      return t * (2 - t);
-    case 2: // In
-    case 3: // InQuad
-      return t * t;
-    case 5: // InOutQuad
-      return t < 0.5 ? t * t * 2 : --t * t * -2 + 1;
-    case 6:
-      return t * t * t;
-    case 7:
-      return --t * t * t + 1;
-    case 8:
-      return t < 0.5 ? t * t * t * 4 : --t * t * t * 4 + 1;
-    case 9:
-      return t * t * t * t;
-    case 10:
-      return 1 - --t * t * t * t;
-    case 11:
-      return t < 0.5 ? t * t * t * t * 8 : --t * t * t * t * -8 + 1;
-    case 12:
-      return t * t * t * t * t;
-    case 13:
-      return --t * t * t * t * t + 1;
-    case 14:
-      return t < 0.5 ? t * t * t * t * t * 16 : --t * t * t * t * t * 16 + 1;
-    case 15:
-      return 1 - Math.cos(t * Math.PI * 0.5);
-    case 16:
-      return Math.sin(t * Math.PI * 0.5);
-    case 17:
-      return 0.5 - 0.5 * Math.cos(Math.PI * t);
-    case 18:
-      return 2 ** (10 * (t - 1)) + EXPO * (t - 1);
-    case 19:
-      return -(2 ** (-10 * t)) + 1 + EXPO * t;
-    case 20:
-      return t < 0.5 ? 0.5 * (2 ** (20 * t - 10) + EXPO * (2 * t - 1)) : 1 - 0.5 * (2 ** (-20 * t + 10) + EXPO * (-2 * t + 1));
-    case 21:
-      return 1 - Math.sqrt(1 - t * t);
-    case 22:
-      return Math.sqrt(1 - --t * t);
-    case 23:
-      return (t *= 2) < 1 ? 0.5 - 0.5 * Math.sqrt(1 - t * t) : 0.5 * Math.sqrt(1 - (t -= 2) * t) + 0.5;
-    case 24:
-      return -(2 ** (-10 + 10 * t)) * Math.sin((1 - ELASTIC2 - t) * ELASTIC);
-    case 25:
-      return 2 ** (-10 * t) * Math.sin((t - ELASTIC2) * ELASTIC) + 1;
-    case 26:
-      return 2 ** (-10 * t) * Math.sin((0.5 * t - ELASTIC2) * ELASTIC) + 1;
-    case 27:
-      return 2 ** (-10 * t) * Math.sin((0.25 * t - ELASTIC2) * ELASTIC) + 1;
-    case 28:
-      if ((t *= 2) < 1) return -0.5 * 2 ** (-10 + 10 * t) * Math.sin(((1 - ELASTIC2 * 1.5 - t) * ELASTIC) / 1.5);
-      return 0.5 * 2 ** (-10 * --t) * Math.sin(((t - ELASTIC2 * 1.5) * ELASTIC) / 1.5) + 1;
-    case 29:
-      return t * t * ((BACK + 1) * t - BACK);
-    case 30:
-      return --t * t * ((BACK + 1) * t + BACK) + 1;
-    case 31:
-      if ((t *= 2) < 1) return 0.5 * t * t * ((BACK2 + 1) * t - BACK2);
-      return 0.5 * ((t -= 2) * t * ((BACK2 + 1) * t + BACK2) + 2);
-    case 32:
-      return 1 - outBounce(1 - t);
-    case 33:
-      return outBounce(t);
-    case 34:
-      return t < 0.5 ? 0.5 - 0.5 * outBounce(1 - t * 2) : outBounce((t - 0.5) * 2) * 0.5 + 0.5;
-    default:
-      return t;
-  }
 }

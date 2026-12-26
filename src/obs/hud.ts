@@ -30,7 +30,7 @@ import { beatAt } from "../lib/vis/beat";
 import type { FeelEvent, FeelFrame } from "../lib/vis/feel";
 import { reduceMotion } from "../ui/controls";
 import { icon, injectIconSprite } from "../ui/icons";
-import type { Strip } from "../views/vis/draw";
+import type { Strip } from "../views/vis/scene";
 import { endWords, type Said } from "./lines";
 import { artUrl, editing, link, parts } from "./link";
 import { inMap, live } from "./live";

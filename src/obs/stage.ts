@@ -12,9 +12,10 @@
 import { DEFAULT_PREFS } from "../lib/store";
 import { STATE } from "../lib/tosu";
 import type { VisPrefs, VisStyle } from "../lib/types";
-import type { Strip } from "../views/vis/draw";
+import type { VisHost } from "../views/vis/host";
+import type { Strip } from "../views/vis/scene";
 import type { FeelFrame } from "../lib/vis/feel";
-import { STYLES, Visualizer, type VisHost } from "../views/vis/visualizer";
+import { STYLES, Visualizer } from "../views/vis/visualizer";
 import { artUrl, audioUrl, link, params, parts } from "./link";
 import { inMap, live } from "./live";
 import { Spectrum } from "./spectrum";
@@ -108,14 +109,7 @@ export function mountVisualizer(
   /** this frame's song */
   const at = { playing: false, rate: 1, pos: 0 };
   const host: VisHost = {
-    clear: o.clear,
-    get lamps() {
-      return typeof o.lamps === "function" ? o.lamps() : o.lamps;
-    },
-    strip: () => o.strip?.() ?? null,
-    get screen() {
-      return o.screen?.() ?? true;
-    },
+    place: () => ({ over: o.clear, lights: typeof o.lamps === "function" ? o.lamps() : o.lamps, strip: o.strip?.() ?? null, whole: o.screen?.() ?? true }),
     prefs: o.prefs,
     playing: () => at.playing,
     rate: () => at.rate,

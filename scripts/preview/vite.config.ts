@@ -12,6 +12,11 @@ import { click, cover, song } from "./song";
 const here = dirname(fileURLToPath(import.meta.url));
 const BASE = "/__osumate/";
 
+/** Also for trying things in the console: `await part("src/player.ts")` is that module as the app has it. */
+const START = `window.__OSUMATE_BASE__ = "${BASE}";
+performance.setResourceTimingBufferSize(5000);
+window.part = (path) => import(performance.getEntriesByType("resource").map(({ name }) => name).filter((name) => new URL(name).pathname === "/" + path).at(-1));`;
+
 /** The files the app gets from its own address otherwise: osumate://localhost/. */
 function files(): Plugin {
   const made = new Map<string, { type: string; body: Buffer }>();
@@ -24,7 +29,7 @@ function files(): Plugin {
   };
   return {
     name: "osu-mate-files",
-    transformIndexHtml: (html) => html.replace("<head>", `<head><script>window.__OSUMATE_BASE__ = "${BASE}";</script>`),
+    transformIndexHtml: (html) => html.replace("<head>", `<head><script>${START}</script>`),
     configureServer({ middlewares }) {
       middlewares.use((request, response, next) => {
         if (!request.url?.startsWith(BASE)) return next();

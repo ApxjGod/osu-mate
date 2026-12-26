@@ -1,47 +1,39 @@
-/* beat.ts — the beat from the beatmap, for the visualizer: where a moment of the song sits in its
- * beat and bar, from the uninherited timing points (flat [time, beat length, meter], as
- * ChartData.beats has them), and whether it's in kiai ([start, end] pairs). Song milliseconds
- * throughout, so rate mods don't change anything here. */
+/* beat.ts: the beat of a song as its beatmap has it. Everything's in milliseconds of the song, so mods that
+ * change the speed don't matter here. */
 
 export interface Beat {
-  /** counts beats across the whole song: a new value is a new beat */
+  /** another one for every beat of the song */
   key: number;
-  /** 0 at the beat, up to 1 just before the next */
+  /** from 0 on the beat to 1 right before the next */
   phase: number;
-  /** the beat's place in its bar, 0 = the bar's first */
+  /** which one of its bar, 0 for the first */
   inBar: number;
-  /** the timing point's beat length, ms */
+  /** how long it is, in ms */
   length: number;
   meter: number;
   bpm: number;
 }
 
-/** The beat at `t`. Every timing point starts a new bar, as in osu!; before the first one its
- * beats count backwards from it. */
-export function beatAt(beats: readonly number[], t: number): Beat | null {
-  if (beats.length < 3) return null;
-  let i = 0;
-  while (i + 3 < beats.length && beats[i + 3] <= t) i += 3;
-  const len = beats[i + 1];
-  if (!(len > 0)) return null;
-  const meter = beats[i + 2] > 0 ? beats[i + 2] : 4;
-  const b = (t - beats[i]) / len;
-  const whole = Math.floor(b);
-  return {
-    key: (i / 3) * 1e7 + whole,
-    phase: b - whole,
-    inBar: ((whole % meter) + meter) % meter,
-    length: len,
-    meter,
-    bpm: 60_000 / len,
-  };
+/** beats of one timing point; no song has more of them */
+const PER_POINT = 10_000_000;
+
+/** The beat at a moment. `points` has three numbers for each timing point: when it is, how long its beats are
+ * and how many are in a bar. Each one starts a new bar; before the first, its beats are counted backwards. */
+export function beatAt(points: readonly number[], ms: number): Beat | null {
+  let point = 0;
+  for (let next = 1; next * 3 + 2 < points.length && points[next * 3] <= ms; next++) point = next;
+  const [from, length, bar] = points.slice(point * 3, point * 3 + 3);
+  if (bar === undefined || !(length > 0)) return null;
+  const meter = bar > 0 ? bar : 4;
+  const beats = (ms - from) / length;
+  const count = Math.floor(beats);
+  const inBar = count % meter;
+  return { key: point * PER_POINT + count, phase: beats - count, inBar: inBar < 0 ? inBar + meter : inBar, length, meter, bpm: 60_000 / length };
 }
 
-/** Whether `t` falls in one of the kiai sections. */
-export function inKiai(kiai: readonly number[], t: number): boolean {
-  for (let i = 0; i + 1 < kiai.length; i += 2) {
-    if (t < kiai[i]) return false;
-    if (t < kiai[i + 1]) return true;
-  }
-  return false;
+/** Is that a kiai moment? The sections are given as start, end, start, end… */
+export function inKiai(sections: readonly number[], ms: number): boolean {
+  // an odd number of borders is behind it: it's inside one
+  const next = sections.findIndex((border) => border > ms);
+  return next % 2 === 1;
 }

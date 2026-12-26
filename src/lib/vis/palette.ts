@@ -1,91 +1,93 @@
-/* palette.ts — two colours from a cover for the visualizer: the strongest colour and the strongest
- * one of another hue (k-means over a small copy), both lifted so they read on a dark stage. */
+/* palette.ts: colours for the visualizer, and the two that stand for a picture. */
 
-export type Rgb = [number, number, number];
+export type Rgb = [red: number, green: number, blue: number];
 
 export interface Palette {
   a: Rgb;
   b: Rgb;
 }
 
-export const css = (c: Rgb, alpha = 1): string => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${alpha})`;
-export const mix = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+export const WHITE: Rgb = [255, 255, 255];
 
+export const css = (colour: Rgb, alpha = 1): string => `rgba(${colour.map(Math.trunc).join()},${alpha})`;
+export const mix = (from: Rgb, to: Rgb, share: number): Rgb => from.map((v, i) => v + (to[i] - v) * share) as Rgb;
+
+/** "#fff" or "#8b7cff" as a colour; the app's violet for anything else. */
 export function hexRgb(hex: string): Rgb {
-  const h = hex.trim().replace("#", "");
-  const full = h.length === 3 ? [...h].map((c) => c + c).join("") : h.slice(0, 6);
-  const n = parseInt(full, 16);
-  return Number.isFinite(n) ? [(n >> 16) & 255, (n >> 8) & 255, n & 255] : [139, 124, 255];
+  const digits = /^#?([\da-f]{6}|[\da-f]{3})/i.exec(hex.trim())?.[1] ?? "8b7cff";
+  const pairs = digits.length < 6 ? [...digits].map((digit) => digit + digit) : digits.match(/../g)!;
+  return pairs.map((pair) => parseInt(pair, 16)) as Rgb;
 }
 
-export function rgbToHsl([r, g, b]: Rgb): [number, number, number] {
-  r /= 255;
-  g /= 255;
-  b /= 255;
-  const mx = Math.max(r, g, b);
-  const mn = Math.min(r, g, b);
-  const l = (mx + mn) / 2;
-  if (mx === mn) return [0, 0, l];
-  const d = mx - mn;
-  const s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
-  const h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  return [h * 60, s, l];
+/** Hue in degrees, saturation and lightness from 0 to 1. */
+export function rgbToHsl(colour: Rgb): [number, number, number] {
+  const [r, g, b] = colour.map((v) => v / 255);
+  const [low, high] = [Math.min(r, g, b), Math.max(r, g, b)];
+  const spread = high - low;
+  const light = (low + high) / 2;
+  if (!spread) return [0, 0, light];
+  const turn = high === r ? (g - b) / spread : high === g ? 2 + (b - r) / spread : 4 + (r - g) / spread;
+  return [(turn * 60 + 360) % 360, spread / (1 - Math.abs(2 * light - 1)), light];
 }
 
-export function hslToRgb(h: number, s: number, l: number): Rgb {
-  const k = (n: number) => (n + h / 30) % 12;
-  const a = s * Math.min(l, 1 - l);
-  const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
-  return [f(0) * 255, f(8) * 255, f(4) * 255];
+export function hslToRgb(hue: number, saturation: number, light: number): Rgb {
+  const reach = saturation * Math.min(light, 1 - light);
+  return [0, 8, 4].map((offset) => {
+    const at = (offset + hue / 30) % 12;
+    return 255 * (light - reach * Math.max(-1, Math.min(at - 3, 9 - at, 1)));
+  }) as Rgb;
 }
 
-const hueDist = (p: number, q: number): number => {
-  const d = Math.abs(p - q) % 360;
-  return d > 180 ? 360 - d : d;
-};
+/** the colour circle is cut into this many pieces */
+const PIECES = 24;
+/** hues at least this many pieces apart look like two colours */
+const APART = 3;
 
-/** The palette of RGBA pixels (a small copy of the cover: 48 × 27 is plenty). */
+interface Shade {
+  /** how much of it there is, counting strong colours more */
+  weight: number;
+  /** the hue as a sum of arrows, so 359° and 1° meet at 0° */
+  x: number;
+  y: number;
+  saturation: number;
+  light: number;
+}
+
+/** It has to be seen on a dark stage. */
+const onStage = (hue: number, saturation: number, light: number): Rgb => hslToRgb((hue + 360) % 360, Math.max(0.6, saturation), Math.max(0.62, Math.min(0.74, light)));
+
+/** The strongest colour of a picture's pixels (RGBA) and the strongest that's clearly another one. A small
+ * copy of the picture is enough. */
 export function paletteOf(rgba: ArrayLike<number>): Palette {
-  const px: Rgb[] = [];
-  for (let i = 0; i + 3 < rgba.length; i += 4) px.push([rgba[i], rgba[i + 1], rgba[i + 2]]);
-  if (!px.length) return { a: [139, 124, 255], b: [201, 193, 255] };
-  const lum = (p: Rgb) => p[0] * 0.3 + p[1] * 0.59 + p[2] * 0.11;
-  px.sort((p, q) => lum(p) - lum(q));
-  const K = Math.min(6, px.length);
-  // spread over the brightness, so the same picture always gives the same colours
-  let cent: Rgb[] = Array.from({ length: K }, (_, k) => [...px[Math.floor(((k + 0.5) / K) * px.length)]] as Rgb);
-  let count = new Array<number>(K).fill(0);
-  for (let it = 0; it < 8; it++) {
-    const sum = cent.map(() => [0, 0, 0, 0]);
-    for (const p of px) {
-      let bi = 0;
-      let bd = Infinity;
-      for (let k = 0; k < K; k++) {
-        const q = cent[k];
-        const d = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2;
-        if (d < bd) {
-          bd = d;
-          bi = k;
-        }
-      }
-      const s = sum[bi];
-      s[0] += p[0];
-      s[1] += p[1];
-      s[2] += p[2];
-      s[3]++;
-    }
-    cent = cent.map((q, k) => (sum[k][3] ? [sum[k][0] / sum[k][3], sum[k][1] / sum[k][3], sum[k][2] / sum[k][3]] : q));
-    count = sum.map((s) => s[3]);
+  const shades = Array.from({ length: PIECES }, (): Shade => ({ weight: 0, x: 0, y: 0, saturation: 0, light: 0 }));
+  for (let i = 0; i + 3 < rgba.length; i += 4) {
+    const [hue, saturation, light] = rgbToHsl([rgba[i], rgba[i + 1], rgba[i + 2]]);
+    // near black and near white nobody sees a colour, whatever the numbers say
+    const seen = Math.max(0, 1 - Math.abs(light - 0.5) / 0.48);
+    const weight = saturation ** 1.5 * seen;
+    if (weight < 0.005) continue;
+    const shade = shades[Math.floor((hue / 360) * PIECES) % PIECES];
+    const angle = (hue * Math.PI) / 180;
+    shade.weight += weight;
+    shade.x += Math.cos(angle) * weight;
+    shade.y += Math.sin(angle) * weight;
+    shade.saturation += saturation * weight;
+    shade.light += light * weight;
   }
-  const cl = cent.map((rgb, k) => ({ n: count[k], hsl: rgbToHsl(rgb) })).filter((c) => c.n > 0);
-  // colourful, neither near black nor near white, and plenty of it
-  const score = (c: (typeof cl)[number]) => c.hsl[1] * (c.hsl[2] > 0.22 && c.hsl[2] < 0.85 ? 1 : 0.35) * Math.sqrt(c.n);
-  cl.sort((p, q) => score(q) - score(p));
-  const A = cl[0];
-  const B = cl.find((c) => c !== A && hueDist(c.hsl[0], A.hsl[0]) > 35 && c.hsl[1] > 0.2);
-  const lift = (h: number, s: number, l: number): Rgb => hslToRgb(h, Math.max(s, 0.6), Math.min(0.74, Math.max(0.62, l)));
+  // a colour rarely stays in one piece: its neighbours count for it too
+  const strength = shades.map(({ weight }, i) => weight + (shades[(i + 1) % PIECES].weight + shades[(i + PIECES - 1) % PIECES].weight) / 2);
+  const strongest = (from: (i: number) => boolean): number =>
+    strength.reduce((best, value, i) => (from(i) && shades[i].weight > 0 && value > (strength[best] ?? 0) ? i : best), -1);
+  const first = strongest(() => true);
+  if (first < 0) return { a: hexRgb("#c3bfe0"), b: hexRgb("#8f9bd6") };
+  const distance = (i: number): number => Math.min(Math.abs(i - first), PIECES - Math.abs(i - first));
+  const second = strongest((i) => distance(i) >= APART);
+
+  const read = ({ weight, x, y, saturation, light }: Shade): [number, number, number] => [(Math.atan2(y, x) * 180) / Math.PI, saturation / weight, light / weight];
+  const [hue, saturation, light] = read(shades[first]);
+  const enough = second >= 0 && strength[second] > strength[first] * 0.04;
   return {
-    a: lift(A.hsl[0], A.hsl[1], A.hsl[2]),
-    b: B ? lift(B.hsl[0], B.hsl[1], B.hsl[2]) : lift((A.hsl[0] + 40) % 360, A.hsl[1], A.hsl[2] + 0.08),
+    a: onStage(hue, saturation, light),
+    b: enough ? onStage(...read(shades[second])) : onStage(hue + 40, saturation, light + 0.08),
   };
 }

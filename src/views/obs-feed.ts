@@ -19,7 +19,7 @@ import { follow, TOSU_URL } from "../lib/tosu-follow";
 import type { MapRow, SetRow } from "../lib/types";
 import { player } from "../player";
 import { overlayEvents, overlayPort } from "./overlay";
-import { visPrefs } from "./vis/visualizer";
+import { visPrefs } from "./vis/host";
 
 /** how far back a session may reach */
 const SESSION_MAX = 24 * 60 * 60 * 1000;

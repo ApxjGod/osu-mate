@@ -1,74 +1,69 @@
-/* Welle: three soft shapes (bass, mids, highs) glowing into each other, the waveform through them. */
-import type { Rgb } from "../../../lib/vis/palette";
-import { background, css, text, type Style, type VisFrame } from "../draw";
+/* Wave: a landscape of the last seconds. The sound rises in front and wanders off to the horizon. */
+import { css, mix } from "../../../lib/vis/palette";
+import { type Draw, gradient, write } from "../scene";
 
-/** One edge of a shape through the points, smoothed; `sign` −1 above the middle line, 1 below (drawn backwards). */
-function edge(c: CanvasRenderingContext2D, ys: number[], x: number, w: number, cy: number, sign: number, first: boolean): void {
-  const M = ys.length - 1;
-  const pts = ys.map((v, i) => [x + (i / M) * w, cy + sign * v]);
-  if (sign > 0) pts.reverse();
-  if (first) c.moveTo(pts[0][0], pts[0][1]);
-  else c.lineTo(pts[0][0], pts[0][1]);
-  for (let i = 1; i < pts.length - 1; i++) c.quadraticCurveTo(pts[i][0], pts[i][1], (pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2);
-  const last = pts[pts.length - 1];
-  c.lineTo(last[0], last[1]);
-}
+const ROWS = 34;
+const POINTS = 90;
+/** seconds between two rows */
+const EVERY = 0.055;
 
-export function wave(): Style {
-  return {
-    draw(f: VisFrame): boolean {
-      const { c, x, y, w, h, W } = f;
-      background(f, { dim: Math.min(0.92, f.o.dim + 0.15) });
-      const cy = y + h * 0.45;
-      const amp = h * 0.26 * (1 + 0.12 * f.hit);
-      const M = 28;
-      const v = f.a.bands(96);
-      const layers: [number, number, Rgb, number, number][] = [
-        [0, 0.4, f.look.b, 1, 0.55],
-        [0.15, 0.7, f.look.a, 0.78, 0.5],
-        [0.45, 1, f.look.ink, 0.5, 0.4],
-      ];
-      c.save();
-      c.globalCompositeOperation = "lighter";
-      for (const [f0, f1, rgb, scale, alpha] of layers) {
-        const ys: number[] = [];
-        for (let p = 0; p <= M; p++) {
-          const u = p / M;
-          const d = f.o.mirror ? Math.abs(u - 0.5) * 2 : u;
-          const idx = Math.min(95, Math.floor((f0 + (f1 - f0) * d) * 95));
-          ys.push(v[idx] * amp * scale * Math.pow(Math.sin(Math.PI * u), 0.7) + h * 0.002);
+export function wave(): Draw {
+  /** the newest first */
+  let rows: Float32Array[] = [];
+  let since = 0;
+  return (scene) => {
+    const { c, box, W, H, dt, look, sound, prefs, hit, kiai, playing, track, picture } = scene;
+    picture.background(scene, Math.min(0.92, prefs.dim + 0.12));
+    const current = Float32Array.from(sound.bars(POINTS, prefs.mirror), (height, i) => {
+      // flat at both ends, and a little of the wave itself in it
+      const edge = Math.sin((Math.PI * i) / (POINTS - 1)) ** 0.8;
+      return edge * (height + 0.12 * (sound.wave[i * 8] ?? 0));
+    });
+    since = playing || sound.moving ? since + dt : since;
+    if (!rows.length) rows = Array.from({ length: ROWS }, () => new Float32Array(POINTS));
+    for (; since > EVERY; since -= EVERY) rows = [current, ...rows.slice(0, ROWS - 1)];
+    const between = since / EVERY;
+
+    const horizon = box.y + box.h * 0.3;
+    const front = box.y + box.h * 0.8;
+    c.save();
+    c.lineJoin = "round";
+    for (let at = rows.length; at >= 0; at--) {
+      const row = at ? rows[at - 1] : current;
+      // from 1 in front to 0 far away
+      const near = (1 - Math.max(0, at - 1 + between) / ROWS) ** 1.7;
+      const y = horizon + (front - horizon) * near;
+      const width = W * (0.55 + 0.6 * near);
+      const tall = box.h * 0.34 * (0.25 + 0.75 * near) * (1 + 0.15 * hit * near);
+      const left = (W - width) / 2;
+      const line = new Path2D();
+      row.forEach((height, i) => {
+        const [px, py] = [left + (i / (POINTS - 1)) * width, y - height * tall];
+        if (!i) line.moveTo(px, py);
+        else {
+          const before = left + ((i - 0.5) / (POINTS - 1)) * width;
+          line.quadraticCurveTo(before, y - row[i - 1] * tall, px, py);
         }
-        const g = c.createLinearGradient(0, cy - amp, 0, cy + amp);
-        g.addColorStop(0, css(rgb, 0));
-        g.addColorStop(0.5, css(rgb, alpha));
-        g.addColorStop(1, css(rgb, 0));
-        c.fillStyle = g;
-        c.beginPath();
-        edge(c, ys, 0, W, cy, -1, true);
-        edge(c, ys, 0, W, cy, 1, false);
-        c.closePath();
-        c.fill();
-      }
-      c.restore();
-      const wv = f.a.wave;
-      const N = 400;
-      const step = Math.max(1, Math.floor(wv.length / N));
-      c.strokeStyle = "rgba(255,255,255,.55)";
-      c.lineWidth = Math.max(1, h * 0.0025);
-      c.beginPath();
-      for (let i = 0; i < N; i++) {
-        const px = (i / (N - 1)) * W;
-        const py = cy + (wv[i * step] || 0) * h * 0.14 * (1 + 0.3 * f.hit);
-        if (i) c.lineTo(px, py);
-        else c.moveTo(px, py);
-      }
-      c.stroke();
-      if (f.o.title) {
-        const mx = x + w * 0.05;
-        text(c, f.meta.title, mx, y + h * 0.88, h * 0.064, { weight: 700, color: "rgba(255,255,255,.96)", maxW: w * 0.8 });
-        text(c, `${f.meta.artist}  ·  ${f.meta.version}`, mx, y + h * 0.94, h * 0.026, { weight: 500, color: "rgba(255,255,255,.6)", maxW: w * 0.85 });
-      }
-      return false;
-    },
+      });
+      // what's in front hides what's behind it
+      const ground = new Path2D(line);
+      ground.lineTo(left + width, y + box.h * 0.06);
+      ground.lineTo(left, y + box.h * 0.06);
+      c.fillStyle = gradient(c, [0, y - tall, 0, y + box.h * 0.06], [[0, `rgb(5 5 9 / ${0.55 + 0.35 * near})`], [0.8, `rgb(5 5 9 / ${0.4 + 0.3 * near})`], [1, "rgb(5 5 9 / 0)"]]);
+      c.fill(ground);
+      c.strokeStyle = css(at ? mix(look.b, look.a, near) : mix(look.a, look.ink, 0.6 + 0.4 * kiai), 0.12 + 0.88 * near ** 1.4);
+      c.lineWidth = Math.max(0.6, box.h * (at ? 0.0028 : 0.0045) * (0.35 + 0.65 * near));
+      c.stroke(line);
+    }
+    c.restore();
+
+    if (prefs.title) {
+      const x = box.x + box.w * 0.05;
+      c.fillStyle = gradient(c, [0, H, 0, H * 0.72], [[0, "rgb(0 0 0 / .55)"], [1, "rgb(0 0 0 / 0)"]]);
+      c.fillRect(0, H * 0.72, W, H * 0.28);
+      write(c, track.title, x, box.y + box.h * 0.905, { size: box.h * 0.07, weight: 750, room: box.w * 0.88 });
+      write(c, `${track.artist}  ·  ${track.version}`, x, box.y + box.h * 0.955, { size: box.h * 0.025, weight: 500, colour: "rgb(255 255 255 / .65)", room: box.w * 0.88 });
+    }
+    return rows.some((row) => row.some((height) => Math.abs(height) > 0.01));
   };
 }

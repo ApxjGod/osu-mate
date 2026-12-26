@@ -3,8 +3,9 @@ import { t } from "../../lib/i18n";
 import type { VisStyle } from "../../lib/types";
 import { createSelect, type SelectHandle } from "../../ui/controls";
 import { icon } from "../../ui/icons";
+import { setVis, visPrefs } from "../vis/host";
 import { bindPanel, panelHtml } from "../vis/panel";
-import { setVis, STYLES, visPrefs, Visualizer } from "../vis/visualizer";
+import { STYLES, Visualizer } from "../vis/visualizer";
 import { windowHost } from "../vis/window-host";
 
 export class VisualView {
@@ -17,7 +18,8 @@ export class VisualView {
 
   private readonly vis: Visualizer;
   private readonly panel: HTMLElement;
-  private readonly styles: SelectHandle<VisStyle>[];
+  private readonly styles: SelectHandle<VisStyle>;
+  private map: string | null = null;
   private readonly showSettings: () => void;
 
   constructor(
@@ -28,21 +30,19 @@ export class VisualView {
     this.panel = root.querySelector(".fs-vis-panel")!;
     this.showSettings = bindPanel(this.panel, () => this.changed());
     const options = STYLES.map(({ id, name }) => ({ value: id, label: name }));
-    this.styles = ["fs-style", "vp-style"].map((className) => {
-      const select = createSelect(options, visPrefs().style, (style) => this.setStyle(style), { className, tip: t("Visualizer style (V)") });
-      root.querySelector(`.${className}-host`)!.replaceWith(select.el);
-      return select;
-    });
+    this.styles = createSelect(options, visPrefs().style, (style) => this.setStyle(style), { className: "fs-style", tip: t("Visualizer style (V)") });
+    root.querySelector(".fs-style-host")!.replaceWith(this.styles.el);
   }
 
   private changed(): void {
+    this.styles.value = visPrefs().style;
     this.vis.sync();
     this.kick();
   }
 
   private setStyle(style: VisStyle): void {
     setVis({ style });
-    for (const select of this.styles) select.value = style;
+    this.showSettings();
     this.changed();
   }
 
@@ -52,7 +52,14 @@ export class VisualView {
     this.setStyle(STYLES[(now + by + STYLES.length) % STYLES.length].id);
   }
 
+  /** What plays now. */
   setTrack(track: { bg: string | null; mapId: string | null; title: string; artist: string; version: string }): void {
+    const { shuffle, style } = visPrefs();
+    if (shuffle && this.map && track.mapId !== this.map) {
+      const others = STYLES.filter(({ id }) => id !== style);
+      this.setStyle(others[Math.floor(Math.random() * others.length)].id);
+    }
+    this.map = track.mapId;
     this.vis.setTrack(track);
   }
 

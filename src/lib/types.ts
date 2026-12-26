@@ -601,7 +601,7 @@ export interface ObsPrefs {
   keys?: boolean;
 }
 
-export type VisStyle = "spectrum" | "ring" | "wave" | "stars" | "stage" | "hifi";
+export type VisStyle = "spectrum" | "ring" | "wave" | "stars" | "stage" | "hifi" | "aurora" | "tunnel";
 
 /** A difficulty's background video: its file's key and the song ms it starts at. */
 /** Etterna's MinaCalc skillsets, as osu!mate names them (src-tauri/src/msd.rs) */
@@ -625,9 +625,12 @@ export interface MapStoryboard {
 
 export interface VisPrefs {
   style: VisStyle;
-  /** from the cover, the app's accent, or one of the pairs in views/vis (`own`) */
   colors: "cover" | "accent" | "own";
+  /** which pair of colours, or -1 for `ownPair` */
   own: number;
+  ownPair?: { a: string; b: string };
+  /** another style with every song */
+  shuffle?: boolean;
   /** 0 smooth … 1 fast */
   reaction: number;
   /** 0 calm … 1 strong */
