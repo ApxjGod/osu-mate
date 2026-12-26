@@ -199,7 +199,7 @@ export class TaikoPlayfield {
     const ch = this.chart;
     const times: number[] = [];
     for (let i = 0; i < ch.n; i++) if (ch.kind[i] === CENTRE || ch.kind[i] === RIM) times.push(ch.time[i]);
-    return (this.comboCache = new Combo(times));
+    return (this.comboCache = Combo.perfect(times));
   }
 
   draw(t: number, rate: number): void {

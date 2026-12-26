@@ -5,10 +5,10 @@
  * The loss of a judgement is what it fell short of the best result, as a share of it (a Great in
  * osu!mania loses 5/305, a Miss everything); a stretch's loss in accuracy points is its losses over
  * all judgements of the play. */
-import { maniaWindows, ManiaReplay, MISS, playedNotes, type Judgement } from "./replay";
+import { type Judged, type Judgement, ManiaReplay, maniaWindows, MISS, playedNotes, playedOd } from "./replay";
 import { CatchReplay } from "./catch-replay";
-import { OsuReplay, osuOd } from "./osu-replay";
-import { TaikoReplay, taikoOd } from "./taiko-replay";
+import { OsuReplay } from "./osu-replay";
+import { TaikoReplay } from "./taiko-replay";
 import { OsuChart } from "../ui/osu/chart";
 import { CatchChart } from "../ui/catch/chart";
 import type { ChartData } from "./types";
@@ -30,8 +30,6 @@ const KEEP: Record<number, readonly number[]> = {
 const STRETCH = 4;
 /** a stretch is worth naming when it loses this many times an even share */
 const NOTABLE = 2.5;
-
-export type Judged = ManiaReplay | TaikoReplay | OsuReplay | CatchReplay;
 
 export interface LossStretch {
   /** song ms */
@@ -75,8 +73,8 @@ export function judge(d: ChartData, od: number, mods: string[], rate: number, fr
     const notes = playedNotes(d.notes, mods);
     return new ManiaReplay(notes, d.keys, frames, maniaWindows(od, mods, rate));
   }
-  if (d.mode === TAIKO && d.taiko) return new TaikoReplay(d.taiko, frames, taikoOd(od, mods), mods);
-  if (d.mode === OSU && d.osu) return new OsuReplay(new OsuChart(d), frames, osuOd(od, mods), rate);
+  if (d.mode === TAIKO && d.taiko) return new TaikoReplay(d.taiko, frames, playedOd(od, mods), mods);
+  if (d.mode === OSU && d.osu) return new OsuReplay(new OsuChart(d), frames, playedOd(od, mods), rate);
   if (d.mode === CATCH && d.catch) return new CatchReplay(new CatchChart(d), frames);
   return null;
 }

@@ -6,7 +6,7 @@ const chart = (breaks: number[]): ChartData => ({ breaks } as unknown as ChartDa
 
 describe("flashlight", () => {
   // 300 judgements, 10 ms apart from 3 s: the 100th at 3990, the 200th at 4990, the last at 5990
-  const combo = new Combo(Array.from({ length: 300 }, (_, i) => 3000 + i * 10));
+  const combo = Combo.perfect(Array.from({ length: 300 }, (_, i) => 3000 + i * 10));
 
   it("counts the combo", () => {
     expect(combo.at(2999)).toBe(0);

@@ -1,14 +1,13 @@
-/* render-scale.ts — how many canvas pixels the playfields and the visualizer draw per screen pixel.
- * 1 normally; less makes each frame cheaper (and softer), for machines that can't keep up. Not
- * lowered by itself on Linux: WebKitGTK scales a canvas whose pixels don't match the screen's on
- * the processor there, which cost more than the pixels saved (1.3.14: the playfield went from 44
- * fps to 12 with a Full HD budget). */
+/* render-scale.ts: how finely the playfields and visualizers are drawn. Fewer pixels take less time and
+ * look softer. It's never lowered on its own: on Linux a canvas that doesn't match the screen's pixels is
+ * scaled by the processor, which costs more than it saves. */
 
-let scale = 1;
+const COARSEST = 0.25;
+let wanted = 1;
 
-/** Canvas pixels per CSS pixel: the screen's ratio (at most `max`) times the render scale. */
-export const pixelRatio = (max = Infinity): number => Math.min(window.devicePixelRatio || 1, max) * scale;
+/** Canvas pixels for each CSS pixel; `max`: of the screen's own that are worth drawing. */
+export const pixelRatio = (max = Infinity): number => wanted * Math.min(max, window.devicePixelRatio || 1);
 
-export function setRenderScale(v: number): void {
-  scale = Math.max(0.25, Math.min(1, v));
+export function setRenderScale(scale: number): void {
+  wanted = Math.min(1, Math.max(COARSEST, scale));
 }

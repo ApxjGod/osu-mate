@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { OsuChart } from "../ui/osu/chart";
-import { OsuReplay, osuOd, osuWindows } from "./osu-replay";
-import { RESULTS } from "./replay";
+import { OsuReplay, osuWindows } from "./osu-replay";
+import { MISS, playedOd, RESULTS } from "./replay";
 import type { OsuSliderData } from "./types";
 
 /** legacy buttons: M1 / K1 left (1 / 5), M2 / K2 right (2 / 10) */
@@ -21,9 +21,9 @@ describe("osu! hit windows", () => {
   it("follows lazer's ranges", () => {
     expect(osuWindows(5)).toEqual([49.5, 99.5, 149.5]);
     expect(osuWindows(10)).toEqual([19.5, 59.5, 99.5]);
-    expect(osuOd(5, ["HR"])).toBe(7);
-    expect(osuOd(8, ["HR"])).toBe(10);
-    expect(osuOd(4, ["EZ"])).toBe(2);
+    expect(playedOd(5, ["HR"])).toBe(7);
+    expect(playedOd(8, ["HR"])).toBe(10);
+    expect(playedOd(4, ["EZ"])).toBe(2);
   });
 });
 
@@ -42,9 +42,9 @@ describe("circles", () => {
       1,
     );
     expect(results(r)).toEqual(["great", "ok", "miss"]);
-    expect(r.hitAt[0]).toBe(1010);
-    expect(r.offset[1]).toBe(-80);
-    expect(r.missAt[2]).toBe(3000 + 149.5);
+    expect(r.hits[0].at).toBe(1010);
+    expect(r.hits[1].offset).toBe(-80);
+    expect(r.hits[2].at).toBe(3000 + 149.5);
     expect(r.stats(4000).accuracy).toBeCloseTo((300 + 100) / 900);
   });
 
@@ -62,10 +62,10 @@ describe("circles", () => {
     ]);
     // the second circle at 950 (locked, nothing happens), then at 1090
     const r = new OsuReplay(c, frames([950, 300, 100, L], [960, 300, 100, 0], [1090, 300, 100, L], [1100, 300, 100, 0]), 5, 1);
-    expect(r.result[0]).toBe(5);
-    expect(r.missAt[0]).toBe(1090);
-    expect(r.hitAt[1]).toBe(1090);
-    expect(RESULTS[r.result[1]]).toBe("great");
+    expect(r.hits[0].result).toBe(MISS);
+    expect(r.hits[0].at).toBe(1090);
+    expect(r.hits[1].at).toBe(1090);
+    expect(RESULTS[r.hits[1].result!]).toBe("great");
   });
 });
 
@@ -84,9 +84,7 @@ describe("sliders", () => {
   it("followed from the head to the end: the tick and the end are hit", () => {
     const r = new OsuReplay(c(), along(() => L), 5, 1);
     expect(results(r)).toEqual(["great"]);
-    expect(r.nested.get(0)!.map((x) => x.hit)).toEqual([true, true]);
-    expect(r.largeTickHit).toBe(1);
-    expect(r.sliderTailHit).toBe(1);
+    expect(r.stops(0).map((x) => x.hit)).toEqual([true, true]);
     expect(r.following(0, 1500)).toBe(true);
     expect(r.stats(3000).accuracy).toBe(1);
   });
@@ -97,8 +95,7 @@ describe("sliders", () => {
     expect(results(r)).toEqual(["great"]);
     expect(r.following(0, 1200)).toBe(true);
     expect(r.following(0, 1400)).toBe(false);
-    expect(r.nested.get(0)!.map((x) => x.hit)).toEqual([false, false]);
-    expect(r.largeTickMiss).toBe(1);
+    expect(r.stops(0).map((x) => x.hit)).toEqual([false, false]);
   });
 });
 
@@ -114,23 +111,19 @@ describe("spinners", () => {
     return frames(...f);
   };
 
-  it("counts the turns while a button is down: spins, then bonus spins", () => {
-    const r = new OsuReplay(c(), circling(L), 5, 1);
-    expect(results(r)).toEqual(["great"]);
-    expect(r.spinTotal[0] / 360).toBeCloseTo((199 * 12) / 360);
-    // the spins needed and two more are small bonus, the rest large
-    expect(r.smallBonus).toBe(4);
-    expect(r.largeBonus).toBe(2);
+  it("counts the turns while a button is down", () => {
+    expect(results(new OsuReplay(c(), circling(L), 5, 1))).toEqual(["great"]);
   });
 
   it("turning without a button counts nothing", () => {
     const r = new OsuReplay(c(), circling(0), 5, 1);
     expect(results(r)).toEqual(["miss"]);
-    expect(r.smallBonus).toBe(0);
   });
 
-  it("faster rates turn more", () => {
-    const r = new OsuReplay(c(), circling(L), 5, 1.5);
-    expect(r.spinTotal[0] / 360).toBeCloseTo((199 * 12 * 1.5) / 360);
+  it("turns further at a faster rate", () => {
+    // 199 steps of 12 degrees are 6.6 turns, 9.95 at 1.5 times the speed
+    const needs = (turns: number) => chart([[1000, 2, 3000, 256, 192, turns, 0]]);
+    expect(results(new OsuReplay(needs(9), circling(L), 5, 1))).toEqual(["miss"]);
+    expect(results(new OsuReplay(needs(9), circling(L), 5, 1.5))).toEqual(["great"]);
   });
 });

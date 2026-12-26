@@ -1,80 +1,91 @@
-/* playfield.ts — chart drawing helpers: lane tones, accent colours, the notes-per-second graph.
- * The osu!mania playfield itself, in lazer's skins, lives in ./mania. */
-import { pixelRatio } from "./render-scale";
+/* playfield.ts: what the four playfields and the graphs beside them share. */
 import type { ChartData } from "../lib/types";
+import { pixelRatio } from "./render-scale";
 
-/** Lane tones mirrored from the edges, like most mania skins: neutral / accent / centre. */
-export function laneTone(lane: number, keys: number): "n" | "a" | "c" {
-  if (keys % 2 === 1 && lane === (keys - 1) / 2) return "c";
-  return Math.min(lane, keys - 1 - lane) % 2 === 0 ? "n" : "a";
+export interface Sheet {
+  ctx: CanvasRenderingContext2D;
+  /** in CSS pixels, which is also what's drawn in */
+  w: number;
+  h: number;
+  /** canvas pixels for each of them */
+  ratio: number;
 }
 
-/** Accent colours from the page (they follow the cover art), re-read at most a few times a second. */
+/** An empty canvas with as many pixels as it's shown with. Null while it isn't shown. */
+export function fitCanvas(canvas: HTMLCanvasElement): Sheet | null {
+  const { clientWidth: w, clientHeight: h } = canvas;
+  if (!w || !h) return null;
+  const ratio = pixelRatio();
+  const size = { width: Math.round(w * ratio), height: Math.round(h * ratio) };
+  if (canvas.width !== size.width || canvas.height !== size.height) Object.assign(canvas, size);
+  const ctx = canvas.getContext("2d")!;
+  ctx.resetTransform();
+  ctx.clearRect(0, 0, size.width, size.height);
+  ctx.scale(ratio, ratio);
+  return { ctx, w, h, ratio };
+}
+
+// ── colours ──────────────────────────────────────────────────────────────────
+
+/** A lane's colour: neutral, accent, or the one in the middle. */
+export type Tone = "n" | "a" | "c";
+
+/** They take turns from both sides to the middle, as in most osu!mania skins. */
+export function laneTone(lane: number, keys: number): Tone {
+  const fromSide = Math.min(lane, keys - 1 - lane);
+  if (lane * 2 === keys - 1) return "c";
+  return fromSide % 2 ? "a" : "n";
+}
+
+/** how often the page is asked for its colours, ms */
+const ASK = 400;
+
+/** The page's accent colours, which follow the cover. */
 export class AccentColors {
   accent = "#8b7cff";
   ink = "#c9c1ff";
-  private read = -Infinity;
+  private asked = -Infinity;
 
   update(): this {
-    const now = performance.now();
-    if (now - this.read < 400) return this;
-    const cs = getComputedStyle(document.documentElement);
-    this.accent = cs.getPropertyValue("--accent").trim() || this.accent;
-    this.ink = cs.getPropertyValue("--accent-ink").trim() || this.ink;
-    this.read = now;
+    if (performance.now() - this.asked < ASK) return this;
+    this.asked = performance.now();
+    const page = getComputedStyle(document.documentElement);
+    this.accent = page.getPropertyValue("--accent").trim() || this.accent;
+    this.ink = page.getPropertyValue("--accent-ink").trim() || this.ink;
     return this;
   }
 
-  tone(t: "n" | "a" | "c"): string {
-    return t === "n" ? "#e9e9ee" : t === "a" ? this.accent : this.ink;
+  tone(tone: Tone): string {
+    return { n: "#e9e9ee", a: this.accent, c: this.ink }[tone];
   }
 }
 
-/** Fits a canvas' backing store to its CSS size; returns the 2D context in CSS pixels. */
-export function fitCanvas(c: HTMLCanvasElement): { ctx: CanvasRenderingContext2D; w: number; h: number } | null {
-  const w = c.clientWidth;
-  const h = c.clientHeight;
-  if (!w || !h) return null;
-  const dpr = pixelRatio();
-  const bw = Math.round(w * dpr);
-  const bh = Math.round(h * dpr);
-  if (c.width !== bw || c.height !== bh) {
-    c.width = bw;
-    c.height = bh;
-  }
-  const ctx = c.getContext("2d")!;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, w, h);
-  return { ctx, w, h };
-}
+// ── the graph below a playfield ──────────────────────────────────────────────
 
-/**
- * Notes-per-second graph over the whole chart: breaks dimmed, kiai shaded, one bar per second.
- * `total` is the time axis in song ms.
- */
-export function drawDensity(c: HTMLCanvasElement, d: ChartData, total: number, colors: AccentColors): void {
-  const fit = fitCanvas(c);
-  if (!fit) return;
-  const { ctx, w: W, h: H } = fit;
-  const a = d.analysis;
-  const accent = colors.update().accent;
-  const x = (ms: number) => (ms / total) * W;
+/** How many notes come in each second, over `total` ms of the song; breaks and kiai are marked. */
+export function drawDensity(canvas: HTMLCanvasElement, { analysis, breaks, kiai }: ChartData, total: number, colors: AccentColors): void {
+  const sheet = fitCanvas(canvas);
+  if (!sheet) return;
+  const { ctx, w, h } = sheet;
+  const { accent } = colors.update();
+  const mark = (spans: readonly number[], fill: string, alpha: number): void => {
+    ctx.fillStyle = fill;
+    ctx.globalAlpha = alpha;
+    for (let i = 0; i + 1 < spans.length; i += 2) ctx.fillRect((spans[i] / total) * w, 0, ((spans[i + 1] - spans[i]) / total) * w, h);
+  };
+  mark(breaks, "#fff", 0.035);
+  mark(kiai, accent, 0.12);
 
-  ctx.fillStyle = "rgba(255,255,255,.035)";
-  for (let i = 0; i < d.breaks.length; i += 2) ctx.fillRect(x(d.breaks[i]), 0, x(d.breaks[i + 1]) - x(d.breaks[i]), H);
-  ctx.fillStyle = accent;
-  ctx.globalAlpha = 0.12;
-  for (let i = 0; i < d.kiai.length; i += 2) ctx.fillRect(x(d.kiai[i]), 0, x(d.kiai[i + 1]) - x(d.kiai[i]), H);
-
-  const max = Math.max(1, ...a.density);
-  const barW = x(1000);
-  const gap = barW > 4 ? 1 : 0;
+  const most = analysis.density.reduce((max, notes) => Math.max(max, notes), 1);
+  const second = (1000 / total) * w;
+  const width = Math.max(1, second > 4 ? second - 1 : second);
   ctx.globalAlpha = 0.85;
-  for (let i = 0; i < a.density.length; i++) {
-    const v = a.density[i];
-    if (!v) continue;
-    const h = Math.max(2, (v / max) * (H - 6));
-    ctx.fillRect(x(a.start + i * 1000), H - h, Math.max(1, barW - gap), h);
+  ctx.beginPath();
+  for (const [i, notes] of analysis.density.entries()) {
+    if (!notes) continue;
+    const height = Math.max(2, (notes / most) * (h - 6));
+    ctx.roundRect(((analysis.start + i * 1000) / total) * w, h - height, width, height, [Math.min(2, width / 2), Math.min(2, width / 2), 0, 0]);
   }
+  ctx.fill();
   ctx.globalAlpha = 1;
 }

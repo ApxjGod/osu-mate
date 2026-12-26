@@ -10,8 +10,8 @@ import type { ChartData, SkinEntry, SkinList } from "../lib/types";
 import { player } from "../player";
 import { closeAnimated, createSelect, toast } from "../ui/controls";
 import { icon } from "../ui/icons";
+import { loadOsuSkin } from "../ui/osu/load";
 import { OsuPlayfield } from "../ui/osu/playfield";
-import { createOsuRenderer } from "../ui/osu/renderers";
 import { t } from "../lib/i18n";
 import { randomMap } from "./skin-tryout";
 
@@ -49,9 +49,9 @@ export async function openSkinCompare(used?: () => void): Promise<void> {
     const job = ++jobs[i];
     const d = data;
     try {
-      const renderer = await createOsuRenderer(await loadSkin(entry, list), list, d);
+      const renderer = await loadOsuSkin(await loadSkin(entry, list), list, d);
       if (closed || job !== jobs[i] || d !== data) return;
-      if (fields[i]?.data === d) fields[i]!.setRenderer(renderer);
+      if (fields[i]?.data === d) fields[i]!.setSkin(renderer);
       else fields[i] = new OsuPlayfield(el.querySelectorAll("canvas")[i], d, renderer);
     } catch (e) {
       console.warn("[skin] compare", entry.name, e);

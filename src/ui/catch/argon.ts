@@ -10,7 +10,7 @@
  * osu!'s CircularBlob (a ring whose edge wobbles with noise) is drawn as a path per seed.
  */
 import { css, ease, mix, WHITE, type Colour } from "../mania/draw";
-import { ARGON_COMBO } from "../osu/argon";
+import { ARGON_COLOURS as ARGON_COMBO } from "../osu/argon";
 import { BANANA, BASE_SIZE, ALLOWED_CATCH_RANGE, DROPLET, OBJECT_RADIUS, TINY } from "./chart";
 import type { CatcherPiece, CatchFrame, CatchPiece, CatchRenderer, ExplosionPiece } from "./playfield";
 import { HYPER_RED } from "./triangles";

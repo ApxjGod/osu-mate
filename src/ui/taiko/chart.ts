@@ -172,11 +172,11 @@ export class TaikoChart {
     const n = this.n;
     this.version++;
     if (r) {
-      this.keyPresses = r.keyPresses;
+      this.keyPresses = [...r.keyPresses];
       this.hitAt = r.hitAt;
       this.missAt = r.missAt;
       // the replay's results are lazer's (Great 1, Ok 3, Miss 5)
-      this.result = Int8Array.from(r.result, (v) => (v < 0 ? -1 : v === 1 ? GREAT : v === 3 ? OK : MISSED));
+      this.result = Int8Array.from(r.hitAt, (at, i) => (Number.isNaN(at) ? (Number.isNaN(r.missAt[i]) ? -1 : MISSED) : r.judgements.find((j) => j.obj === i)!.result === 1 ? GREAT : OK));
       this.strongAt = r.strongAt;
       this.tickAt = r.tickAt;
       this.tickMissAt = r.tickMissAt;

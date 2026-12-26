@@ -82,7 +82,7 @@ export class ManiaPlayfield {
       times.push(n[i]);
       if (n[i + 2] > 0) times.push(n[i] + n[i + 2]);
     }
-    return (this.comboCache = new Combo(times));
+    return (this.comboCache = Combo.perfect(times));
   }
   /** the notes, drawn apart to be covered */
   private layer: HTMLCanvasElement | null = null;

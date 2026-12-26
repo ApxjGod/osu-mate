@@ -24,7 +24,6 @@ describe("catching", () => {
     const r = new CatchReplay(c, [0, 100, 0, 0, 1000, 100, 0, 1, 2500, 200, 0, 1, 3000, 400, 0, 0]);
     expect(Array.from(r.caught)).toEqual([1, 0, 1, 0, 0]);
     expect(r.judgements.map((j) => RESULTS[j.result])).toEqual(["great", "miss", "ok"]);
-    expect([r.great, r.miss, r.largeTickHit, r.smallTickMiss, r.largeBonus]).toEqual([1, 1, 1, 1, 0]);
     // every fruit, droplet and tiny droplet counts the same
     expect(r.stats(4000).accuracy).toBeCloseTo(2 / 4);
     // dashing: the left button

@@ -12,7 +12,7 @@ const RELEASE_DELAY = 20;
 /** What the playfield shows being played: lazer's autoplay, or a replay (lib/replay). */
 export interface ManiaPlay {
   /** per column: judged hit times (not misses), sorted */
-  readonly hits: Float64Array[];
+  readonly hits: readonly Float64Array[];
   /** The column's key at `t`: down or not, and when it last went down / up (−∞ if never). */
   key(col: number, t: number): { down: boolean; pressed: number; released: number };
   /** The latest judgement at or before `t` (result: 0 Perfect … 5 Miss). */

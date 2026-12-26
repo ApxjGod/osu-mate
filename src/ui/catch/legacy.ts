@@ -16,8 +16,8 @@
  */
 import { frameAt, preload, tex, TextureChain, type Anim, type LoadedSkin, type TexRef } from "../../lib/skin/skins";
 import { ease, fromBytes, tinted, type Colour } from "../mania/draw";
-import { DEFAULT_COMBO } from "../osu/triangles";
-import { sprite } from "../osu/draw";
+import { DEFAULT_COLOURS as DEFAULT_COMBO } from "../osu/defaults";
+import { sprite } from "../paint";
 import { BANANA, BASE_SIZE, ALLOWED_CATCH_RANGE, DROPLET, FRUIT, TINY } from "./chart";
 import type { CatcherPiece, CatcherState, CatchFrame, CatchPiece, CatchRenderer, ExplosionPiece } from "./playfield";
 import { defaultCatcher, defaultExplosion, defaultPiece, HYPER_RED, type DefaultCatcherTextures } from "./triangles";
@@ -38,7 +38,7 @@ interface Textures {
 }
 
 export class LegacyCatchRenderer implements CatchRenderer {
-  readonly comboColours: Colour[];
+  readonly comboColours: readonly Colour[];
   readonly hyperColour: Colour;
   readonly afterImageColour: Colour;
   private readonly hyperFruitColour: Colour;

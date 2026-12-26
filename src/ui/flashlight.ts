@@ -1,197 +1,124 @@
-/* flashlight.ts — what the visual mods share (MIT, ppy Pty Ltd): the combo autoplay has at a time,
- * when lazer counts it as break time, and the Flashlight mod (ModFlashlight): its size by combo
- * and breaks, moving at osu!stable's speed, and its shader (a black layer with a smoothstep edge
- * around a circle, or a band). */
+/* flashlight.ts: the combo at any time, and the Flashlight mod, whose light gets smaller as that goes up.
+ * Sizes, speeds and the light's soft edge are osu!lazer's (MIT, ppy Pty Ltd). */
+import { firstAfter } from "../lib/sorted";
 import type { ChartData } from "../lib/types";
+import { clamp } from "./tween";
 
-/** BreakPeriod.MIN_BREAK_DURATION; BreakOverlay.BREAK_FADE_DURATION */
-const MIN_BREAK = 650;
-const BREAK_FADE = MIN_BREAK / 2;
-/** DrawableRuleset.GameplayStartTime: two seconds before the first object */
-const LEAD_IN = 2000;
-/** ModFlashlight.FLASHLIGHT_FADE_DURATION */
-const FADE_DURATION = 800;
-
-/** First index whose value is > t. */
-function upper(a: ArrayLike<number>, t: number): number {
-  let lo = 0;
-  let hi = a.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (a[mid] <= t) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
-}
-
-/** The combo over time: the times of every judgement that adds to it, autoplay missing none. */
+/** The combo over a play. */
 export class Combo {
   readonly times: Float64Array;
+  /** what it was after each of them */
+  private readonly counts: Uint32Array;
 
-  constructor(times: number[]) {
-    this.times = Float64Array.from(times).sort();
+  /** `events`: when it goes up (1), stays (0) or breaks (-1) */
+  constructor(events: readonly (readonly [time: number, change: number])[]) {
+    const sorted = [...events].sort(([a], [b]) => a - b);
+    let count = 0;
+    this.times = Float64Array.from(sorted, ([time]) => time);
+    this.counts = Uint32Array.from(sorted, ([, change]) => (count = change < 0 ? 0 : count + change));
+  }
+
+  /** One that only goes up, as autoplay's does. */
+  static perfect(times: readonly number[]): Combo {
+    return new Combo(times.map((time) => [time, 1]));
   }
 
   at(t: number): number {
-    return upper(this.times, t);
-  }
-
-  get first(): number {
-    return this.times.length ? this.times[0] : 0;
-  }
-
-  get last(): number {
-    return this.times.length ? this.times[this.times.length - 1] : 0;
+    return this.counts[firstAfter(this.times, t) - 1] ?? 0;
   }
 }
 
-/** A replay's combo over time: `events` are [time, 1 up / 0 nothing / −1 broken]. */
-export class ComboLine {
-  private readonly times: Float64Array;
-  private readonly values: Uint32Array;
+type Span = [from: number, to: number];
 
-  constructor(events: readonly (readonly [number, number])[]) {
-    const sorted = [...events].sort((a, b) => a[0] - b[0]);
-    this.times = Float64Array.from(sorted.map((e) => e[0]));
-    this.values = new Uint32Array(sorted.length);
-    let c = 0;
-    sorted.forEach(([, d], i) => {
-      c = d > 0 ? c + 1 : d < 0 ? 0 : c;
-      this.values[i] = c;
-    });
-  }
+/** breaks shorter than this don't count, ms; the light starts to get smaller half of it before one ends */
+const SHORTEST_BREAK = 650;
+const EARLY = SHORTEST_BREAK / 2;
+/** this long before the first object the play begins */
+const LEAD_IN = 2000;
 
-  at(t: number): number {
-    const i = upper(this.times, t);
-    return i ? this.values[i - 1] : 0;
-  }
+/** When nothing is played: before the first object, in breaks and after the last one. */
+export function breakPeriods({ breaks }: Pick<ChartData, "breaks">, { times }: Combo): Span[] {
+  const inside: Span[] = [];
+  for (let i = 0; i + 1 < breaks.length; i += 2) if (breaks[i + 1] - breaks[i] >= SHORTEST_BREAK) inside.push([breaks[i], breaks[i + 1] - EARLY]);
+  return [[-Infinity, (times[0] ?? 0) - LEAD_IN], ...inside, [times[times.length - 1] ?? 0, Infinity]];
 }
 
-/**
- * BreakTracker: lazer's break time, as [start, end) pairs — before gameplay starts, the beatmap's
- * breaks long enough to count (ending a fade early), and once everything is judged.
- */
-export function breakPeriods(d: ChartData, combo: Combo): [number, number][] {
-  const out: [number, number][] = [[-Infinity, combo.first - LEAD_IN]];
-  const b = d.breaks;
-  for (let i = 0; i + 1 < b.length; i += 2) if (b[i + 1] - b[i] >= MIN_BREAK) out.push([b[i], b[i + 1] - BREAK_FADE]);
-  out.push([combo.last, Infinity]);
-  return out;
-}
-
-export const inPeriod = (periods: [number, number][], t: number): boolean => periods.some(([a, b]) => t >= a && t < b);
+export const inPeriod = (spans: readonly Span[], t: number): boolean => spans.some(([from, to]) => from <= t && t < to);
 
 export interface FlashlightSpec {
-  /** DefaultFlashlightSize, in the ruleset's units */
+  /** how far the light reaches at first */
   size: number;
-  /** BreakTimeScale */
+  /** and how many times that in breaks */
   breakScale: number;
-  /** GetComboScaleFor; none: not by combo (osu!mania) */
+  /** how much of it is left at a combo; always all of it if there's none */
   comboScale?: (combo: number) => number;
-  /** osu!stable's animation speed in sizes per ms; none: FLASHLIGHT_FADE_DURATION */
+  /** how many of its sizes it changes by in a ms; without one, every change takes as long */
   speed?: number;
 }
 
-/** ModFlashlight.GetComboScaleFor */
-export const comboScale = (combo: number): number => (combo >= 200 ? 0.625 : combo >= 100 ? 0.8125 : 1);
+/** what a change takes without a speed, ms */
+const CHANGE = 800;
+/** the combos it gets smaller at */
+const SMALLER = [100, 200];
+export const comboScale = (combo: number): number => 1 - 0.1875 * SMALLER.filter((at) => combo >= at).length;
 
-interface Step {
-  time: number;
-  from: number;
-  to: number;
-  duration: number;
-}
-
-/** The flashlight's size over time, worked out once: it moves linearly towards each new size. */
+/** How large the light is over a play: always on its way to the size it should have. */
 export class FlashlightSize {
-  private readonly steps: Step[] = [];
+  private readonly moves: { at: number; from: number; to: number; takes: number }[];
 
-  constructor(spec: FlashlightSpec, combo: Combo, breaks: [number, number][]) {
-    // the size goes back down BREAK_FADE after break time ends (at the break's own end)
-    const big = breaks.map(([a, b]) => [a, b === Infinity ? b : b + BREAK_FADE] as [number, number]);
-    const target = (t: number) => {
-      if (inPeriod(big, t)) return spec.size * spec.breakScale;
-      return spec.size * (spec.comboScale ? spec.comboScale(combo.at(t)) : 1);
-    };
-    const changes = new Set<number>();
-    for (const [a, b] of big) {
-      if (Number.isFinite(a)) changes.add(a);
-      if (Number.isFinite(b)) changes.add(b);
+  constructor({ size, breakScale, comboScale: scale, speed }: FlashlightSpec, combo: Combo, breaks: readonly Span[]) {
+    const large = breaks.map(([from, to]): Span => [from, to + EARLY]);
+    const wanted = (t: number): number => size * (inPeriod(large, t) ? breakScale : (scale?.(combo.at(t)) ?? 1));
+    const smaller = scale ? SMALLER.map((count) => combo.times[count - 1] ?? Infinity) : [];
+    this.moves = [{ at: -Infinity, from: size * breakScale, to: size * breakScale, takes: 0 }];
+    for (const at of [...large.flat(), ...smaller].filter(Number.isFinite).sort((a, b) => a - b)) {
+      const to = wanted(at);
+      if (to === this.moves[this.moves.length - 1].to) continue;
+      const from = this.at(at);
+      this.moves.push({ at, from, to, takes: speed ? Math.abs(to - from) / size / speed : CHANGE });
     }
-    if (spec.comboScale) for (const n of [100, 200]) if (combo.times.length >= n) changes.add(combo.times[n - 1]);
-    let value = spec.size * spec.breakScale;
-    let last: Step = { time: -Infinity, from: value, to: value, duration: 0 };
-    this.steps.push(last);
-    for (const time of [...changes].sort((a, b) => a - b)) {
-      const to = target(time);
-      value = this.valueOf(last, time);
-      if (to === last.to) continue;
-      const duration = spec.speed ? Math.abs(to - value) / spec.size / spec.speed : FADE_DURATION;
-      last = { time, from: value, to, duration };
-      this.steps.push(last);
-    }
-  }
-
-  private valueOf(s: Step, t: number): number {
-    if (!(s.duration > 0) || t >= s.time + s.duration) return s.to;
-    return s.from + ((s.to - s.from) * Math.max(0, t - s.time)) / s.duration;
   }
 
   at(t: number): number {
-    let lo = 0;
-    let hi = this.steps.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (this.steps[mid].time <= t) lo = mid + 1;
-      else hi = mid;
-    }
-    return this.valueOf(this.steps[Math.max(0, lo - 1)], t);
+    const { at, from, to, takes } = this.moves.findLast((move) => move.at <= t) ?? this.moves[0];
+    return t < at + takes ? from + ((to - from) * (t - at)) / takes : to;
   }
 }
 
-const smoothstep = (x: number): number => x * x * (3 - 2 * x);
-const black = (a: number): string => `rgba(0,0,0,${Math.min(1, Math.max(0, a)).toFixed(4)})`;
-/** gradient stops along the smoothstep */
-const STOPS = 12;
+// ── drawing it ───────────────────────────────────────────────────────────────
 
-/**
- * The circular flashlight (sh_CircularFlashlight): black outside a circle of `radius`, fading in
- * with a smoothstep out to radius × `smoothness`; `dim` darkens what's inside too (osu!: while a
- * slider is held). In the canvas's pixels; covers the whole canvas.
- */
-export function drawCircleLight(ctx: CanvasRenderingContext2D, w: number, h: number, x: number, y: number, radius: number, smoothness: number, dim = 0): void {
-  const outer = Math.max(1, radius * smoothness);
-  const inner = Math.max(0, Math.min(1, radius / outer));
-  const g = ctx.createRadialGradient(x, y, 0, x, y, outer);
-  g.addColorStop(0, black(dim));
-  g.addColorStop(inner, black(dim));
-  for (let k = 1; k <= STOPS; k++) {
-    const s = smoothstep(k / STOPS);
-    g.addColorStop(inner + ((1 - inner) * k) / STOPS, black(s + (1 - s) * dim));
-  }
+/** how finely the soft edge is drawn */
+const EDGE = 12;
+const soft = (x: number): number => x * x * (3 - 2 * x);
+const shade = (dark: number): string => `rgba(0,0,0,${clamp(dark).toFixed(4)})`;
+
+function cover(ctx: CanvasRenderingContext2D, width: number, height: number, fill: CanvasGradient): void {
   ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, w, h);
+  ctx.resetTransform();
+  ctx.fillStyle = fill;
+  ctx.fillRect(0, 0, width, height);
   ctx.restore();
 }
 
-/** The rectangular flashlight (sh_RectangularFlashlight) as osu!mania has it: a band `half` either
- * side of `y`, across the whole width, its edges fading out to `half` × `smoothness`. */
-export function drawBandLight(ctx: CanvasRenderingContext2D, w: number, h: number, y: number, half: number, smoothness: number): void {
-  const outer = Math.max(1, half * smoothness);
-  const g = ctx.createLinearGradient(0, y - outer, 0, y + outer);
-  const inner = half / outer;
-  for (let k = 0; k <= STOPS; k++) {
-    const d = inner + ((1 - inner) * k) / STOPS;
-    const a = black(smoothstep(k / STOPS));
-    g.addColorStop((1 - d) / 2, a);
-    g.addColorStop((1 + d) / 2, a);
+/** Black all over a canvas but for a circle of light; `soften`: how many radii out it's all black. `dim`: how
+ * dark the light itself is. In the canvas's own pixels. */
+export function drawCircleLight(ctx: CanvasRenderingContext2D, width: number, height: number, x: number, y: number, radius: number, soften: number, dim = 0): void {
+  const end = Math.max(1, radius * soften);
+  const lit = clamp(radius / end);
+  const fill = ctx.createRadialGradient(x, y, 0, x, y, end);
+  fill.addColorStop(0, shade(dim));
+  for (let i = 0; i <= EDGE; i++) fill.addColorStop(lit + ((1 - lit) * i) / EDGE, shade(dim + (1 - dim) * soft(i / EDGE)));
+  cover(ctx, width, height, fill);
+}
+
+/** The same with a band of light across, `half` as high as it is each way from `y`. */
+export function drawBandLight(ctx: CanvasRenderingContext2D, width: number, height: number, y: number, half: number, soften: number): void {
+  const end = Math.max(1, half * soften);
+  const lit = half / end;
+  const fill = ctx.createLinearGradient(0, y - end, 0, y + end);
+  for (let i = 0; i <= EDGE; i++) {
+    const away = (lit + ((1 - lit) * i) / EDGE) / 2;
+    for (const at of [0.5 - away, 0.5 + away]) fill.addColorStop(at, shade(soft(i / EDGE)));
   }
-  g.addColorStop(0.5, black(0));
-  ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, w, h);
-  ctx.restore();
+  cover(ctx, width, height, fill);
 }

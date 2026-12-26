@@ -121,7 +121,7 @@ export interface ExplosionPiece {
 
 export interface CatchRenderer {
   /** the skin's combo colours (the beatmap's own win) */
-  readonly comboColours: Colour[];
+  readonly comboColours: readonly Colour[];
   /** CatchSkinColour.HyperDash and HyperDashAfterImage */
   readonly hyperColour: Colour;
   readonly afterImageColour: Colour;
@@ -170,7 +170,7 @@ export class CatchPlayfield {
     const ch = this.chart;
     const times: number[] = [];
     for (let i = 0; i < ch.n; i++) if (ch.kind[i] === FRUIT || ch.kind[i] === DROPLET) times.push(ch.time[i]);
-    return (this.comboCache = new Combo(times));
+    return (this.comboCache = Combo.perfect(times));
   }
 
   /** PalpableCatchHitObject.GetComboColour (IndexInBeatmap + 1); bananas have their own. */

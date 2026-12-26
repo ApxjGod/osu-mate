@@ -1,31 +1,129 @@
-/* replay.ts — an osu!mania replay judged the way lazer judges it (MIT, ppy Pty Ltd), for the
- * playfield: which key was down when, every note's and hold's result, the hit errors, the
- * accuracy as it goes.
- *
- *  - Hit windows: ManiaHitWindows. Each window from OD (lazer's DifficultyRange, or the classic
- *    ones with Classic), times the rate (they stay the same in real time) and over 1.4 with
- *    Hard Rock (times it with Easy), floored, plus half a millisecond.
- *  - Notes in a column are judged in order. A press inside the miss window judges the next one
- *    (Perfect … Meh by its distance, Miss when early past Meh); a note left alone past the Meh
- *    window is missed.
- *  - Holds (DrawableHoldNote): the press judges the head and starts holding; a press after a
- *    missed head still holds, until the tail's time. Letting go judges the tail by its distance
- *    from the end over 1.5 (TailNote's release lenience); too early for that it's a hold break,
- *    and the hold can be pressed again. A tail not let go by its Meh window (×1.5) is missed. A
- *    tail after a missed head or a break is Meh at best.
- *  - Accuracy: Perfect 305, Great 300, Good 200, Ok 100, Meh 50, of 305 per head, note and tail.
- */
+/* replay.ts: what looking at a play afterwards has in common in all four rulesets (what each press was
+ * worth, and how it stood at any time), and osu!mania's own judging. It goes by osu!lazer's rules
+ * (MIT, ppy Pty Ltd), so a replay comes out here as it did in the game. */
+import { firstAfter } from "./sorted";
 
-/** lazer's results, best first; the index is the result */
+/** From best to worst; a result is its place here. */
 export const RESULTS = ["perfect", "great", "good", "ok", "meh", "miss"] as const;
 export type Result = 0 | 1 | 2 | 3 | 4 | 5;
+export const PERFECT: Result = 0;
+export const GREAT: Result = 1;
+export const GOOD: Result = 2;
+export const OK: Result = 3;
+export const MEH: Result = 4;
 export const MISS: Result = 5;
-const MEH: Result = 4;
-const SCORE = [305, 300, 200, 100, 50, 0];
-/** TailNote.RELEASE_WINDOW_LENIENCE */
-const LENIENCE = 1.5;
 
-const RANGES: [number, number, number][] = [
+export interface Judgement {
+  /** song time, ms */
+  time: number;
+  result: Result;
+  /** ms too early (less than 0) or too late; NaN if nothing was pressed */
+  offset: number;
+  /** osu!mania's column; what kind of object it is in the others */
+  col: number;
+  /** which of the chart's objects */
+  obj: number;
+  /** the end of a hold */
+  tail: boolean;
+}
+
+/** What counts for the accuracy besides the judgements, such as a slider's ticks. */
+export interface Extra {
+  time: number;
+  got: number;
+  of: number;
+}
+
+export interface Standing {
+  /** how often each result came up */
+  counts: number[];
+  /** 0 to 1 */
+  accuracy: number;
+  judged: number;
+}
+
+// ── difficulty ───────────────────────────────────────────────────────────────
+
+/** osu!'s way to turn a difficulty setting into something: its value at 0, 5 and 10. */
+export type Scale = readonly [at0: number, at5: number, at10: number];
+export const scaled = (setting: number, [at0, at5, at10]: Scale): number => at5 + ((setting - 5) / 5) * (setting > 5 ? at10 - at5 : at5 - at0);
+
+/** How far off a press can be for each result, best first. */
+export const hitWindows = (od: number, scales: readonly Scale[]): number[] => scales.map((scale) => Math.floor(scaled(od, scale)) - 0.5);
+
+/** The overall difficulty a play had with its mods. */
+export function playedOd(od: number, mods: readonly string[]): number {
+  if (mods.includes("HR")) return Math.min(10, od * 1.4);
+  return mods.includes("EZ") ? od / 2 : od;
+}
+
+/** Mods that change more than the app knows how to follow, by ruleset. */
+const TOO_DIFFERENT: readonly string[] = [
+  "RD RX AP SO CL DA TP MG RP DP TR WG BR SG AL ST AS WU WD",
+  "RD SW SR SG",
+  "RX AP FF FR MF NS MG WU WD AS DA SG",
+  "RD IN NR CS DS 1K 2K 3K 4K 5K 6K 7K 8K 9K 10K",
+];
+/** Whether a replay with these mods can be shown as it was. */
+export function canReplay(mode: number | undefined, mods: readonly string[]): boolean {
+  const known = TOO_DIFFERENT[mode ?? -1]?.split(" ") ?? [];
+  return !mods.some((mod) => known.includes(mod));
+}
+
+// ── how it stood ─────────────────────────────────────────────────────────────
+
+const byTime = (a: Judgement, b: Judgement): number => a.time - b.time || a.obj - b.obj;
+
+/** A play, judged. */
+export abstract class Judged {
+  /** in the order they happened */
+  readonly judgements: readonly Judgement[];
+  /** the results this ruleset has, best first */
+  abstract readonly results: readonly Result[];
+  /** how far off each of them can be; none if it isn't about timing */
+  abstract readonly windows: readonly number[];
+  /** what a ruleset calls some of them instead */
+  readonly names: Partial<Record<Result, string>> = {};
+  /** when each result came up */
+  private readonly when: readonly Float64Array[];
+  private readonly extraTimes: Float64Array;
+  /** what the extras came to after each */
+  private readonly extraSums: { got: number; of: number }[] = [{ got: 0, of: 0 }];
+  private readonly best: number;
+
+  /** `worth`: of each result, for the accuracy */
+  protected constructor(judgements: Judgement[], private readonly worth: Partial<Record<Result, number>>, extras: Extra[] = []) {
+    this.judgements = judgements.sort(byTime);
+    this.when = RESULTS.map((_, result) => Float64Array.from(judgements.filter((j) => j.result === result), (j) => j.time));
+    this.best = Math.max(...Object.values(worth));
+    extras.sort((a, b) => a.time - b.time);
+    this.extraTimes = Float64Array.from(extras, (extra) => extra.time);
+    for (const [i, { got, of }] of extras.entries()) {
+      const before = this.extraSums[i];
+      this.extraSums.push({ got: before.got + got, of: before.of + of });
+    }
+  }
+
+  /** How it stood at this time. */
+  stats(t: number): Standing {
+    const counts = this.when.map((times) => firstAfter(times, t));
+    const judged = counts.reduce((sum, count) => sum + count, 0);
+    const extra = this.extraSums[firstAfter(this.extraTimes, t)];
+    const got = counts.reduce((sum, count, result) => sum + count * (this.worth[result as Result] ?? 0), extra.got);
+    const of = judged * this.best + extra.of;
+    return { counts, accuracy: of ? got / of : 1, judged };
+  }
+
+  /** The timing results with how far off they can be, the loosest first. */
+  barWindows(): [Result, number][] {
+    const timed = this.results.filter((result) => result !== MISS);
+    return this.windows.slice(0, timed.length).map((window, i): [Result, number] => [timed[i], window]).reverse();
+  }
+}
+
+// ── osu!mania ────────────────────────────────────────────────────────────────
+
+const MANIA: readonly Scale[] = [
   [22.4, 19.4, 13.9],
   [64, 49, 34],
   [97, 82, 67],
@@ -33,328 +131,205 @@ const RANGES: [number, number, number][] = [
   [151, 136, 121],
   [188, 173, 158],
 ];
+/** osu!stable's, at an overall difficulty of 10; all but the first get 3 ms for each point less */
+const CLASSIC = [16, 34, 67, 97, 121, 158];
+/** a hold's end is judged this much more kindly */
+const LENIENT = 1.5;
 
-/** IBeatmapDifficultyInfo.DifficultyRange: the value at OD 0, 5 and 10, in between on a line */
-function range(od: number, [min, mid, max]: [number, number, number]): number {
-  if (od > 5) return mid + ((max - mid) * (od - 5)) / 5;
-  if (od < 5) return mid + ((mid - min) * (od - 5)) / 5;
-  return mid;
+/** From Perfect to Miss, in ms of the song. */
+export function maniaWindows(od: number, mods: readonly string[], rate: number): number[] {
+  const wider = rate / (mods.includes("HR") ? 1.4 : mods.includes("EZ") ? 1 / 1.4 : 1);
+  const easier = 3 * Math.min(10, Math.max(0, 10 - od));
+  const windows = mods.includes("CL") ? CLASSIC.map((ms, i) => (i ? ms + easier : ms)) : MANIA.map((scale) => scaled(od, scale));
+  return windows.map((ms) => Math.floor(ms * wider) + 0.5);
 }
 
-/** ManiaHitWindows for an OD and the score's mods (acronyms) at a rate: Perfect … Miss, ms of song. */
-export function maniaWindows(od: number, mods: string[], rate: number): number[] {
-  const difficulty = mods.includes("HR") ? 1.4 : mods.includes("EZ") ? 1 / 1.4 : 1;
-  const total = rate / difficulty;
-  const w = (v: number) => Math.floor(v * total) + 0.5;
-  if (mods.includes("CL")) {
-    const inv = Math.min(10, Math.max(0, 10 - od));
-    return [16, 34 + 3 * inv, 67 + 3 * inv, 97 + 3 * inv, 121 + 3 * inv, 158 + 3 * inv].map(w);
-  }
-  return RANGES.map((r) => w(range(od, r)));
+/** The notes (time, column, length) as they were played: with Hold Off, holds are notes. */
+export function playedNotes(notes: ArrayLike<number>, mods: readonly string[]): ArrayLike<number> {
+  return mods.includes("HO") ? Float64Array.from(notes, (v, i) => (i % 3 === 2 ? 0 : v)) : notes;
 }
 
-/** Mods that change the chart in ways osu!mate doesn't replay (column shuffles, other key counts, …). */
-const UNREPLAYED = new Set(["RD", "IN", "NR", "CS", "DS", "1K", "2K", "3K", "4K", "5K", "6K", "7K", "8K", "9K", "10K"]);
-
-/** The mods of a score that keep it from being replayed here (empty: it can be). */
-export function unreplayed(mods: string[]): string[] {
-  return mods.filter((m) => UNREPLAYED.has(m));
+interface Note {
+  id: number;
+  start: number;
+  end: number;
 }
 
-/** The chart's notes as the score played them: Hold Off (ManiaModHoldOff) turns holds into notes. */
-export function playedNotes(notes: ArrayLike<number>, mods: string[]): ArrayLike<number> {
-  if (!mods.includes("HO")) return notes;
-  const out = Float64Array.from(notes);
-  for (let i = 2; i < out.length; i += 3) out[i] = 0;
-  return out;
-}
-
-/** HitWindows.ResultFor: the best result whose window holds the offset, or -1 */
-function resultFor(windows: number[], offset: number): Result | -1 {
-  const a = Math.abs(offset);
-  for (let r = 0; r < windows.length; r++) if (a <= windows[r]) return r as Result;
-  return -1;
-}
-
-export interface Judgement {
-  /** when it was judged, song ms */
-  time: number;
-  result: Result;
-  /** how early (−) or late (+), ms of song; NaN when nothing was pressed */
-  offset: number;
-  col: number;
-  /** the object (index into the chart's notes / 3) */
-  obj: number;
-  tail: boolean;
-}
-
-/** Something else that counts towards the accuracy (osu!'s slider ticks and ends). */
-export interface AccuracyPart {
-  time: number;
-  score: number;
-  max: number;
-}
-
-/** The running counts and accuracy of a replay's judgements (sorted by time). */
-export class Tally {
-  private readonly times: Float64Array;
-  private readonly counts: Uint32Array;
-  private readonly scores: Float64Array;
-  private readonly partTimes: Float64Array;
-  private readonly partScores: Float64Array;
-  private readonly partMax: Float64Array;
-
-  /** `score`: each result's base score, `max` the best one's; `parts` (sorted by time) count too */
-  constructor(
-    judgements: readonly Judgement[],
-    private readonly score: readonly number[],
-    private readonly max: number,
-    parts: readonly AccuracyPart[] = [],
-  ) {
-    this.partTimes = Float64Array.from(parts.map((p) => p.time));
-    this.partScores = new Float64Array(parts.length + 1);
-    this.partMax = new Float64Array(parts.length + 1);
-    parts.forEach((p, i) => {
-      this.partScores[i + 1] = this.partScores[i] + p.score;
-      this.partMax[i + 1] = this.partMax[i] + p.max;
-    });
-    this.times = Float64Array.from(judgements.map((j) => j.time));
-    this.counts = new Uint32Array((judgements.length + 1) * 6);
-    this.scores = new Float64Array(judgements.length + 1);
-    judgements.forEach((j, i) => {
-      for (let r = 0; r < 6; r++) this.counts[(i + 1) * 6 + r] = this.counts[i * 6 + r];
-      this.counts[(i + 1) * 6 + j.result]++;
-      this.scores[i + 1] = this.scores[i] + this.score[j.result];
-    });
-  }
-
-  /** How many judgements happened by `t`. */
-  upTo(t: number): number {
-    let lo = 0;
-    let hi = this.times.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (this.times[mid] <= t) lo = mid + 1;
-      else hi = mid;
-    }
-    return lo;
-  }
-
-  /** The counts per result, the accuracy (0–1) and how many were judged, by `t`. */
-  stats(t: number): { counts: number[]; accuracy: number; judged: number } {
-    const i = this.upTo(t);
-    const counts = Array.from(this.counts.subarray(i * 6, i * 6 + 6));
-    const k = upperOf(this.partTimes, t);
-    const max = i * this.max + this.partMax[k];
-    return { counts, accuracy: max ? (this.scores[i] + this.partScores[k]) / max : 1, judged: i };
-  }
-}
-
-/** First index whose value is > t in a sorted array. */
-function upperOf(a: Float64Array, t: number): number {
-  let lo = 0;
-  let hi = a.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (a[mid] <= t) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
-}
-
-/**
- * A mania replay, judged: the timeline the playfield draws (keys, hits, what's gone) and the
- * judgements. `notes` is the chart's [time, column, length] per object; `frames` the replay's
- * [time, x, y, buttons] (x: the keys down, bit n for column n).
- */
-export class ManiaReplay {
-  /** per column: [press, release, …] */
-  readonly presses: Float64Array[];
-  /** per column: times of judged hits (not misses), sorted */
-  readonly hits: Float64Array[];
-  readonly allHits: Float64Array;
-  /** every judgement, by time */
-  readonly judgements: Judgement[];
-  /** the results it judges with, best first */
-  readonly results: readonly Result[] = [0, 1, 2, 3, 4, 5];
-  private readonly tally: Tally;
-  /** per object: when it's gone (hit), Infinity when it scrolls on (missed) */
-  private readonly goneAt: Float64Array;
-  /** per object: [from, to] while held, flat */
-  private readonly holding: Map<number, number[]>;
+/** Plays one column: a press or a release is always about the next note that isn't over. */
+class Lane {
+  private next = 0;
+  /** how the start of the hold it's at went */
+  private head: Result | null = null;
+  private letGo = false;
+  private heldSince: number | null = null;
 
   constructor(
-    notes: ArrayLike<number>,
-    keys: number,
-    frames: ArrayLike<number>,
-    readonly windows: number[],
-  ) {
-    const n = notes.length / 3;
-    // the keys: presses and releases per column
-    const presses: number[][] = Array.from({ length: keys }, () => []);
-    let down = 0;
-    for (let i = 0; i < frames.length; i += 4) {
-      const t = frames[i];
-      const now = Math.max(0, Math.round(frames[i + 1])) & ((1 << keys) - 1);
-      const changed = now ^ down;
-      for (let c = 0; c < keys; c++) if (changed & (1 << c)) presses[c].push(t);
-      down = now;
-    }
-    for (const p of presses) if (p.length % 2) p.push(Infinity);
+    private readonly notes: readonly Note[],
+    private readonly windows: readonly number[],
+    private readonly judge: (note: Note, time: number, result: Result, offset: number, tail: boolean) => void,
+    private readonly hold: (note: Note, from: number, to: number) => void,
+  ) {}
 
-    const goneAt = new Float64Array(n).fill(Infinity);
-    const holding = new Map<number, number[]>();
-    const judgements: Judgement[] = [];
-    const judge = (time: number, result: Result, offset: number, col: number, obj: number, tail: boolean) => {
-      judgements.push({ time, result, offset, col, obj, tail });
-      if (result !== MISS) goneAt[obj] = time;
-    };
+  private get note(): Note | undefined {
+    return this.notes[this.next];
+  }
 
-    for (let col = 0; col < keys; col++) {
-      const objs: number[] = [];
-      for (let o = 0; o < n; o++) if (notes[o * 3 + 1] === col) objs.push(o);
-      objs.sort((a, b) => notes[a * 3] - notes[b * 3]);
-      // the one being judged, and its state
-      let k = 0;
-      let headDone = false;
-      let headMissed = false;
-      let broke = false;
-      let held = -1;
-      const W = this.windows;
-      const start = (o: number) => notes[o * 3];
-      const end = (o: number) => notes[o * 3] + notes[o * 3 + 2];
-      const isHold = (o: number) => notes[o * 3 + 2] > 0;
-      const next = () => {
-        k++;
-        headDone = headMissed = broke = false;
-        held = -1;
-      };
-      const stopHolding = (o: number, at: number) => {
-        if (held < 0) return;
-        const list = holding.get(o) ?? [];
-        list.push(held, at);
-        holding.set(o, list);
-        held = -1;
-      };
-      /** judges what's left alone until `until` */
-      const settle = (until: number) => {
-        while (k < objs.length) {
-          const o = objs[k];
-          if (!headDone) {
-            const due = start(o) + W[MEH];
-            if (!(due < until)) return;
-            judge(due, MISS, NaN, col, o, false);
-            headDone = headMissed = true;
-            if (!isHold(o)) next();
-            continue;
-          }
-          const due = end(o) + W[MEH] * LENIENCE;
-          if (!(due < until)) return;
-          stopHolding(o, due);
-          judge(due, MISS, NaN, col, o, true);
-          next();
-        }
-      };
-      const p = presses[col];
-      for (let i = 0; i < p.length; i += 2) {
-        // press
-        const at = p[i];
-        settle(at);
-        if (k < objs.length) {
-          const o = objs[k];
-          if (!headDone) {
-            const r = resultFor(W, at - start(o));
-            if (r >= 0) {
-              headDone = true;
-              headMissed = r === MISS;
-              if (isHold(o)) {
-                judgements.push({ time: at, result: r as Result, offset: at - start(o), col, obj: o, tail: false });
-                held = at;
-              } else {
-                judge(at, r as Result, at - start(o), col, o, false);
-                next();
-              }
-            }
-          } else if (isHold(o) && !(at > end(o) && resultFor(W, (at - end(o)) / LENIENCE) < 0)) held = at;
-        }
-        // release
-        const up = p[i + 1];
-        if (!Number.isFinite(up)) continue;
-        settle(up);
-        if (k < objs.length && held >= 0) {
-          const o = objs[k];
-          stopHolding(o, up);
-          let r = resultFor(W, (up - end(o)) / LENIENCE);
-          if (r >= 0) {
-            if (r !== MISS && (headMissed || broke)) r = MEH;
-            judge(up, r as Result, up - end(o), col, o, true);
-            next();
-          } else broke = true;
-        }
+  private result(offset: number): Result | null {
+    const at = this.windows.findIndex((window) => Math.abs(offset) <= window);
+    return at < 0 ? null : (at as Result);
+  }
+
+  private over(): void {
+    this.next++;
+    this.head = this.heldSince = null;
+    this.letGo = false;
+  }
+
+  private stopHolding(note: Note, t: number): void {
+    if (this.heldSince !== null) this.hold(note, this.heldSince, t);
+    this.heldSince = null;
+  }
+
+  private start(note: Note, t: number, result: Result, offset: number): void {
+    this.judge(note, t, result, offset, false);
+    this.head = result;
+    if (note.end === note.start) this.over();
+  }
+
+  /** Misses whatever should have been played before this time. */
+  pass(t: number): void {
+    for (let note = this.note; note; note = this.note) {
+      const headMissed = this.head === null;
+      const due = headMissed ? note.start + this.windows[MEH] : note.end + this.windows[MEH] * LENIENT;
+      if (due >= t) return;
+      if (headMissed) this.start(note, due, MISS, NaN);
+      else {
+        this.stopHolding(note, due);
+        this.judge(note, due, MISS, NaN, true);
+        this.over();
       }
-      settle(Infinity);
     }
-    judgements.sort((a, b) => a.time - b.time || a.obj - b.obj);
-
-    this.presses = presses.map((x) => Float64Array.from(x));
-    const hits: number[][] = Array.from({ length: keys }, () => []);
-    for (const j of judgements) if (j.result !== MISS) hits[j.col].push(j.time);
-    this.hits = hits.map((h) => Float64Array.from(h));
-    this.allHits = Float64Array.from(judgements.filter((j) => j.result !== MISS).map((j) => j.time));
-    this.judgements = judgements;
-    this.goneAt = goneAt;
-    this.holding = holding;
-    this.tally = new Tally(judgements, SCORE, SCORE[0]);
   }
 
-  /** The windows on the error bar, widest first: [result, window]. */
-  barWindows(): [Result, number][] {
-    return ([4, 3, 2, 1, 0] as Result[]).map((r) => [r, this.windows[r]]);
+  press(t: number): void {
+    this.pass(t);
+    const { note } = this;
+    if (!note) return;
+    if (this.head !== null) {
+      // it was let go, or missed at first: it can be held again until it can't be let go in time
+      if (t <= note.end || this.result((t - note.end) / LENIENT) !== null) this.heldSince = t;
+      return;
+    }
+    const offset = t - note.start;
+    const result = this.result(offset);
+    if (result === null) return;
+    this.start(note, t, result, offset);
+    if (this.note === note) this.heldSince = t;
   }
 
-  /** The column's key at `t`: down or not, and when it last went down / up. */
-  key(col: number, t: number): { down: boolean; pressed: number; released: number } {
-    const p = this.presses[col];
-    let lo = 0;
-    let hi = p.length / 2;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (p[mid * 2] <= t) lo = mid + 1;
-      else hi = mid;
+  release(t: number): void {
+    this.pass(t);
+    const { note } = this;
+    if (!note || this.heldSince === null) return;
+    this.stopHolding(note, t);
+    const result = this.result((t - note.end) / LENIENT);
+    if (result === null) {
+      this.letGo = true;
+      return;
     }
-    const k = lo - 1;
-    if (k < 0) return { down: false, pressed: -Infinity, released: -Infinity };
-    const pressed = p[k * 2];
-    const released = p[k * 2 + 1];
-    return t < released ? { down: true, pressed, released: k > 0 ? p[k * 2 - 1] : -Infinity } : { down: false, pressed, released };
+    const spoiled = this.head === MISS || this.letGo;
+    this.judge(note, t, spoiled && result !== MISS ? MEH : result, t - note.end, true);
+    this.over();
+  }
+}
+
+export interface Key {
+  down: boolean;
+  /** when it last went down and up; -Infinity if it never did */
+  pressed: number;
+  released: number;
+}
+
+/** An osu!mania play. */
+export class ManiaReplay extends Judged {
+  readonly results: readonly Result[] = [PERFECT, GREAT, GOOD, OK, MEH, MISS];
+  /** when each column's key went down and up again, in turns */
+  readonly presses: readonly Float64Array[];
+  /** when something was hit, in each column and in all of them */
+  readonly hits: readonly Float64Array[];
+  readonly allHits: Float64Array;
+  private readonly times: Float64Array;
+  private readonly hitAt: Map<number, number>;
+  private readonly holds: Map<number, [from: number, to: number][]>;
+
+  /** `notes`: time, column, length of each; `frames`: time, keys (a bit each), y, buttons */
+  constructor(notes: ArrayLike<number>, keys: number, frames: ArrayLike<number>, readonly windows: readonly number[]) {
+    const lanes: Note[][] = Array.from({ length: keys }, () => []);
+    for (let id = 0; id * 3 < notes.length; id++) lanes[notes[id * 3 + 1]]?.push({ id, start: notes[id * 3], end: notes[id * 3] + notes[id * 3 + 2] });
+
+    const judgements: Judgement[] = [];
+    const hitAt = new Map<number, number>();
+    const holds = new Map<number, [number, number][]>();
+    const presses = strokes(frames, keys);
+    for (const [col, own] of lanes.entries()) {
+      const lane = new Lane(
+        own.sort((a, b) => a.start - b.start),
+        windows,
+        (note, time, result, offset, tail) => {
+          judgements.push({ time, result, offset, col, obj: note.id, tail });
+          if (result !== MISS && (tail || note.start === note.end)) hitAt.set(note.id, time);
+        },
+        ({ id }, from, to) => holds.set(id, [...(holds.get(id) ?? []), [from, to]]),
+      );
+      for (const [i, t] of presses[col].entries()) {
+        if (i % 2 === 0) lane.press(t);
+        else if (t < Infinity) lane.release(t);
+      }
+      lane.pass(Infinity);
+    }
+    super(judgements, { [PERFECT]: 305, [GREAT]: 300, [GOOD]: 200, [OK]: 100, [MEH]: 50 });
+
+    const hits = this.judgements.filter((j) => j.result !== MISS);
+    this.presses = presses;
+    this.hits = lanes.map((_, col) => Float64Array.from(hits.filter((j) => j.col === col), (j) => j.time));
+    this.allHits = Float64Array.from(hits, (j) => j.time);
+    this.times = Float64Array.from(this.judgements, (j) => j.time);
+    this.hitAt = hitAt;
+    this.holds = holds;
+  }
+
+  key(col: number, t: number): Key {
+    const presses = this.presses[col];
+    const past = firstAfter(presses, t);
+    const down = past % 2 === 1;
+    return { down, pressed: presses[down ? past - 1 : past - 2] ?? -Infinity, released: presses[down ? past - 2 : past - 1] ?? -Infinity };
+  }
+
+  /** The last one by this time. */
+  judgement(t: number): Judgement | null {
+    return this.judgements[firstAfter(this.times, t) - 1] ?? null;
   }
 
   lastHit(t: number): number {
-    const j = this.judgement(t);
-    return j ? j.time : -Infinity;
+    return this.judgement(t)?.time ?? -Infinity;
   }
 
-  /** The latest judgement at or before `t`. */
-  judgement(t: number): { time: number; result: Result } | null {
-    const i = this.tally.upTo(t);
-    return i > 0 ? this.judgements[i - 1] : null;
+  /** When a note is done and can go; Infinity if it was missed and stays. */
+  gone(note: number): number {
+    return this.hitAt.get(note) ?? Infinity;
   }
 
-  /** When the object is gone from the playfield (hit), Infinity while it scrolls on. */
-  gone(obj: number): number {
-    return this.goneAt[obj];
+  held(note: number, t: number): boolean {
+    return this.holds.get(note)?.some(([from, to]) => from <= t && t < to) ?? false;
   }
+}
 
-  /** Whether a hold is held at `t`. */
-  held(obj: number, t: number): boolean {
-    const h = this.holding.get(obj);
-    if (!h) return false;
-    for (let i = 0; i < h.length; i += 2) if (t >= h[i] && t < h[i + 1]) return true;
-    return false;
+/** When each key went down and up again; the last one never does if it's still down at the end. */
+function strokes(frames: ArrayLike<number>, keys: number): Float64Array[] {
+  const changes: number[][] = Array.from({ length: keys }, () => []);
+  for (let i = 0; i < frames.length; i += 4) {
+    const down = Math.max(0, Math.round(frames[i + 1]));
+    for (const [key, times] of changes.entries()) if (((down >> key) & 1) !== times.length % 2) times.push(frames[i]);
   }
-
-  /** The counts per result, the accuracy (0–1) and how many were judged, by `t`. */
-  stats(t: number): { counts: number[]; accuracy: number; judged: number } {
-    return this.tally.stats(t);
-  }
+  return changes.map((times) => Float64Array.from(times.length % 2 ? [...times, Infinity] : times));
 }

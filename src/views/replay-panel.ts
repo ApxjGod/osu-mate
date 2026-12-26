@@ -14,18 +14,19 @@
 import { api, asApiError } from "../lib/api";
 import { hitsounds } from "../lib/hitsounds";
 import { date, esc, fixed, num, pct } from "../lib/format";
-import { maniaWindows, ManiaReplay, MISS, playedNotes, unreplayed } from "../lib/replay";
-import { CatchReplay, catchUnreplayed } from "../lib/catch-replay";
-import { OsuReplay, osuOd, osuUnreplayed } from "../lib/osu-replay";
-import { TaikoReplay, taikoOd, taikoUnreplayed } from "../lib/taiko-replay";
+import { canReplay, ManiaReplay, maniaWindows, MISS, playedNotes, playedOd } from "../lib/replay";
+import { CatchReplay } from "../lib/catch-replay";
+import { OsuReplay } from "../lib/osu-replay";
+import { TaikoReplay } from "../lib/taiko-replay";
 import { store } from "../lib/store";
 import type { ChartData, OnlineReplayEntry, ReplayEntry } from "../lib/types";
 import type { Mod } from "../lib/mods";
 import { player } from "../player";
 import { openMenu, toast, type MenuEntry } from "../ui/controls";
 import { icon } from "../ui/icons";
-import { ComboLine } from "../ui/flashlight";
+import { Combo } from "../ui/flashlight";
 import { fitCanvas } from "../ui/playfield";
+import { RESULT_LOOK } from "../ui/results";
 import { CatchPlayfield } from "../ui/catch/playfield";
 import { ManiaPlayfield } from "../ui/mania/playfield";
 import { OsuPlayfield } from "../ui/osu/playfield";
@@ -38,9 +39,6 @@ const OSU = 0;
 const TAIKO = 1;
 const CATCH = 2;
 const MANIA = 3;
-const NAMES = ["Perfect", "Great", "Good", "Ok", "Meh", "Miss"];
-/** OsuColour.ForHitResult */
-const COLOURS = ["#99eeff", "#66ccff", "#b3d944", "#88b300", "#ffcc22", "#ed1121"];
 /** how long a hit stays on the error bar, real ms */
 const TICK_LIFE = 3000;
 /** a miss is jumped to this much before it, song ms */
@@ -65,13 +63,13 @@ export class ReplayPanel {
   private playing: Playing | null = null;
   private replay: ManiaReplay | TaikoReplay | OsuReplay | CatchReplay | null = null;
   /** the replay's combo (misses break it) */
-  private combo: ComboLine | null = null;
+  private combo: Combo | null = null;
   private misses: number[] = [];
   /** last text per field, so frames only touch the DOM on changes */
   private shown = new Map<string, string>();
   private job = 0;
   /** another replay on top of this one: its cursor, and how it stands (osu! only) */
-  private ghost: { entry: Entry; frames: number[]; replay: OsuReplay | null; combo: ComboLine | null } | null = null;
+  private ghost: { entry: Entry; frames: number[]; replay: OsuReplay | null; combo: Combo | null } | null = null;
   /** a replay to start once its difficulty's chart is in */
   private asked: { mapId: string; entry: Entry } | null = null;
 
@@ -148,7 +146,7 @@ export class ReplayPanel {
     this.set("acc-sub", s.judged ? t("{n} judged", { n: num(s.judged) }) : t("nothing judged yet"));
     this.set(
       "counts",
-      r.results.map((i) => `<span style="--c:${COLOURS[i]}"><i>${("names" in r ? r.names[i] : undefined) ?? NAMES[i]}</i><b>${num(s.counts[i])}</b></span>`).join(""),
+      r.results.map((i) => `<span style="--c:${RESULT_LOOK[i].colour}"><i>${r.names[i] ?? RESULT_LOOK[i].name}</i><b>${num(s.counts[i])}</b></span>`).join(""),
       true,
     );
     const before = this.misses.filter((m) => m <= time).length;
@@ -249,7 +247,7 @@ export class ReplayPanel {
   /** Whether a score's mods keep it from being replayed here. */
   private blocked(mods: string[]): boolean {
     const mode = this.data?.mode;
-    return (mode === OSU ? osuUnreplayed(mods) : mode === TAIKO ? taikoUnreplayed(mods) : mode === CATCH ? catchUnreplayed(mods) : unreplayed(mods)).length > 0;
+    return !canReplay(mode, mods);
   }
 
   /** The player's scores on osu! for this difficulty, then the menu again. */
@@ -302,9 +300,9 @@ export class ReplayPanel {
     field.setGhost(frames);
     // judged only on the same circles: Hard Rock, Easy and Mirror make others
     if (map && !["HR", "EZ", "MR", "DA"].some((m) => has(own, m) !== has(g.entry.mods, m))) {
-      const r = new OsuReplay(field.chart, g.frames, osuOd(map.od, g.entry.mods), g.entry.rate ?? 1);
+      const r = new OsuReplay(field.chart, g.frames, playedOd(map.od, g.entry.mods), g.entry.rate ?? 1);
       g.replay = r;
-      g.combo = new ComboLine([...r.judgements.map((j): [number, number] => [j.time, j.result === MISS ? -1 : 1]), ...r.nestedCombo]);
+      g.combo = new Combo([...r.judgements.map((j): [number, number] => [j.time, j.result === MISS ? -1 : 1]), ...r.nestedCombo]);
     }
     this.kick();
   }
@@ -355,7 +353,7 @@ export class ReplayPanel {
     } else if (field instanceof TaikoPlayfield && d.taiko) {
       const objects = d.taiko.objects;
       objTime = (o) => objects[o * 5];
-      const replay = new TaikoReplay(d.taiko, p.frames, taikoOd(map.od, p.entry.mods), p.entry.mods);
+      const replay = new TaikoReplay(d.taiko, p.frames, playedOd(map.od, p.entry.mods), p.entry.mods);
       field.setPlay(replay);
       this.replay = replay;
     } else if (field instanceof CatchPlayfield && d.catch) {
@@ -368,7 +366,7 @@ export class ReplayPanel {
       const chart = field.chart;
       objTime = (o) => chart.time[o];
       // the playfield's chart has the score's Easy / Hard Rock / Mirror built in
-      const replay = new OsuReplay(field.chart, p.frames, osuOd(map.od, p.entry.mods), p.entry.rate ?? 1);
+      const replay = new OsuReplay(field.chart, p.frames, playedOd(map.od, p.entry.mods), p.entry.rate ?? 1);
       field.setPlay(replay);
       this.replay = replay;
     } else return;
@@ -381,9 +379,9 @@ export class ReplayPanel {
       hits.push(objTime(j.obj), !Number.isNaN(j.offset) ? j.time : j.result === MISS ? NaN : objTime(j.obj));
     }
     hitsounds.setPlay(hits);
-    const events: [number, number][] = this.replay.judgements.map((j) => [j.time, j.result === MISS ? -1 : 1]);
+    const events: (readonly [number, number])[] = this.replay.judgements.map((j) => [j.time, j.result === MISS ? -1 : 1]);
     if (this.replay instanceof OsuReplay) events.push(...this.replay.nestedCombo);
-    this.combo = new ComboLine(events);
+    this.combo = new Combo(events);
     this.shown.clear();
     if (this.ghost) this.setGhost(this.ghost);
     this.renderMarks();
@@ -453,7 +451,7 @@ export class ReplayPanel {
     const x = (off: number) => mid + (Math.max(-edge, Math.min(edge, off)) / edge) * (mid - 2);
     // the windows, widest first
     for (const [result, window] of windows) {
-      ctx.fillStyle = COLOURS[result];
+      ctx.fillStyle = RESULT_LOOK[result].colour;
       ctx.globalAlpha = 0.22;
       const half = (window / edge) * (mid - 2);
       ctx.fillRect(mid - half, h / 2 - 2, half * 2, 4);
@@ -472,7 +470,7 @@ export class ReplayPanel {
       const j = js[i];
       if (j.tail || !Number.isFinite(j.offset) || j.result === MISS) continue;
       ctx.globalAlpha = 1 - (time - j.time) / life;
-      ctx.fillStyle = COLOURS[j.result];
+      ctx.fillStyle = RESULT_LOOK[j.result].colour;
       ctx.fillRect(x(j.offset) - 1, 4, 2, h - 8);
       sum += j.offset;
       n++;

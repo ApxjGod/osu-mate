@@ -12,7 +12,7 @@
 import { still } from "../still";
 import { preload, tex, type TexRef } from "../../lib/skin/skins";
 import { css, darken, ease, mix, opacity, WHITE, type Colour } from "../mania/draw";
-import { DEFAULT_COMBO } from "../osu/triangles";
+import { DEFAULT_COLOURS as DEFAULT_COMBO } from "../osu/defaults";
 import { BANANA, BASE_SIZE, DROPLET, FRUIT, nextSingle, OBJECT_RADIUS, TINY } from "./chart";
 import type { CatcherPiece, CatcherState, CatchFrame, CatchPiece, CatchRenderer, ExplosionPiece } from "./playfield";
 import { tinted } from "../mania/draw";

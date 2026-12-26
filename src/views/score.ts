@@ -6,6 +6,7 @@
  *
  * The play comes from the replay lazer saved (src-tauri/src/live.rs); it's judged here the way
  * lazer judges it (lib/score-review), on the difficulty as the library has it. */
+import { RESULT_LOOK } from "../ui/results";
 import { api, asApiError, thumbUrl } from "../lib/api";
 import { duration, esc, fixed, num, pct, rankInfo, relativeTime, srChip } from "../lib/format";
 import { isBest, playMods, rankNumber, sessionStart } from "../lib/live";
@@ -38,8 +39,6 @@ const COLOURS: Record<string, string> = {
   large_tick_hit: "#66ccff", small_tick_hit: "#88b300", slider_tail_hit: "#66ccff",
 };
 /** the results as lib/replay numbers them */
-const JUDGED_NAMES = ["Perfect", "Great", "Good", "Ok", "Meh", "Miss"];
-const JUDGED_COLOURS = ["#99eeff", "#66ccff", "#b3d944", "#88b300", "#ffcc22", "#ed1121"];
 /** the judgements shown, in order, per ruleset */
 const SHOWN: Record<number, string[]> = {
   0: ["great", "ok", "meh", "miss"],
@@ -298,7 +297,7 @@ export class ScoreView {
     const r = this.rv?.replay;
     if (r && !Object.values(p.statistics).some((n) => n > 0)) {
       return r.results
-        .map((i) => `<span class="score-count" style="--c:${JUDGED_COLOURS[i]}"><i>${("names" in r ? r.names[i] : undefined) ?? JUDGED_NAMES[i]}</i><b class="num">${num(this.rv!.counts[i])}</b></span>`)
+        .map((i) => `<span class="score-count" style="--c:${RESULT_LOOK[i].colour}"><i>${r.names[i] ?? RESULT_LOOK[i].name}</i><b class="num">${num(this.rv!.counts[i])}</b></span>`)
         .join("");
     }
     return shown

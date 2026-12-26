@@ -15,8 +15,8 @@ import { player } from "../player";
 import { closeAnimated, toast } from "../ui/controls";
 import { icon } from "../ui/icons";
 import { getSkin, openPage, skinButton, skinPage } from "../ui/skin-get";
+import { loadOsuSkin } from "../ui/osu/load";
 import { OsuPlayfield } from "../ui/osu/playfield";
-import { createOsuRenderer } from "../ui/osu/renderers";
 
 export interface CommunitySkin {
   slug: string;
@@ -274,9 +274,9 @@ class SkinTryout {
     const job = ++this.fieldJob;
     const mapId = store.snap!.maps[this.mapIdx].id;
     try {
-      const renderer = await createOsuRenderer(skin, this.list, data);
+      const renderer = await loadOsuSkin(skin, this.list, data);
       if (job !== this.fieldJob || this.closed || this.skin !== skin) return;
-      if (this.field?.data === data) this.field.setRenderer(renderer);
+      if (this.field?.data === data) this.field.setSkin(renderer);
       else this.field = new OsuPlayfield(this.$<HTMLCanvasElement>("canvas"), data, renderer);
       this.note("");
       hitsounds.setActive(true);

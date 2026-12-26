@@ -1,157 +1,118 @@
-/* glow.ts — glows (lazer's EdgeEffect: a blurred copy of a shape under it) from a cache.
- *
- * A canvas shadow blurs again on every draw. For a playfield that's hundreds of blurs a second,
- * which WebKitGTK (Linux) does on the processor: a few frames a second. Here each glow is rendered
- * once, with the same shadow, into a small offscreen canvas, and after that only drawn, stretched
- * to the shape — the way lazer draws its glows as textures. Sizes are rounded to 4 % steps for the
- * cache (a glow that much wider or narrower looks the same), colours to 1/32. */
-import type { Colour } from "./mania/draw";
+/* glow.ts: light around things. A canvas can blur a shadow, but it does so anew for every one it draws,
+ * and on Linux that's slow. So each glow is blurred once on a small canvas of its own and only stretched
+ * into place after that; sizes a few percent apart share one. */
+import { firstOut } from "./keep";
+import { clamp } from "./tween";
+import type { Canvas, Colour } from "./paint";
 import { still } from "./still";
 
-/** a shape: a box with rounded corners (a circle when r = w / 2 = h / 2), filled or outlined */
-interface Shape {
-  w: number;
-  h: number;
-  r: number;
-  /** outline width; 0: filled */
-  stroke: number;
+/** a canvas's shadow reaches this many times its blur */
+const REACH = 1.5;
+/** how many glows are kept, and how large one gets in pixels */
+const KEPT = 300;
+const LARGEST = 256;
+/** sizes within 4% of each other look alike, and so do 32 shades of a colour */
+const ALIKE = Math.log(1.04);
+const SHADES = 32;
+/** where the thing itself is drawn, so only its shadow is seen */
+const AWAY = 100_000;
+
+const step = (size: number): number => (size > 0 ? Math.round(Math.log(size) / ALIKE) : -Infinity);
+const sizeOf = (at: number): number => Math.exp(at * ALIKE);
+
+export interface GlowKind {
+  /** around a line this wide instead of the whole thing */
+  stroke?: number;
+  /** only outside of it */
+  hollow?: boolean;
 }
 
-/** a rendered glow: the shape was `w` × `h` device pixels, the picture reaches `margin` past it */
-interface Rendered {
-  canvas: HTMLCanvasElement;
-  w: number;
-  h: number;
+interface Glow {
+  picture: HTMLCanvasElement;
+  /** what it's around, in pixels, and how far it goes beyond that */
+  width: number;
+  height: number;
   margin: number;
 }
 
-const cache = new Map<string, Rendered>();
-const MAX = 300;
-/** the largest side of a cached glow, pixels */
-const LIMIT = 256;
+const glows = new Map<string, Glow>();
 
-const STEP = Math.log(1.04);
-const q = (v: number) => (v > 0 ? Math.round(Math.log(v) / STEP) : -999);
-const back = (k: number) => (k === -999 ? 0 : Math.exp(k * STEP));
-const qc = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 32);
-
-/** The current transform's scale (device pixels per unit). */
-function scaleOf(ctx: CanvasRenderingContext2D): number {
-  const m = ctx.getTransform();
-  return Math.hypot(m.a, m.b) || 1;
+/** Canvas pixels for each unit the canvas is drawn in right now. */
+export function pixelsPer(ctx: Canvas): number {
+  const { a, b } = ctx.getTransform();
+  return Math.hypot(a, b) || 1;
 }
 
-/** The glow of shape `s` (device pixels), shadow blur `blur`, in `colour` at full strength. */
-function render(s: Shape, blur: number, hollow: boolean, colour: Colour): Rendered {
-  // a canvas shadow reaches about 1.5 × its blur
-  const margin = blur * 1.5 + s.stroke;
-  const W = s.w + margin * 2;
-  const H = s.h + margin * 2;
-  // big glows are kept smaller than they're shown: a blur loses nothing by it
-  const k = Math.min(1, LIMIT / Math.max(W, H));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.ceil(W * k));
-  canvas.height = Math.max(1, Math.ceil(H * k));
-  const ctx = canvas.getContext("2d")!;
-  ctx.setTransform(k, 0, 0, k, 0, 0);
-  const path = (dx: number) => {
+function make([width, height, round, blur, stroke]: number[], hollow: boolean, colour: string): Glow {
+  const margin = blur * REACH + stroke;
+  const [across, down] = [width + margin * 2, height + margin * 2];
+  // nobody sees that a large blur has fewer pixels
+  const scale = Math.min(1, LARGEST / Math.max(across, down));
+  const picture = document.createElement("canvas");
+  picture.width = Math.max(1, Math.ceil(across * scale));
+  picture.height = Math.max(1, Math.ceil(down * scale));
+  const ctx = picture.getContext("2d")!;
+  ctx.scale(scale, scale);
+  const outline = (x: number): void => {
     ctx.beginPath();
-    ctx.roundRect(margin + dx, margin, s.w, s.h, Math.max(0, Math.min(s.r, s.w / 2, s.h / 2)));
+    ctx.roundRect(x, margin, width, height, Math.min(round, width / 2, height / 2));
   };
-  // the shape far off; only its shadow lands here (shadow offsets ignore the transform)
-  const away = 100000;
   ctx.save();
-  ctx.shadowColor = `rgb(${colour.slice(0, 3).map((c) => Math.round(c * 255)).join(",")})`;
-  ctx.shadowBlur = blur * k;
-  ctx.shadowOffsetX = away * k;
-  path(-away);
-  if (s.stroke > 0) {
-    ctx.lineWidth = s.stroke;
-    ctx.strokeStyle = "#000";
-    ctx.stroke();
-  } else {
-    ctx.fillStyle = "#000";
-    ctx.fill();
-  }
+  Object.assign(ctx, { shadowColor: colour, shadowBlur: blur * scale, shadowOffsetX: AWAY * scale, lineWidth: stroke });
+  outline(margin - AWAY);
+  if (stroke) ctx.stroke();
+  else ctx.fill();
   ctx.restore();
   if (hollow) {
-    // EdgeEffect.Hollow: nothing inside the shape
     ctx.globalCompositeOperation = "destination-out";
-    path(0);
+    outline(margin);
     ctx.fill();
   }
-  return { canvas, w: s.w, h: s.h, margin };
+  return { picture, width, height, margin };
 }
 
-/**
- * The glow of a rounded box at (x, y, w, h) in the current transform: what a canvas shadow of
- * `shadowBlur = blur × scale` and colour `colour` (alpha × `alpha`) would draw for it. Draw the
- * shape itself after it. `stroke`: the glow of its outline that wide; `hollow`: none inside it.
- */
-export function glowBox(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number, blur: number, colour: Colour, alpha = 1, o: { stroke?: number; hollow?: boolean } = {}): void {
-  const a = colour[3] * alpha;
-  if (blur <= 0 || a <= 0 || w <= 0 || h <= 0) return;
-  // in device pixels, so the blur is as sharp as the shadow's would be
-  const px = scaleOf(ctx);
-  const parts = [q(w * px), q(h * px), q(r * px), q(blur * px), q((o.stroke ?? 0) * px)];
-  const tint = [qc(colour[0]), qc(colour[1]), qc(colour[2])];
-  const key = [...parts, o.hollow ? 1 : 0, ...tint].join(",");
-  let hit = cache.get(key);
-  if (hit) cache.delete(key);
-  else {
-    const [qw, qh, qr, qb, qs] = parts.map(back);
-    hit = render({ w: qw, h: qh, r: qr, stroke: qs }, qb, !!o.hollow, [tint[0] / 32, tint[1] / 32, tint[2] / 32, 1]);
-    if (cache.size >= MAX) cache.delete(cache.keys().next().value!);
-  }
-  // most recently used last
-  cache.set(key, hit);
-  // the rounded shape stretched onto this one, its margins with it
-  const sx = w / hit.w;
-  const sy = h / hit.h;
+/** Light around a rounded box, `blur` wide; draw the box itself after it. */
+export function glowBox(ctx: Canvas, x: number, y: number, width: number, height: number, round: number, blur: number, colour: Colour, alpha = 1, { stroke = 0, hollow = false }: GlowKind = {}): void {
+  const strength = colour[3] * alpha;
+  if (!(strength > 0 && blur > 0 && width > 0 && height > 0)) return;
+  const pixels = pixelsPer(ctx);
+  const steps = [width, height, round, blur, stroke].map((size) => step(size * pixels));
+  const shade = colour.slice(0, 3).map((v) => Math.round((Math.round(clamp(v) * SHADES) / SHADES) * 255));
+  const glow = firstOut(glows, `${steps.join()}|${shade.join()}|${hollow}`, KEPT, () => make(steps.map(sizeOf), hollow, `rgb(${shade.join()})`));
+  const [across, down] = [width / glow.width, height / glow.height];
   ctx.save();
-  ctx.globalAlpha *= a;
-  ctx.drawImage(still(hit.canvas), x - hit.margin * sx, y - hit.margin * sy, (hit.w + hit.margin * 2) * sx, (hit.h + hit.margin * 2) * sy);
+  ctx.globalAlpha *= strength;
+  ctx.drawImage(still(glow.picture), x - glow.margin * across, y - glow.margin * down, width + glow.margin * 2 * across, height + glow.margin * 2 * down);
   ctx.restore();
 }
 
-let scratch: HTMLCanvasElement | null = null;
-
-/**
- * The glow of whatever `shape` fills (bars, text: shapes that change every frame, so nothing to
- * cache), inside the box x/y/w/h of the current transform: blurred on a small canvas, a quarter of
- * the size or so, and scaled up. A blur loses nothing by it, and it's a sixteenth of the work.
- * `blur` as for glowBox, `colour` a CSS colour.
- */
-export function glowOf(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, blur: number, colour: string, shape: (c: CanvasRenderingContext2D) => void): void {
-  if (blur <= 0 || w <= 0 || h <= 0) return;
-  const px = scaleOf(ctx);
-  // small, but with the blur still a few pixels wide
-  const k = Math.min(1, Math.max(0.25, 6 / (blur * px))) * px;
-  const margin = blur * 1.5;
-  const cw = Math.max(1, Math.ceil((w + margin * 2) * k));
-  const ch = Math.max(1, Math.ceil((h + margin * 2) * k));
-  scratch ??= document.createElement("canvas");
-  // one empty pixel more each way: scaling up reads a little past the picture's edge
-  if (scratch.width < cw + 1 || scratch.height < ch + 1) {
-    scratch.width = Math.max(scratch.width, cw + 1);
-    scratch.height = Math.max(scratch.height, ch + 1);
-  }
-  const c = scratch.getContext("2d")!;
-  c.setTransform(1, 0, 0, 1, 0, 0);
-  c.clearRect(0, 0, cw + 1, ch + 1);
-  // the shape far off; only its shadow lands here
-  const away = 100000;
-  c.setTransform(k, 0, 0, k, (margin - x - away) * k, (margin - y) * k);
-  c.shadowColor = colour;
-  c.shadowBlur = blur * k;
-  c.shadowOffsetX = away * k;
-  c.fillStyle = "#000";
-  shape(c);
-  c.shadowColor = "transparent";
-  ctx.drawImage(scratch, 0, 0, cw, ch, x - margin, y - margin, cw / k, ch / k);
+/** Light around a circle. */
+export function glowCircle(ctx: Canvas, x: number, y: number, across: number, blur: number, colour: Colour, alpha = 1, kind?: GlowKind): void {
+  glowBox(ctx, x - across / 2, y - across / 2, across, across, across / 2, blur, colour, alpha, kind);
 }
 
-/** The glow of a circle of `diameter` around (x, y). */
-export function glowCircle(ctx: CanvasRenderingContext2D, x: number, y: number, diameter: number, blur: number, colour: Colour, alpha = 1, o: { stroke?: number; hollow?: boolean } = {}): void {
-  glowBox(ctx, x - diameter / 2, y - diameter / 2, diameter, diameter, diameter / 2, blur, colour, alpha, o);
+let board: HTMLCanvasElement | undefined;
+
+/** Light around whatever `draw` fills within a box, for things that never look the same twice: blurred at a
+ * quarter of the size, which one can't tell but is a sixteenth of the work. */
+export function glowOf(ctx: Canvas, x: number, y: number, width: number, height: number, blur: number, colour: string, draw: (ctx: Canvas) => void): void {
+  if (!(blur > 0 && width > 0 && height > 0)) return;
+  const pixels = pixelsPer(ctx);
+  // the blur itself has to stay some pixels wide
+  const scale = pixels * clamp(6 / (blur * pixels), 0.25, 1);
+  const margin = blur * REACH;
+  const [across, down] = [Math.max(1, Math.ceil((width + margin * 2) * scale)), Math.max(1, Math.ceil((height + margin * 2) * scale))];
+  board ??= document.createElement("canvas");
+  // one more pixel, as stretching looks a little beyond the edge
+  if (board.width <= across) board.width = across + 1;
+  if (board.height <= down) board.height = down + 1;
+  const small = board.getContext("2d")!;
+  small.save();
+  small.clearRect(0, 0, across + 1, down + 1);
+  small.scale(scale, scale);
+  small.translate(margin - x - AWAY, margin - y);
+  Object.assign(small, { shadowColor: colour, shadowBlur: blur * scale, shadowOffsetX: AWAY * scale, fillStyle: "#000" });
+  draw(small);
+  small.restore();
+  ctx.drawImage(board, 0, 0, across, down, x - margin, y - margin, across / scale, down / scale);
 }

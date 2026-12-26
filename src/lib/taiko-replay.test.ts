@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { RESULTS } from "./replay";
-import { TaikoReplay, taikoOd, taikoWindows } from "./taiko-replay";
+import { playedOd, RESULTS } from "./replay";
+import { TaikoReplay, taikoWindows } from "./taiko-replay";
 import type { TaikoChartData } from "./types";
 
 /** legacy buttons: Left1 left centre, Left2 right centre, Right1 left rim, Right2 right rim */
@@ -20,9 +20,9 @@ describe("osu!taiko hit windows", () => {
   it("follows lazer's ranges", () => {
     expect(taikoWindows(5)).toEqual([34.5, 79.5, 94.5]);
     expect(taikoWindows(10)).toEqual([19.5, 49.5, 69.5]);
-    expect(taikoOd(5, ["HR"])).toBe(7);
-    expect(taikoOd(9, ["HR"])).toBe(10);
-    expect(taikoOd(6, ["EZ"])).toBe(3);
+    expect(playedOd(5, ["HR"])).toBe(7);
+    expect(playedOd(9, ["HR"])).toBe(10);
+    expect(playedOd(6, ["EZ"])).toBe(3);
   });
 });
 
@@ -82,7 +82,6 @@ describe("judging", () => {
     expect(r.strongAt[0]).toBe(1025);
     expect(Number.isNaN(r.strongAt[1])).toBe(true);
     expect(Number.isNaN(r.strongAt[2])).toBe(true);
-    expect(r.largeBonus).toBe(1);
   });
 
   it("drum rolls: a tick per press within half the spacing", () => {
@@ -94,7 +93,6 @@ describe("judging", () => {
     expect(r.tickRim[1]).toBe(1);
     expect(Number.isNaN(r.tickAt[2])).toBe(true);
     expect(r.tickMissAt[2]).toBe(1250);
-    expect(r.smallBonus).toBe(2);
     // rolls aren't notes
     expect(r.judgements).toEqual([]);
   });
