@@ -1,5 +1,23 @@
 [
   {
+    "version": "1.8.0",
+    "date": "2026-12-26",
+    "en": [
+      "New: osu!mate is rebuilt from the ground up, with a new icon, a fresh look for the main window, the menu, Home and the settings, and new animations.",
+      "New: Maps you don't have open inside osu!mate instead of the browser: your favourites, friends' plays, Insights, Training, tournament pools and the companion.",
+      "New: Settings has text size, high contrast and any accent colour you like.",
+      "New: The visualizer has two more styles, and Home can show your level.",
+      "New: Click Collections in the menu to fold the list away."
+    ],
+    "de": [
+      "Neu: osu!mate ist von Grund auf neu gebaut, mit neuem Icon, einem frischen Aussehen für Hauptfenster, Menü, Startseite und Einstellungen und neuen Animationen.",
+      "Neu: Maps, die du nicht hast, öffnen sich in osu!mate statt im Browser: deine Favoriten, Plays von Freunden, Einblicke, Training, Turnier-Pools und das Begleitfenster.",
+      "Neu: In den Einstellungen gibt es Textgröße, hohen Kontrast und jede Akzentfarbe, die du magst.",
+      "Neu: Der Visualizer hat zwei weitere Stile, und die Startseite kann dein Level zeigen.",
+      "Neu: Klick im Menü auf „Sammlungen“, um die Liste einzuklappen."
+    ]
+  },
+  {
     "version": "1.7.1",
     "date": "2026-12-25",
     "en": [

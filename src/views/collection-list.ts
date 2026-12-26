@@ -13,6 +13,8 @@ import { collectionMenu, collectionsMenu, newCollection, type MenuHooks } from "
 const FIND_FROM = 9;
 /** px the pointer goes before a press is a drag */
 const SLOP = 6;
+/** whether it's folded away */
+const FOLDED = "osu-mate:collections-folded";
 const GLIDE = "cubic-bezier(.2, .9, .25, 1.08)";
 
 interface Row {
@@ -35,7 +37,7 @@ export class CollectionList {
   constructor(private readonly el: HTMLElement, private readonly open: (id: string) => void, private readonly hooks: MenuHooks) {
     el.innerHTML = `
       <header class="cols-head">
-        <h2 class="cols-title">${t("Collections")}</h2>
+        <h2 class="cols-title"><button class="cols-fold" type="button"><span>${t("Collections")}</span>${icon("chevron-down")}</button></h2>
         <button class="icon-btn sm cols-more" type="button" data-tip="${t("Order and combine")}" aria-label="${t("Order and combine")}">${icon("sort")}</button>
         <button class="icon-btn sm cols-new" type="button" data-tip="${t("New collection")}" aria-label="${t("New collection")}">${icon("plus")}</button>
       </header>
@@ -43,6 +45,7 @@ export class CollectionList {
       <div class="cols-list"></div>`;
     this.list = el.querySelector(".cols-list")!;
     this.find = el.querySelector(".cols-find input")!;
+    this.fold(localStorage.getItem(FOLDED) === "1", false);
     this.find.addEventListener("input", () => this.render());
     dropBrokenCovers(el);
     el.addEventListener("click", (e) => this.click(e));
@@ -59,6 +62,21 @@ export class CollectionList {
   setActive(id: string): void {
     this.active = id;
     for (const row of this.rows()) this.mark(row);
+  }
+
+  /** Down to its heading, or up again. */
+  private fold(on: boolean, glide = true): void {
+    const from = this.el.offsetHeight;
+    this.el.classList.toggle("folded", on);
+    this.el.querySelector(".cols-fold")!.setAttribute("aria-expanded", `${!on}`);
+    if (!glide) return;
+    localStorage.setItem(FOLDED, on ? "1" : "0");
+    if (still()) return;
+    // both ways the rows are there while it moves
+    const to = this.el.offsetHeight;
+    this.el.classList.add("folding");
+    const run = this.el.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 380, easing: "cubic-bezier(.2, .8, .2, 1)" });
+    run.onfinish = run.oncancel = () => this.el.classList.remove("folding");
   }
 
   render(): void {
@@ -138,6 +156,7 @@ export class CollectionList {
 
   private click(e: MouseEvent): void {
     const at = e.target as Element;
+    if (at.closest(".cols-fold")) return this.fold(!this.el.classList.contains("folded"));
     if (at.closest(".cols-new")) return void newCollection().then((id) => id && this.open(id));
     const more = at.closest(".cols-more");
     if (more) return collectionsMenu(more, this.open);

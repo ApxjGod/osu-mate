@@ -19,7 +19,7 @@ import { mineChip } from "../../ui/mine-chip";
 import { wireCloseLazer } from "../../ui/osu-launch";
 import { playPreview, previewEvents, previewing, stopPreview, syncPreviews } from "../../ui/preview";
 import { starField } from "../../ui/range";
-import { openSet } from "../actions";
+import { openFromOsu, openSet } from "../actions";
 import { openImport } from "../import";
 import { add, addAllHtml, askLazer, canCome, lazerIsOpen, lazerNote, offerHtml, takes } from "./add";
 import { firstWish, isOwned, isUsual, owned, placeOf, searchLibrary, USUAL, usualStars, type Owned } from "./find";
@@ -370,11 +370,9 @@ export class MapsPage {
       label: `${map.artist} · ${map.title}`,
       action: () => {
         const found = this.sets.find(({ id }) => id === map.id);
-        const place = placeOf(map.id);
         rememberMap(map);
         if (found) this.open(found);
-        else if (place >= 0) openSet(place);
-        else void openUrl(setLink(map.id));
+        else void openFromOsu({ set: map.id });
       },
     }))];
   }

@@ -16,7 +16,7 @@ import { attachSegIndicator, openMenu, toast } from "../ui/controls";
 import { cardDiffs, onlineCard, previewButton, wireCovers } from "../ui/cards";
 import { icon } from "../ui/icons";
 import { playPreview, previewEvents, stopPreview, syncPreviews } from "../ui/preview";
-import { openSet } from "./actions";
+import { openFromOsu } from "./actions";
 import { plainMods, putChallenge } from "./challenge-friend";
 import { clubHtml, copyClub, loadClub, makeClub, takeClub } from "./club";
 import { openImport } from "./import";
@@ -374,7 +374,7 @@ export class FriendsView {
     const card = at("[data-mapset]");
     if (card) {
       if (at(".br-play")) return playPreview({ id: +card.dataset.mapset! });
-      return void openUrl(`https://osu.ppy.sh/beatmapsets/${card.dataset.mapset}`);
+      return void openFromOsu({ set: +card.dataset.mapset! });
     }
     id = drop("[data-challenge]", "challenge");
     if (id !== null) return void openBeatmap(kept("challenges")[id].beatmap ?? 0);
@@ -397,12 +397,8 @@ export class FriendsView {
   }
 }
 
-/** A difficulty by osu!'s id: its page in the library, else on osu!'s site. */
-export function openBeatmap(id: number): void {
-  const i = store.snap?.maps.findIndex((m) => m.onlineId === id) ?? -1;
-  if (i >= 0) openSet(store.snap!.maps[i].set, i);
-  else if (id) void openUrl(`https://osu.ppy.sh/beatmaps/${id}`);
-}
+/** A difficulty by osu!'s id. */
+export const openBeatmap = (id: number): void => void openFromOsu({ map: id });
 
 /** Whether that's your own osu! name. */
 const isMe = (name: string): boolean => sameName(name, historyNow()?.player?.name);

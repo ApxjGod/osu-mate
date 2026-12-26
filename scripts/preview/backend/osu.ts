@@ -256,7 +256,7 @@ export const osu: Commands = {
     const { onlineId: setId, title, artist, creator } = from.sets[map.set];
     return { id, setId, title, artist, creator, version: map.version, mode: map.mode, sr: map.sr, length: map.length };
   },
-  get_profile_extras: () => ({ pinned: [], favourites: [], favouritesTotal: 0, coverUrl: null, achievements: [] }),
+  get_profile_extras: () => ({ pinned: [], favourites: [...online.sets.slice(0, 5), ...world.sets.slice(0, 2)].map(({ onlineId, title, artist, creator }) => ({ id: onlineId, title, artist, creator, covers: {} })), favouritesTotal: 7, coverUrl: null, achievements: [] }),
   compare_player: ({ name }) => compare(name.trim()),
   async rate_charts({ beatmaps }) {
     await sleep(900);
@@ -268,6 +268,11 @@ export const osu: Commands = {
   compare_osu_standard: ({ name }) => compareStandard(name.trim()),
 
   search_mirrors: ({ query }) => search(query),
+  find_set: async ({ set, beatmap }) => {
+    await sleep(400);
+    const all = search({ text: "", mode: null, keys: [], srMin: null, srMax: null, status: [], sort: "relevance", page: 0 }).sets;
+    return all.find(({ id, maps }) => id === set || maps.some((map) => map.id === beatmap)) ?? fail("search-failed", "The mirrors couldn't search right now (preview HTTP 404)");
+  },
   get_pp_map_data: ({ mode }) => catalog(mode),
   search_skin_catalog: ({ query }) => ["Rafis", "Azer", "WhitePringles", "Aristia", "Boop"].filter((name) => name.toLowerCase().includes(query.toLowerCase())).map((name, i) => ({ slug: name.toLowerCase(), name, creator: "Moko", uses: 900 - i * 120, modes: ["osu"], playable: false })),
   find_played_sets: played,

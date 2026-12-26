@@ -15,7 +15,7 @@ import type { Pool, PoolKind } from "../pools";
 import type { SitTry } from "../sittings";
 import type {
   CareReport, ChartData, ChartSounds, CollectionPick, CollectorCollection, DanRating, DeletedCollection, Friend, History, ImportProgress, ImportSummary,
-  LazerImportStatus, LazerInstall, LibraryStatus, LivePlay, MapInfo, Mapper, MapStoryboard, MapVideo, MirrorPage, MirrorQuery, Msd, OnlineReplayEntry, OsuAccount,
+  LazerImportStatus, LazerInstall, LibraryStatus, LivePlay, MapInfo, Mapper, MapStoryboard, MapVideo, FoundSet, MirrorPage, MirrorQuery, Msd, OnlineReplayEntry, OsuAccount,
   OtherScore, OwnCollection, PlayedFound, PoolChoice, PoolRow, PpHits, PpSheet, ProfileExtras, RepairSummary, ReplayData, ReplayEntry, ScanProgress, Settings,
   SkinList, Snapshot, StableInstall, SyncSummary,
 } from "../types";
@@ -99,6 +99,8 @@ const collections = {
 
 const beatmaps = {
   searchMirrors: (query: MirrorQuery) => call<MirrorPage>("search_mirrors", { query }),
+  /** A set that isn't in the library, by its number or a difficulty's. */
+  findSet: (set: number | null, beatmap: number | null) => call<FoundSet>("find_set", { set, beatmap }),
   /** Sets the player played that osu!lazer doesn't have. */
   findPlayedSets: () => call<PlayedFound>("find_played_sets"),
   lazerImportStatus: async (): Promise<LazerImportStatus> => {

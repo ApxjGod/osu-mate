@@ -313,7 +313,7 @@ export class InsightsView {
     const year = at("[data-year]")?.dataset.year;
     if (year) return (this.year = +year), this.render();
     const web = at("[data-web]")?.dataset.web;
-    if (web) return void (await import("@tauri-apps/plugin-opener")).openUrl(`https://osu.ppy.sh/beatmaps/${web}`);
+    if (web) return void (await import("./actions")).openFromOsu({ map: +web });
     const line = at("[data-open-map]")?.dataset.openMap;
     if (line) {
       const i = mapIndexOf(line);

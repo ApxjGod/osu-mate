@@ -1,10 +1,11 @@
 /* actions.ts: opening a set, and the menu a set or one of its difficulties has on every page. */
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { osuGameUrl, osuMapUrl, osuSetUrl } from "../lib/api";
+import { api, asApiError, osuGameUrl, osuMapUrl, osuSetUrl } from "../lib/api";
 import { isSmart, ownCollection, removeFromCollection } from "../lib/collections";
+import { needOnline } from "../lib/consent";
 import { t } from "../lib/i18n";
 import { isLater, toggleLater } from "../lib/kept";
-import { go } from "../lib/router";
+import { current, go } from "../lib/router";
 import { store } from "../lib/store";
 import type { MapRow, PatternName, SetRow } from "../lib/types";
 import { player } from "../player";
@@ -38,6 +39,29 @@ export function openSet(at: number, map?: number, { similar }: { similar?: boole
   if (!set || !maps) return;
   if (map === undefined) return go({ name: "set", id: set.id });
   go({ name: "set", id: set.id, map: maps[map].id, ...(similar && { similar }) });
+}
+
+/** Opens a map by osu!'s numbers: the library's page if it's there, else the one with what the mirrors know of it.
+ * The website is only offered if they don't answer. */
+export async function openFromOsu({ set, map }: { set?: number; map?: number }): Promise<void> {
+  const { sets, maps } = store.snap ?? { sets: [], maps: [] };
+  const mine = map ? maps.findIndex(({ onlineId }) => onlineId === map) : -1;
+  if (mine >= 0) return openSet(maps[mine].set, mine);
+  const at = set ? sets.findIndex(({ onlineId, maps }) => onlineId === set && maps.length) : -1;
+  if (at >= 0) return openSet(at);
+  if ((!set && !map) || !(await needOnline())) return;
+  const from = current();
+  const done = toast(t("Opening the map…"), { timeout: 30_000 });
+  try {
+    const found = await api.findSet(set || null, map || null);
+    // whoever went on meanwhile stays there
+    if (current() === from) go({ name: "online-set", set: found, ...(map && { map }) });
+  } catch (error) {
+    const page = map ? `https://osu.ppy.sh/beatmaps/${map}` : osuSetUrl(set!);
+    toast(asApiError(error).message, { kind: "danger", timeout: 7000, action: { label: t("osu! website"), run: () => void openUrl(page) } });
+  } finally {
+    done();
+  }
 }
 
 /** The menu of a set, or of a difficulty (`map`). Both are places in the library's lists. */

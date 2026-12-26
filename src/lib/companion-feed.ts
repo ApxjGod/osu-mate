@@ -3,7 +3,7 @@
  * next, the day's challenge, the level, top plays), and does what's clicked there. */
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, asApiError, isTauri, osuGameUrl, osuMapUrl } from "./api";
+import { api, asApiError, isTauri, osuGameUrl } from "./api";
 import { coachEvents, coachNow, tiredNow, xpNow } from "./coach";
 import { companionPrefs, cornerOf, type CompanionAsk, type CompanionFeed, type CompanionPrefs, type NextMap } from "./companion";
 import { historyNow, mapIndexOf } from "./history";
@@ -17,6 +17,7 @@ import { ownedMap, webMaps } from "./web-maps";
 import { isWeb } from "./web-rows";
 import { openWeb } from "../ui/map-list";
 import { toast } from "../ui/controls";
+import { openFromOsu } from "../views/actions";
 
 /** what the companion looks like and does comes from these */
 const SHARED = ["companionWindow", "theme", "accent", "accentMode", "reduceMotion", "unicode", "colorBlind"] as const satisfies readonly (keyof UiPrefs)[];
@@ -97,8 +98,8 @@ function openPage(m: NextMap): void {
   if (i !== undefined && snap) go({ name: "set", id: snap.sets[snap.maps[i].set].id, map: snap.maps[i].id });
   else {
     const row = [0, 1, 2, 3].flatMap((mode) => webMaps(mode).rows).find((r) => r.web.beatmap === m.beatmap);
-    if (!row) return void openUrl(osuMapUrl(m.set, m.beatmap, 0)).catch(failed);
-    openWeb(row.web);
+    if (row) openWeb(row.web);
+    else void openFromOsu({ set: m.set, map: m.beatmap });
   }
   void api.showMain();
 }

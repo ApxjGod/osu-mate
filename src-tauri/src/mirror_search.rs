@@ -291,8 +291,8 @@ fn catboy_parameters(query: &Query) -> Parameters {
     parameters
 }
 
-/// The sets a mirror answers with, or why it doesn't. Its limits are the same ones downloads keep to.
-fn ask(agent: &ureq::Agent, mirror: &'static str, url: &str, parameters: Parameters) -> std::result::Result<Vec<Value>, String> {
+/// What a mirror answers with, or why it doesn't. Its limits are the same ones downloads keep to.
+fn ask<T: serde::de::DeserializeOwned>(agent: &ureq::Agent, mirror: &'static str, url: &str, parameters: Parameters) -> std::result::Result<T, String> {
     if !mirrors::book(mirror, Ask::Question, Duration::from_secs(5)) {
         return Err("resting after too many requests".into());
     }
@@ -312,8 +312,29 @@ pub fn search(at: &Endpoints, query: &Query) -> Result<Page> {
     for (mirror, url, mut parameters, plain) in [("osu.direct", &at.direct, direct_parameters(query), false), ("catboy.best", &at.catboy, catboy_parameters(query), true)] {
         parameters.push(("offset", query.page.saturating_mul(PAGE).to_string()));
         parameters.extend(query.mode.map(|mode| ("mode", mode.to_string())));
-        match ask(&agent, mirror, url, parameters) {
+        match ask::<Vec<Value>>(&agent, mirror, url, parameters) {
             Ok(sets) => return Ok(Page { more: sets.len() >= PAGE, sets: sets.into_iter().filter_map(|set| look_through(set, query)).collect(), mirror, plain }),
+            Err(reason) => why.push(format!("{mirror} {reason}")),
+        }
+    }
+    Err(Error::known("search-failed", {
+        let reasons = why.join(", ");
+        format!("The mirrors couldn't search right now ({reasons})")
+    }))
+}
+
+/// One set with all its difficulties, by its number.
+pub fn one(at: &Endpoints, set: u32) -> Result<FoundSet> {
+    crate::online::ensure()?;
+    let agent = mirrors::agent(Duration::from_secs(12));
+    let mut why = Vec::new();
+    for (mirror, url) in [("osu.direct", &at.direct), ("catboy.best", &at.catboy)] {
+        let url = format!("{}/s/{set}", url.trim_end_matches("/search"));
+        match ask::<Value>(&agent, mirror, &url, Vec::new()) {
+            Ok(answer) => match look_through(answer, &Query::default()) {
+                Some(found) => return Ok(found),
+                None => why.push(format!("{mirror} answered something else")),
+            },
             Err(reason) => why.push(format!("{mirror} {reason}")),
         }
     }
@@ -412,6 +433,26 @@ mod tests {
 
         let failed = search(&at, &Query::default()).unwrap_err();
         assert_eq!((failed.code(), failed.to_string().contains("osu.direct HTTP 503, catboy.best HTTP 503")), ("search-failed", true));
+    }
+
+    #[test]
+    fn one_set_by_its_number() {
+        let base = mock(Box::new(|_, path, _, _| match path {
+            "/catboy/s/7" => (200, set(7, "loved", &[(2, 3, 4.0, 5.0), (1, 0, 4.0, 2.0)]).to_string()),
+            "/direct/s/8" => (200, "[]".into()),
+            _ => (404, "{}".into()),
+        }));
+        let at = Endpoints { direct: format!("{base}/direct/search"), catboy: format!("{base}/catboy/search") };
+        let found = one(&at, 7).unwrap();
+        assert_eq!((found.id, found.status, marks(Some(found))), (7, 4, vec![(1, true), (2, true)]));
+        assert_eq!(one(&at, 8).unwrap_err().code(), "search-failed");
+    }
+
+    #[test]
+    #[ignore = "asks the real mirrors"]
+    fn real_set() {
+        let found = one(&Endpoints::default(), 205095).unwrap();
+        assert_eq!((found.creator.as_str(), found.maps.len()), ("Momovely", 6));
     }
 
     #[test]

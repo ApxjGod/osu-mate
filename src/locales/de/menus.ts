@@ -27,4 +27,5 @@ export const menus: Record<string, string> = {
   "Delete collection": "Sammlung löschen",
   "Copy into osu!mate": "In osu!mate kopieren",
   "to change it": "um sie zu ändern",
+  "Opening the map…": "Map wird geöffnet …",
 };

@@ -242,6 +242,7 @@ pub fn run() {
             commands::library::scan_library,
             commands::library::library_care,
             commands::online::search_mirrors,
+            commands::online::find_set,
             commands::online::get_pp_map_data,
             commands::online::get_collector_collection,
             commands::online::osu_recommendations,

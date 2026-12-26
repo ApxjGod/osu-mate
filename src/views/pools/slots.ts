@@ -1,7 +1,6 @@
 /* slots.ts: the Slots tab: how hard each slot is as bars, and what's in it, kind by kind. The exact stars and pp with
  * a slot's mods come a moment later. */
-import { api, osuMapUrl } from "../../lib/api";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { api } from "../../lib/api";
 import { bpm, duration, esc, fixed, num, srChip } from "../../lib/format";
 import { t, tn } from "../../lib/i18n";
 import { importSets, importTarget } from "../../lib/importing";
@@ -11,7 +10,7 @@ import { store } from "../../lib/store";
 import { player } from "../../player";
 import { type MenuEntry, openMenu, toast, uiPrompt } from "../../ui/controls";
 import { icon } from "../../ui/icons";
-import { openSet } from "../actions";
+import { openFromOsu, openSet } from "../actions";
 import { asksSomething, codesOf, heldShare, isKind, pickFor, starsIn } from "./fit";
 import { openSlotPicker } from "./picker";
 import { barHeights } from "./showcase";
@@ -179,7 +178,7 @@ export function openSlot(pool: Pool, code: string): void {
   const place = slotMapIdx(slot);
   const online = slot?.online;
   if (place !== undefined) openSet(store.snap!.maps[place].set, place);
-  else if (online?.setId) void openUrl(osuMapUrl(online.setId, online.beatmapId, online.mode));
+  else if (online?.setId) void openFromOsu({ set: online.setId, map: online.beatmapId });
   else openSlotPicker(pool.id, code);
 }
 

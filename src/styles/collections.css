@@ -18,6 +18,13 @@
 .cols { display: flex; flex-direction: column; min-height: 0; }
 .cols-head { display: flex; align-items: center; gap: 4px; flex: none; padding: 2px 4px 8px 10px; }
 .cols-title { flex: 1; margin: 0; font-size: var(--fs-16); font-weight: 700; letter-spacing: -.02em; }
+.cols-fold { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; cursor: pointer; }
+.cols-fold .ic { width: 16px; height: 16px; color: var(--t3); transition: rotate .38s var(--ease-out), color .2s; }
+.cols-fold:hover .ic { color: var(--t1); }
+.folded .cols-fold .ic { rotate: 180deg; }
+.folded:not(.folding) :is(.cols-find, .cols-list) { display: none; }
+.sidebar .cols.folding { overflow: hidden; }
+.folded .cols-head { padding-bottom: 2px; }
 .cols-find { display: flex; align-items: center; gap: 9px; flex: none; height: 36px; margin: 0 4px 8px; padding: 0 12px; border-radius: 12px; background: var(--fill-subtle); color: var(--t3); transition: background .2s, box-shadow .2s; }
 .cols-find[hidden] { display: none; }
 .cols-find:focus-within { background: var(--fill-mod); box-shadow: inset 0 0 0 1.5px var(--accent-line); }

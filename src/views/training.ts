@@ -28,7 +28,7 @@ import type { MapRow } from "../lib/types";
 import { attachSegIndicator, toast, uiConfirm } from "../ui/controls";
 import { icon } from "../ui/icons";
 import { mapCard, suggestCard, syncMapCards, wireMapCards } from "../ui/map-list";
-import { openSet } from "./actions";
+import { openFromOsu, openSet } from "./actions";
 import { Quiz } from "./quiz";
 import { lower, t, tn } from "../lib/i18n";
 
@@ -355,7 +355,7 @@ export class TrainingView {
     const sets = at("[data-get-sets]")?.dataset.getSets;
     if (sets) return addSets(sets.split(",").map(Number));
     const web = at("[data-web-map]")?.dataset.webMap;
-    if (web) return void openUrl(`https://osu.ppy.sh/beatmaps/${web}`);
+    if (web) return void openFromOsu({ map: +web });
     const note = mapIndexOf(at("[data-note]")?.dataset.note);
     if (note !== undefined) return openSet(store.snap!.maps[note].set, note);
     if (!c) return;

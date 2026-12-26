@@ -13,13 +13,26 @@ use crate::osu_std::{self, Pass, Skills};
 use crate::player::{self, Progress, Sources};
 use crate::recommend::{self, Group, Wish};
 use crate::state::{aside, in_background, AppState};
-use crate::{add_sets, collector, mirror_search, online, parallel, pp_catalog};
+use crate::{add_sets, collector, downloads, mirror_search, online, parallel, pp_catalog};
 
 // ── looking for maps ───────────────────────────────────────────────────────
 
 #[tauri::command]
 pub async fn search_mirrors(query: mirror_search::Query) -> Result<mirror_search::Page> {
     aside(move || mirror_search::search(&mirror_search::Endpoints::default(), &query)).await
+}
+
+/// A set that isn't in the library, by its number or by that of one of its difficulties.
+#[tauri::command]
+pub async fn find_set(set: Option<u32>, beatmap: Option<u32>) -> Result<mirror_search::FoundSet> {
+    aside(move || {
+        let set = match (set, beatmap) {
+            (Some(set), _) => set,
+            (None, beatmap) => downloads::set_of_beatmap(beatmap.unwrap_or_default())?,
+        };
+        mirror_search::one(&mirror_search::Endpoints::default(), set)
+    })
+    .await
 }
 
 /// The list of osu-pps, which a page can't read itself.

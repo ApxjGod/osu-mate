@@ -2,6 +2,7 @@ import { needOnline } from "../lib/consent";
 import { duration, esc, num, srColor, stars } from "../lib/format";
 import { t } from "../lib/i18n";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { openFromOsu } from "./actions";
 import { openImport } from "./import";
 import { ghostCards, gridOf, onlineCard, previewButton, wireCovers } from "../ui/cards";
 import { type IconName, icon } from "../ui/icons";
@@ -253,7 +254,7 @@ export class PpFarmView {
       action: () => {
         const r = this.rows.find((x) => x.beatmap === m.difficultyId) ?? this.rows.find((x) => x.set === m.id);
         if (r) this.openDetails(r);
-        else void openUrl(`https://osu.ppy.sh/beatmapsets/${m.id}`);
+        else void openFromOsu({ set: m.id, map: m.difficultyId });
       },
     })));
     openMenu(anchor, entries, { minWidth: 260 });

@@ -11,6 +11,7 @@ import type { History, OsuAccount, Play, ProfileExtras } from "../lib/types";
 import { reduceMotion, toast } from "../ui/controls";
 import { icon } from "../ui/icons";
 import { t, tn } from "../lib/i18n";
+import { openFromOsu } from "./actions";
 import { loginWithOsu } from "./settings";
 
 const MODES = ["osu", "taiko", "fruits", "mania"] as const;
@@ -216,8 +217,7 @@ export class ProfileView {
       const set = map && this.getSetFor(map.set);
       if (set) go({ name: "set", id: set.id, map: map.id });
     } else if (action === "open-set") {
-      const id = target.dataset.set;
-      if (id) await openUrl(`https://osu.ppy.sh/beatmapsets/${id}`);
+      await openFromOsu({ set: Number(target.dataset.set) });
     } else if (action === "open-favourites" && this.account) {
       await openUrl(`https://osu.ppy.sh/users/${this.account.id}/beatmapsets/favourite`);
     }
