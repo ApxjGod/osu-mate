@@ -35,10 +35,10 @@ impl Player {
         }
         // 1 and less is nobody in particular
         const ID: &str = "nullif(max(user_id, 1), 1)";
-        let most = db.query_row(&format!("SELECT {ID}, user FROM scores GROUP BY ifnull({ID}, user) ORDER BY count(*) DESC LIMIT 1"), [], |row| row.try_into());
+        let most: rusqlite::Result<(Option<i64>, Option<String>)> = db.query_row(&format!("SELECT {ID}, user FROM scores GROUP BY ifnull({ID}, user) ORDER BY count(*) DESC LIMIT 1"), [], |row| row.try_into());
         Ok(match most.optional()? {
             Some((Some(id), _)) => Self::Id(id),
-            Some((None, Some(name))) if name != "" => Self::Name(name),
+            Some((None, Some(name))) if !name.is_empty() => Self::Name(name),
             _ => Self::Anyone,
         })
     }
@@ -289,10 +289,10 @@ impl Everything {
             by_number: HashMap::new(),
             by_md5: HashMap::new(),
         };
-        all.from_games(db)?;
+        all.add_games(db)?;
         all.seen_live(db)?;
         if let Player::Id(id) = all.player {
-            all.from_osu(db, id)?;
+            all.add_osu(db, id)?;
         }
         // from here on the places aren't right any more
         (all.by_number, all.by_md5) = Default::default();
@@ -311,7 +311,7 @@ impl Everything {
     }
 
     /// lazer's scores and stable's. lazer can import those, and then they're there twice.
-    fn from_games(&mut self, db: &Connection) -> Result<()> {
+    fn add_games(&mut self, db: &Connection) -> Result<()> {
         let mut all = db.prepare(&format!(
             "SELECT online_id, map_md5 md5, ruleset, date, rank, accuracy, total_score score, max_combo combo, pp, mods, statistics, id LIKE 'st-%' stable
              FROM scores WHERE {} AND NOT (id LIKE 'st-%' AND EXISTS (
@@ -381,7 +381,7 @@ impl Everything {
     }
 
     /// What osu! has. Plays that are here, too, get what only osu! knows about them.
-    fn from_osu(&mut self, db: &Connection, user_id: i64) -> Result<()> {
+    fn add_osu(&mut self, db: &Connection, user_id: i64) -> Result<()> {
         let mut all = db.prepare("SELECT * FROM osu_scores WHERE user_id = ?1 ORDER BY date DESC")?;
         let mut all = all.query([user_id])?;
         while let Some(row) = all.next()? {
@@ -556,7 +556,7 @@ pub fn json(db: &Connection, account: Option<&Account>, files: Option<&Files>) -
         None => player.name(db)?,
     };
     Ok(serde_json::to_vec(&History {
-        player: Some(Who { id, name }).filter(|_| player != Player::Anyone),
+        player: (player != Player::Anyone).then_some(Who { id, name }),
         synced_at: osu_scores::last_sync(db)?,
         stats: stats.unwrap_or_else(|| Map::new().into()),
         plays,

@@ -45,7 +45,7 @@ pub fn handle(app: &AppHandle, asked: &Request<Vec<u8>>) -> Answer {
 
 fn find(app: &AppHandle, address: &str) -> Result<PathBuf, StatusCode> {
     let state = app.try_state::<AppState>().ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
-    let cache = state.cache_dir();
+    let cache = &state.cache_dir;
     let parts: Vec<&str> = address.trim_matches('/').split('/').collect();
     let path = match parts[..] {
         ["file", key] => remux::served(cache, key).or_else(|| state.files().path(key)),

@@ -314,7 +314,6 @@ enum Game {
 }
 
 struct Lazer {
-    storage: PathBuf,
     /// where it gets its sets from while it's open
     staging: PathBuf,
     open: Option<Installed>,
@@ -338,11 +337,11 @@ impl Game {
             if !state.settings().stable_import {
                 return Err(Error::known("stable-import-off", "Importing into osu!stable is turned off (Settings › osu!stable)."));
             }
-            let stable = state.stable_install().ok_or_else(|| Error::known("stable-not-found", "osu!stable wasn't found. Pick its folder in Settings."))?;
+            let stable = state.stable().ok_or_else(|| Error::known("stable-not-found", "osu!stable wasn't found. Pick its folder in Settings."))?;
             return Ok(Game::Stable { songs: stable.songs.into() });
         }
-        let storage = state.storage().ok_or_else(|| Error::known("lazer-not-found", "osu!lazer's data folder wasn't found. Pick it in Settings."))?;
-        let status = status(Some(&storage), &state.compat());
+        let storage = state.need_storage()?;
+        let status = status(Some(&storage), &crate::lazer_import::Compat::bundled());
         if !status.handoff {
             status.check()?;
         }
@@ -350,7 +349,7 @@ impl Game {
         clear_staging(&staging);
         let now = Instant::now();
         let mut lazer =
-            Lazer { storage, staging, open: None, playing: false, looked: now, given: Vec::new(), active: now, offers: HashMap::new(), not_before: now, repaired: false };
+            Lazer { staging, open: None, playing: false, looked: now, given: Vec::new(), active: now, offers: HashMap::new(), not_before: now, repaired: false };
         lazer.look();
         Ok(Game::Lazer(lazer))
     }
@@ -559,7 +558,7 @@ impl Adding<'_> {
         let Game::Lazer(lazer) = &mut self.game else { return };
         let files: Vec<PathBuf> = sets.iter().map(|(_, file)| file.clone()).collect();
         let repair = !std::mem::replace(&mut lazer.repaired, true);
-        let imported = self.state.change_lazer(&lazer.storage, |changer| changer.import(&files, repair));
+        let imported = self.state.change_lazer(|changer| changer.import(&files, repair));
         for file in &files {
             fs::remove_file(file).ok();
         }
@@ -633,7 +632,7 @@ mod tests {
         fs::write(root.join("stable/osu!.db"), "").unwrap();
         let settings = crate::settings::Settings { lazer_path: Some(storage.display().to_string()), stable_path: Some(root.join("stable").display().to_string()), stable_import: true, use_stable: true, ..Default::default() };
         let state = AppState::new(crate::db::open(&root.join("library.db")).unwrap(), settings, root.join("settings.json"), root.join("cache"), root.join("data"));
-        state.refresh_storage();
+        state.find_storage();
         let tell = |progress: Progress| println!("{progress:?}");
         let links = ["https://osu.ppy.sh/b/75", "2585470", "4000000000", "osu://s/1"].map(String::from);
         for stable in [true, false] {

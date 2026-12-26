@@ -36,7 +36,7 @@ pub fn start(app: AppHandle) {
     }
     let find = move |key: &str| {
         let state = app.try_state::<AppState>()?;
-        remux::served(state.cache_dir(), key).or_else(|| state.files().path(key))
+        remux::served(&state.cache_dir, key).or_else(|| state.files().path(key))
     };
     match serve(Arc::new(find)) {
         Ok(address) => drop(ADDRESS.set(address)),

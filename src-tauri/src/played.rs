@@ -4,7 +4,6 @@ use std::collections::{HashMap, HashSet};
 
 use rusqlite::Connection;
 use serde::Serialize;
-use serde_json::Value;
 
 use crate::error::Result;
 use crate::osu_auth::Endpoints;
@@ -96,6 +95,7 @@ impl Played {
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
+    use serde_json::Value;
 
     use serde_json::json;
 

@@ -152,7 +152,7 @@ impl Osu {
                 (Some(slider), _) => {
                     let finer = |part: f64| (part * 1e6).round() / 1e6;
                     sliders.push(OsuSlider {
-                        path: slider.path.points.iter().flat_map(|point| [pos.x + point.x, pos.y + point.y]).map(|value| ((value * 100.0).round() / 100.0) as f32).collect(),
+                        path: slider.path.points.iter().flat_map(|point| [pos.x + point.x, pos.y + point.y]).map(|value| (value * 100.0).round() / 100.0).collect(),
                         spans: slider.slides,
                         span_duration: slider.slide_ms,
                         ticks: slider.ticks.iter().flat_map(|(time, part)| [round(*time), finer(*part)]).collect(),
