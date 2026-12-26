@@ -47,7 +47,7 @@ export function hero(plays: LivePlay[], played: Played): string {
   const [label, when] = last ? [t("Where you left off"), last.date] : played.last(i) ? [t("Last played"), played.last(i)] : [t("New in your library"), played.added(i)];
   const about = [displayArtist(set, unicode), last?.version && `[${last.version}]`, last && playMods(last), when && relativeTime(when)].filter(Boolean) as string[];
   return heroHtml({
-    cover: set.bg, label, title: esc(displayTitle(set, unicode)), about: about.map(esc).join(" · "), set: i,
+    cover: set.bg && thumbUrl(set.bg, 960), label, title: esc(displayTitle(set, unicode)), about: about.map(esc).join(" · "), set: i,
     result: last && passResult(last.rank, last.accuracy, last.bestBefore),
     buttons: `
       ${last ? `<button class="btn btn-primary" type="button" data-score="${esc(last.id)}">${icon("radar")}${t("Show the score")}</button>` : ""}

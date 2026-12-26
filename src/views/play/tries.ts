@@ -102,7 +102,7 @@ export class TriesView {
     const fact = (name: string, value: string): string => `<div><i>${name}</i><b>${value}</b></div>`;
     this.el.innerHTML = `
       <article class="bt hero">${heroHtml({
-        cover, back: true, label: `${HOW()[outcome]} · ${relativeTime(ended)}`, title: esc(set ? displayTitle(set, unicode) : t("A difficulty that isn't in the library")),
+        cover: cover && thumbUrl(cover, 960), back: true, label: `${HOW()[outcome]} · ${relativeTime(ended)}`, title: esc(set ? displayTitle(set, unicode) : t("A difficulty that isn't in the library")),
         about: about.filter(Boolean).join(" · "), buttons: this.buttons(attempt), result: resultOf(attempt),
       })}</article>
       <div class="panel play-sum">

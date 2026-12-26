@@ -40,7 +40,7 @@ import { exportRows, fileName, toCsv, toJson, toTsv } from "../lib/pool-export";
 import { getVersion } from "@tauri-apps/api/app";
 import { openPoolDialog } from "./pool-dialog";
 import { chartStars, openSlotPicker, suits } from "./pool-picker";
-import { ppText } from "./pp";
+import { ppText } from "../lib/pp";
 
 export type PoolTab = "slots" | "matches" | "players" | "scout";
 

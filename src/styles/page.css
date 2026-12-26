@@ -34,7 +34,6 @@
 /* what a search is asked of (ui/mine-chip.ts), and why there's nothing from the web */
 .mine-chip { flex: none; }
 .pager .mine-chip { margin-right: 6px; }
-.similar-head .mine-chip { margin-left: auto; }
 .source-note { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; color: var(--t3); font-size: var(--fs-12); }
 
 /* what's new (views/changelog.ts) */

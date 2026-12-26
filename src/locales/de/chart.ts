@@ -7,7 +7,6 @@ export const chart: Record<string, string> = {
   "Notes per second · kiai shaded": "Noten pro Sekunde · Kiai schattiert",
   "Open playfield": "Spielfeld öffnen",
   "Play from here": "Ab hier abspielen",
-  "Click the graph to move through the song.": "Klick auf den Graphen, um durch den Song zu springen.",
   "Estimated dan (course tier), from ManiaMapAnalyser by Leo_Black: Azusa for 4K rice, Sunny's star rating on the dan tables otherwise. A guide, not a verdict.":
     "Geschätzter Dan (Kursstufe), aus ManiaMapAnalyser von Leo_Black: Azusa für 4K-Rice, sonst Sunnys Sternebewertung auf den Dan-Tabellen. Eine Orientierung, kein Urteil.",
   Dan: "Dan",
@@ -29,7 +28,6 @@ export const chart: Record<string, string> = {
   // pp
   Performance: "Performance",
   "Most you can get": "Maximal möglich",
-  "pp by judgement count": "pp nach Anzahl der Judgements",
   "Back to a perfect play": "Zurück zum perfekten Play",
   "osu! gives no pp on {status} maps; this is what a play would be worth if it were ranked.":
     "osu! gibt auf {status}-Maps keine pp; so viel wäre ein Play wert, wenn die Map ranked wäre.",
@@ -178,4 +176,11 @@ export const chart: Record<string, string> = {
   "Only for {ruleset}": "Nur für {ruleset}",
   "its own skin": "eigener Skin",
   "Search skins": "Skins durchsuchen",
+  Chart: "Chart",
+  "{n} notes/s": "{n} Noten/s",
+  "Also called": "Auch bekannt als",
+  From: "Aus",
+  Favourites: "Favoriten",
+  "{pp} pp at most": "höchstens {pp} pp",
+  "Alike in {what}.": "Ähnlich in: {what}.",
 };

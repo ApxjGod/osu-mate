@@ -135,7 +135,7 @@ export class ScoreView {
     const about = [esc(play.artist), play.version && `[${esc(play.version)}]`, play.stars !== null && srChip(play.stars), esc(playMods(play)), play.length && `<span class="num">${duration(play.length / (play.rate ?? 1))}</span>`];
     this.el.innerHTML = `
       <article class="bt hero">${heroHtml({
-        cover, back: true, label: `${t("Just played")} · ${relativeTime(play.date)}`, title: esc(play.title ?? t("A difficulty that isn't in the library")), about: about.filter(Boolean).join(" · "),
+        cover: cover && thumbUrl(cover, 960), back: true, label: `${t("Just played")} · ${relativeTime(play.date)}`, title: esc(play.title ?? t("A difficulty that isn't in the library")), about: about.filter(Boolean).join(" · "),
         buttons: this.buttons(play), result: passResult(play.rank, play.accuracy, play.bestBefore),
       })}</article>
       <div class="panel play-sum">

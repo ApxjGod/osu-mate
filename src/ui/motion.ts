@@ -128,10 +128,10 @@ function fan(el: Element, delay: number): Animation[] {
 // ── a page's parts ─────────────────────────────────────────────────────────
 
 const PARTS: [selector: string, gesture: (el: Element, delay: number) => Animation[]][] = [
-  [".view-title, .set-title, .bt-title, .section-title, .profile-who h2, .profile-panel-head h2", unmask],
+  [".view-title, .bt-title, .section-title, .profile-who h2, .profile-panel-head h2", unmask],
   [".view-sub, .set-kicker, .set-artist, .bt .label-caps, .profile-stat > span", bar],
-  [".bt-cover, .set-hero-art, .profile-hero, .card-art, .profile-fav-cover", uncover],
-  [".bt, .figures, .calendar, .profile-modes, .profile-stat, .profile-tabs, .profile-panel, .diff, .details-grid > .panel", lift],
+  [".bt-cover, .profile-hero, .card-art, .profile-fav-cover", uncover],
+  [".bt, .figures, .calendar, .profile-modes, .profile-stat, .profile-tabs, .profile-panel, .diff", lift],
   [".shelf-track", fan],
 ];
 const ANY = PARTS.map(([s]) => s).join(",");

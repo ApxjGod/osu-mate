@@ -9,7 +9,6 @@ import "./library.css";
 import "./home.css";
 import "./fullscreen.css";
 import "./set.css";
-import "./chart.css";
 import "./player.css";
 import "./settings.css";
 import "./welcome.css";

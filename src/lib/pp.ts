@@ -1,5 +1,6 @@
 /* pp.ts: what the pp panel of a difficulty asks for (the sums are done in src-tauri/src/pp.rs): a play
  * as it's typed in, some accuracies, and a line for every kind of judgement with more and more of them. */
+import { fixed, num } from "./format";
 import type { PpHits } from "./types";
 
 /** Everything below the best judgement; what's left of the notes was hit perfectly. */
@@ -37,6 +38,9 @@ export const PP_MOD_NAMES = { EZ: "Easy", NF: "No Fail", HT: "Half Time", HR: "H
 export type PpMod = keyof typeof PP_MOD_NAMES;
 /** The mods that make a play worth more or less. In osu!mania that's only these. */
 export const ppModsFor = (mode: number): PpMod[] => (Object.keys(PP_MOD_NAMES) as PpMod[]).filter((mod) => mode !== 3 || !["HR", "HD", "FL"].includes(mod));
+
+/** Whole ones from 100 on, as on osu!'s website. */
+export const ppText = (pp: number): string => (pp >= 100 ? num(Math.round(pp)) : fixed(pp, 1));
 
 /** Only ranked and approved maps give any. */
 export const givesPp = (status: number): boolean => [1, 2].includes(status);

@@ -1,5 +1,4 @@
 /* hero.ts: a map's cover with what it's about on it, on top of Home and of the pages about plays. */
-import { thumbUrl } from "../lib/api";
 import { pct, rankInfo } from "../lib/format";
 import { t } from "../lib/i18n";
 import { rankNumber } from "../lib/live";
@@ -7,6 +6,7 @@ import { canGoBack } from "../lib/router";
 import { icon } from "./icons";
 
 export interface HeroLook {
+  /** a picture's address */
   cover?: string | null;
   label: string;
   title: string;
@@ -21,7 +21,7 @@ export interface HeroLook {
 export function heroHtml({ cover, label, title, about, buttons, result = "", set, back }: HeroLook): string {
   const name = t("Back");
   return `
-    <div class="bt-cover${cover ? "" : " img-missing"}">${cover ? `<img src="${thumbUrl(cover, 960)}" alt="" decoding="async">` : ""}</div>
+    <div class="bt-cover${cover ? "" : " img-missing"}">${cover ? `<img src="${cover}" alt="" decoding="async">` : ""}</div>
     ${back && canGoBack() ? `<button class="icon-btn hero-back" type="button" data-do="back" data-tip="${name}" aria-label="${name}">${icon("arrow-left")}</button>` : ""}
     <div class="hero-text"${set === undefined ? "" : ` data-set="${set}"`}>
       <span class="label-caps">${label}</span>

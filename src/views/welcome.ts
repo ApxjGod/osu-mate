@@ -1,138 +1,100 @@
-/* welcome.ts — first run: find osu!lazer, import the library. */
+/* welcome.ts: the first thing anyone sees: where osu! is, and reading it for the first time. */
 import { open } from "@tauri-apps/plugin-dialog";
 import { api } from "../lib/api";
 import { esc, num, pct, relativeTime } from "../lib/format";
+import { t, tn } from "../lib/i18n";
 import { goSection } from "../lib/router";
 import { describeScan, isScanning, runScan } from "../lib/scan";
 import { events, refreshStatus, store } from "../lib/store";
-import type { ApiError } from "../lib/types";
 import { toast } from "../ui/controls";
 import { icon } from "../ui/icons";
-import { t, tn } from "../lib/i18n";
+
+const MB = 1_048_576;
 
 export class WelcomeView {
-  readonly el: HTMLElement;
-  private error: ApiError | null = null;
-  private offs: (() => void)[] = [];
+  readonly el = document.createElement("section");
+  private problem = "";
+  private readonly offs = [events.on("scan", () => this.drawScan()), events.on("status", () => this.draw())];
 
   constructor() {
-    this.el = document.createElement("section");
-    this.el.className = "view welcome-view";
-    this.render();
-    this.offs.push(
-      events.on("scan", () => this.renderProgress()),
-      events.on("status", () => this.render()),
-    );
-    this.el.addEventListener("click", (e) => this.onClick(e));
-  }
-
-  private render(): void {
-    const st = store.status;
-    const inst = st?.install;
-    const stable = st?.stable?.install;
-    const busy = isScanning();
-    const stableBlock = stable
-      ? `<div class="welcome-found">
-          <div class="label-caps">osu!stable</div>
-          <div class="welcome-path">${esc(stable.path)}</div>
-          <div class="welcome-meta">${t("Its beatmaps come in too (Settings can switch that off). Ones lazer has as well show once.")}</div>
-        </div>`
-      : "";
-    this.el.innerHTML = `
-      <div class="welcome">
-        <div class="welcome-mark">${icon("lanes-duo")}</div>
-        <h1 class="welcome-title">${t("Welcome to osu!mate")}</h1>
-        <p class="welcome-sub">${t("Your osu! library, all in one place: search it, filter it, listen to it.")}</p>
-        <div class="panel welcome-panel">
-          ${
-            inst
-              ? `<div class="welcome-found">
-                  <div class="label-caps">osu!lazer</div>
-                  <div class="welcome-path">${esc(inst.storage)}</div>
-                  <div class="welcome-meta">${t("Database {size} MB, last changed {when}", { size: num(Math.round(inst.realmSize / 1048576)), when: relativeTime(inst.realmModified) })}</div>
-                </div>
-                ${stableBlock}
-                <div class="welcome-actions">
-                  <button class="btn btn-primary btn-lg w-import" type="button"${busy ? " disabled" : ""}>${t("Import library")}</button>
-                  <button class="btn btn-ghost w-pick" type="button"${busy ? " disabled" : ""}>${t("Use another folder")}</button>
-                </div>`
-              : `<div class="welcome-found">
-                  <div class="label-caps">osu!lazer</div>
-                  <div class="welcome-path is-missing">${st?.defaultPath ? t("Not found in {path}", { path: esc(st.defaultPath) }) : t("Not found")}</div>
-                  <div class="welcome-meta">${t("Pick the folder osu!lazer stores its files in. In lazer: Settings, Maintenance, “Open osu! folder”.")}</div>
-                </div>
-                ${stableBlock}
-                <div class="welcome-actions">
-                  ${stable ? `<button class="btn btn-primary btn-lg w-import" type="button"${busy ? " disabled" : ""}>${t("Import osu!stable")}</button>` : ""}
-                  <button class="btn ${stable ? "btn-ghost" : "btn-primary btn-lg"} w-pick" type="button">${t("Choose lazer's folder")}</button>
-                </div>`
-          }
-          <div class="welcome-progress" hidden>
-            <div class="welcome-progress-row"><span class="wp-label"></span><span class="wp-pct num"></span></div>
-            <div class="bar"><i class="wp-fill"></i></div>
-          </div>
-          <div class="welcome-error" hidden></div>
-        </div>
-        <p class="welcome-foot">${icon("info")}${t("osu!mate only reads osu!'s data. It never changes anything in osu!.")}</p>
-      </div>`;
-    this.renderProgress();
-    this.renderError();
-  }
-
-  private renderProgress(): void {
-    const box = this.el.querySelector<HTMLElement>(".welcome-progress");
-    if (!box) return;
-    const busy = isScanning();
-    box.hidden = !busy;
-    this.el.querySelectorAll<HTMLButtonElement>(".welcome-actions button").forEach((b) => (b.disabled = busy));
-    if (!busy) return;
-    const { label, fraction } = describeScan(store.scan);
-    box.querySelector(".wp-label")!.textContent = label;
-    box.querySelector(".wp-pct")!.textContent = pct(fraction, 0);
-    const fill = box.querySelector<HTMLElement>(".wp-fill")!;
-    fill.style.animation = "none";
-    fill.style.transform = `scaleX(${fraction})`;
-  }
-
-  private renderError(): void {
-    const box = this.el.querySelector<HTMLElement>(".welcome-error");
-    if (!box) return;
-    box.hidden = !this.error;
-    box.innerHTML = this.error ? `${icon("alert")}<span>${esc(this.error.message)}</span>` : "";
-  }
-
-  private async onClick(e: Event): Promise<void> {
-    const target = e.target as Element;
-    if (target.closest(".w-import")) {
-      this.error = null;
-      this.renderError();
-      const res = await runScan();
-      if (res.ok) {
-        const c = store.status?.counts;
-        if (c) toast(t("Imported {sets} and {maps}", { sets: tn(c.sets, "{n} set", "{n} sets"), maps: tn(c.maps, "{n} difficulty", "{n} difficulties") }), { kind: "success" });
-        goSection({ name: "home" });
-      } else {
-        this.error = res.error;
-        this.renderError();
-        this.renderProgress();
-      }
-    } else if (target.closest(".w-pick")) {
-      const dir = await open({ directory: true, title: t("osu!lazer data folder"), defaultPath: store.status?.defaultPath ?? undefined });
-      if (typeof dir !== "string") return;
-      const inst = await api.inspectLazerPath(dir);
-      if (!inst) {
-        this.error = { code: "lazer-not-found", message: t("That folder doesn't contain an osu!lazer database (client.realm and a files folder).") };
-        this.renderError();
-        return;
-      }
-      this.error = null;
-      store.settings = await api.updateSettings({ lazerPath: dir });
-      await refreshStatus();
-    }
+    this.el.className = "view welcome";
+    this.el.addEventListener("click", ({ target }) => {
+      const { do: action } = (target as Element).closest<HTMLElement>("[data-do]")?.dataset ?? {};
+      if (action === "read") void this.read();
+      else if (action === "choose") void this.choose();
+    });
+    this.draw();
   }
 
   destroy(): void {
-    this.offs.forEach((f) => f());
+    for (const off of this.offs) off();
     this.el.remove();
+  }
+
+  private draw(): void {
+    const { install: lazer, stable, defaultPath } = store.status ?? {};
+    const old = stable?.install;
+    const place = (name: string, path: string, about: string, found = true): string => `
+      <div class="welcome-osu${found ? "" : " missing"}">${icon(found ? "check" : "search")}<div><b>${name}</b><code>${path}</code><p>${about}</p></div></div>`;
+    const missing = defaultPath ? t("Not found in {path}", { path: esc(defaultPath) }) : t("Not found");
+    const choose = lazer ? t("Use another folder") : t("Choose lazer's folder");
+    const read = lazer ? t("Import library") : t("Import osu!stable");
+    this.el.innerHTML = `
+      <div class="welcome-card">
+        <header>${icon("lanes-duo")}<h1>${t("Welcome to osu!mate")}</h1><p>${t("Your osu! library, all in one place: search it, filter it, listen to it.")}</p></header>
+        ${lazer
+          ? place("osu!lazer", esc(lazer.storage), t("Database {size} MB, last changed {when}", { size: num(Math.round(lazer.realmSize / MB)), when: relativeTime(lazer.realmModified) }))
+          : place("osu!lazer", missing, t("Pick the folder osu!lazer stores its files in. In lazer: Settings, Maintenance, “Open osu! folder”."), false)}
+        ${old ? place("osu!stable", esc(old.path), t("Its beatmaps come in too (Settings can switch that off). Ones lazer has as well show once.")) : ""}
+        <p class="play-note warn" role="alert" hidden>${icon("alert")}<span></span></p>
+        <div class="welcome-do">
+          ${lazer || old ? `<button class="btn btn-primary btn-lg" type="button" data-do="read"><i></i><span data-idle="${read}">${read}</span></button>` : ""}
+          <button class="btn ${lazer || old ? "btn-ghost" : "btn-primary btn-lg"}" type="button" data-do="choose">${choose}</button>
+        </div>
+        <small>${t("osu!mate only reads osu!'s data. It never changes anything in osu!.")}</small>
+      </div>`;
+    this.drawScan();
+    this.say(this.problem);
+  }
+
+  /** The button fills up while the library is read. */
+  private drawScan(): void {
+    const busy = isScanning();
+    for (const button of this.el.querySelectorAll<HTMLButtonElement>("[data-do]")) button.disabled = busy;
+    const button = this.el.querySelector<HTMLElement>("[data-do=read]");
+    if (!button) return;
+    const { label, fraction } = describeScan(store.scan);
+    const text = button.querySelector("span")!;
+    button.classList.toggle("busy", busy);
+    button.style.setProperty("--done", busy ? `${fraction}` : "0");
+    text.textContent = busy ? `${label} · ${pct(fraction, 0)}` : text.dataset.idle!;
+  }
+
+  private say(problem: string): void {
+    this.problem = problem;
+    const note = this.el.querySelector<HTMLElement>("[role=alert]")!;
+    note.hidden = !problem;
+    note.querySelector("span")!.textContent = problem;
+  }
+
+  private async read(): Promise<void> {
+    this.say("");
+    const result = await runScan();
+    if (!result.ok) {
+      this.drawScan();
+      return this.say(result.error.message);
+    }
+    const counts = store.status?.counts;
+    if (counts) toast(t("Imported {sets} and {maps}", { sets: tn(counts.sets, "{n} set", "{n} sets"), maps: tn(counts.maps, "{n} difficulty", "{n} difficulties") }), { kind: "success" });
+    goSection({ name: "home" });
+  }
+
+  private async choose(): Promise<void> {
+    const folder = await open({ directory: true, title: t("osu!lazer data folder"), defaultPath: store.status?.defaultPath ?? undefined });
+    if (typeof folder !== "string") return;
+    if (!(await api.inspectLazerPath(folder))) return this.say(t("That folder doesn't contain an osu!lazer database (client.realm and a files folder)."));
+    this.problem = "";
+    store.settings = await api.updateSettings({ lazerPath: folder });
+    await refreshStatus();
   }
 }
