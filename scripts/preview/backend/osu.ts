@@ -1,6 +1,6 @@
 /* osu.ts: osu! in the preview: the account, other players, searching and adding beatmaps. Nothing is asked of
  * any real server. */
-import type { CollectorCollection, FoundSet, Friend, MirrorPage, MirrorQuery, OsuAccount, OsuStandardResult, OtherScore, Play } from "./types";
+import type { MapRow, CollectorCollection, FoundSet, Friend, MirrorPage, MirrorQuery, OsuAccount, OsuPractice, OsuStandardComparison, OsuStandardResult, OtherScore, Play } from "./types";
 import { chance } from "../chance";
 import { msdRates } from "../charts";
 import { etterna, makeSets, MODES, world } from "../world";
@@ -58,12 +58,7 @@ async function compare(name: string): Promise<unknown> {
       tell(stage, Math.round((total * done) / 10), total);
       if (!(await goOn(100))) fail("cancelled", "Cancelled");
     }
-  const charts = four.map((map) => {
-    const mine = world.mapOf(map.id);
-    const { onlineId: setId, title, artist, creator } = (mine ? world : online).sets[map.set];
-    const { onlineId: beatmapId, mode, cs, sr, srHt, srDt, shares, version } = map;
-    return { id: `o${beatmapId}`, beatmapId, setId, mode, cs, sr, srHt, srDt, shares, version, title, artist, creator, msdRates: msdRates(map), library: mine?.id };
-  });
+  const charts = four.map(chartOf);
   const plays = four.map((map, i): Play => {
     const acc = 0.99 - (i % 7) * 0.008;
     return { map: `o${map.onlineId}`, beatmapId: map.onlineId, mode: 3, date: Date.now() - i * 86_400_000, rank: 4, acc, score: 950_000, combo: 1000, source: "osu", id: 9_000_000 + i, top: i + 1, ...etterna(map, 1, acc) };
@@ -71,15 +66,50 @@ async function compare(name: string): Promise<unknown> {
   return { player: { id: 7, name, country: "KR", rank: 1234, countryRank: 56, pp: 9876.5, accuracy: 0.9812, playCount: 45_678 }, charts, plays, counts: { top: plays.length, firsts: 3, recent: 2, mostPlayed: 12 }, unreadable: 2 };
 }
 
-const SKILLS = [["aim", "Aim"], ["speed", "Speed"], ["stamina", "Stamina"], ["accuracy", "Accuracy"], ["reading", "Reading"], ["flow", "Flow"]];
+function chartOf(map: MapRow) {
+  const mine = world.mapOf(map.id);
+  const { onlineId: setId, title, artist, creator } = (mine ? world : online).sets[map.set];
+  const { onlineId, mode, cs, sr, srHt, srDt, shares, version } = map;
+  return { id: `o${onlineId}`, beatmapId: onlineId!, setId, mode, cs, sr, srHt, srDt, shares, version, title, artist, creator, msdRates: msdRates(map), library: mine?.id };
+}
+
+const SKILLS = ["Wide angle aim", "Precision", "Accuracy", "Snap aim", "Finger control", "Aim stamina", "Speed", "Density reading", "Tapping stamina", "Slider control", "Flow aim"].map((label) => ({ id: label.toLowerCase().replaceAll(" ", "-"), label }));
+const skillValue = (i: number): number => 21 + 4 * Math.sin(i * 2.1);
 function standard(plays: { acc: number; date: number }[]): OsuStandardResult {
-  const values = SKILLS.map((_, i) => 5.2 - i * 0.35);
   const summary = { scoreCount: plays.length, analyzedBeatmapCount: plays.length, metadataOnlyCount: 0, failedDifficultyCount: 0, method: "preview", engine: "preview", comfortStars: 4.6, peakStars: 6.1, preferredAr: [8, 9.3] as [number, number], typicalLength: 110_000 };
   return {
-    overall: 4.8, summary,
-    skills: SKILLS.map(([id, label], i) => ({ id, label, group: i < 3 ? "Mechanics" : "Control", description: `How good your ${label.toLowerCase()} is.`, value: values[i], confidence: 1 - i * 0.12, evidence: plays.slice(i * 3, i * 3 + 5).map((_, n) => ({ play: i * 3 + n, worth: values[i] - n * 0.1 })) })),
-    trend: Array.from({ length: 20 }, (_, i) => ({ date: Date.now() - (20 - i) * 30 * 86_400_000, values: [4.8, ...values].map((value) => value * (0.75 + i / 80)) })),
+    overall: 21.4, summary,
+    skills: SKILLS.map(({ id, label }, i) => ({
+      id, label, group: "", description: "", value: skillValue(i), confidence: 1 - i * 0.05,
+      evidence: plays.slice(i % 4, (i % 4) + (i === 9 ? 3 : 5)).map((_, n) => ({ play: (i % 4) + n, worth: skillValue(i) - n * 0.7 })),
+    })),
+    trend: Array.from({ length: 20 }, (_, i) => ({ date: Date.now() - (20 - i) * 30 * 86_400_000, values: [21.4, ...SKILLS.map((_, n) => skillValue(n))].map((value, n) => value * (0.75 + i / 80 + Math.sin(i + n) / 60)) })),
   };
+}
+const osuMaps = online.maps.filter(({ mode }) => mode === 0);
+const about = ({ onlineId, version, set }: (typeof osuMaps)[number]) => ({ beatmapId: onlineId!, setId: online.sets[set].onlineId!, title: online.sets[set].title, titleUnicode: "", artist: online.sets[set].artist, artistUnicode: "", version });
+async function compareStandard(name: string): Promise<OsuStandardComparison> {
+  if (name === "nobody") fail("not-found", "osu! has no player with that name.");
+  for (let done = 0; done <= 40; done += 8) {
+    await emit("compare-progress", { stage: "charts", done, total: 40 });
+    await sleep(150);
+  }
+  const plays = osuMaps.slice(0, 9).map((map, i) => ({ ...about(map), mods: i % 3 ? [] : ["HD", "DT"], acc: 0.99 - i / 150, date: Date.now() - i * 86_400_000 }));
+  return {
+    player: { id: 7, name, rank: 1234, pp: 9876.5, accuracy: 0.9812 }, overall: 23.1, plays,
+    skills: SKILLS.map(({ id, label }, i) => ({ id, label, group: "", description: "", value: skillValue(i + 3) + 1.5, confidence: 1, evidence: [0, 1, 2, 3, 4].map((n) => ({ play: (i + n) % plays.length, worth: skillValue(i + 3) + 1.5 - n * 0.6 })) })),
+  };
+}
+async function recommend(skills: { id: string; value: number }[]): Promise<OsuPractice> {
+  for (let done = 0; done <= 60; done += 15) {
+    await emit("recommend-progress", { stage: "charts", done, total: 60 });
+    await sleep(150);
+  }
+  const some = (from: number, value: number, mods: string[]) => osuMaps.slice(from, from + 5).map((map, i) => ({ ...about(map), value: value * (1.02 + i / 100), after: value + 0.4 + i / 10, mods, rate: mods.includes("DT") ? 1.5 : 1 }));
+  return [...skills].sort((a, b) => a.value - b.value).map(({ id, value }, i) => ({
+    skill: id, label: SKILLS.find((one) => one.id === id)!.label, from: value, lo: value * 1.01, hi: value * 1.1, picks: some(i, value, i % 2 ? ["DT"] : []),
+    byMods: Object.fromEntries(["", "DT", "HR", "HD", "HDDT", "HRDT", "HDHR"].map((mods, n) => [mods, some(i + n, value, mods.match(/../g) ?? [])])),
+  }));
 }
 
 // ── beatmaps on osu! ──
@@ -228,9 +258,14 @@ export const osu: Commands = {
   },
   get_profile_extras: () => ({ pinned: [], favourites: [], favouritesTotal: 0, coverUrl: null, achievements: [] }),
   compare_player: ({ name }) => compare(name.trim()),
+  async rate_charts({ beatmaps }) {
+    await sleep(900);
+    return online.maps.filter(({ onlineId }) => beatmaps.includes(onlineId)).map(chartOf);
+  },
   cancel_compare: () => void (stopped = true),
   osu_standard: ({ plays }) => standard(plays),
-  osu_recommendations: () => [],
+  osu_recommendations: ({ skills }) => recommend(skills),
+  compare_osu_standard: ({ name }) => compareStandard(name.trim()),
 
   search_mirrors: ({ query }) => search(query),
   get_pp_map_data: ({ mode }) => catalog(mode),

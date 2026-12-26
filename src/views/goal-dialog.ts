@@ -24,6 +24,8 @@ export interface GoalPreset {
   rate?: number;
   /** the skills of osu!standard; those without confidence aren't known yet */
   stdSkills?: { id: string; label: string; value: number; confidence: number }[];
+  /** the one of them it begins with */
+  std?: string;
   /** pp and rank only of this one */
   ruleset?: Ruleset;
 }
@@ -71,7 +73,7 @@ export function openGoalDialog(preset: GoalPreset = {}): void {
     kind: preset.kind ?? (map ? "chart" : "skill"),
     keys: keyCounts.includes(preset.keys ?? 0) ? preset.keys! : keyCounts[0],
     skillset: preset.skillset ?? "overall",
-    std: (std?.find(({ confidence }) => confidence > 0) ?? std?.[0])?.id ?? "",
+    std: preset.std ?? (std?.find(({ confidence }) => confidence > 0) ?? std?.[0])?.id ?? "",
     ruleset: preset.ruleset ?? (known.includes(usual) || !known.length ? usual : known[0]),
     metric: "pp",
     rate: preset.rate ?? 1,

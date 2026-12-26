@@ -115,7 +115,7 @@ export function recentPlayers(): string[] {
     return [];
   }
 }
-function remember(name: string): void {
+export function remember(name: string): void {
   const others = recentPlayers().filter((other) => other.toLowerCase() !== name.toLowerCase());
   try {
     localStorage.setItem(KEPT, JSON.stringify([name, ...others].slice(0, MOST)));

@@ -9,7 +9,8 @@ import type { HeartTry } from "../heart-stats";
 import { fromRust } from "../i18n";
 import type { Match, MatchPatch } from "../matches";
 import type { ChartMods } from "../mods";
-import type { LibCandidate, OsuPractice, OsuStandardComparison, OsuStandardPlay, OsuStandardResult } from "../osu-standard";
+import type { LibCandidate, OsuPractice } from "../osu-practice";
+import type { OsuStandardComparison, OsuStandardPlay, OsuStandardResult } from "../osu-standard";
 import type { Pool, PoolKind } from "../pools";
 import type { SitTry } from "../sittings";
 import type {

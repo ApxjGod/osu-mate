@@ -8,7 +8,7 @@ import { coachEvents, coachNow, tiredNow, xpNow } from "./coach";
 import { companionPrefs, cornerOf, type CompanionAsk, type CompanionFeed, type CompanionPrefs, type NextMap } from "./companion";
 import { historyNow, mapIndexOf } from "./history";
 import { isLater, kept, keptEvents, toggleLater } from "./kept";
-import { practiceEvents, practiceMaps } from "./osu-standard";
+import { practiceEvents, practiceMaps } from "./osu-practice";
 import { go } from "./router";
 import { events, setPrefs, store } from "./store";
 import { dayKey, pick, streakOf } from "./training";
