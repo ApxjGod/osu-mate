@@ -28,7 +28,7 @@ jobs:
           - { name: Mac (Apple Silicon), system: macos-15, target: aarch64-apple-darwin }
           - { name: Mac (Intel), system: macos-15, target: x86_64-apple-darwin }
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - &packages
         name: Packages
@@ -65,7 +65,7 @@ jobs:
           - { name: Linux, system: ubuntu-22.04, game: osu.AppImage }
           - { name: Mac, system: macos-15, game: osu.app.Apple.Silicon.zip }
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - *packages
       - uses: ./.github/actions/tools

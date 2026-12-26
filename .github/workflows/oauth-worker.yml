@@ -18,7 +18,7 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' || vars.DEPLOY_OSU_MATE_OAUTH == 'true' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Deploy OAuth Worker
         uses: cloudflare/wrangler-action@v4
         with:
