@@ -340,33 +340,27 @@ fn watch_plays(app: &AppHandle) {
     }
     *live = None;
     let Some(storage) = storage else { return };
-    let handle = app.clone();
-    let seen = app.clone();
-    let watcher = live::watch(
-        &storage,
-        move |play| {
-            let state = handle.state::<AppState>();
-            let play = {
-                let conn = state.db();
-                match live::store(&conn, &play) {
-                    Ok(true) => live::with_library(&conn, play),
-                    Ok(false) => return,
-                    Err(e) => Err(e),
+    let app = app.clone();
+    let watcher = live::watch(&storage, move |new| {
+        let state = app.state::<AppState>();
+        match new {
+            live::New::Play(play) => {
+                let db = state.db();
+                let play = live::store(&db, &play).and_then(|new| new.then(|| live::with_library(&db, *play)).transpose());
+                drop(db);
+                match play {
+                    Ok(Some(play)) => drop(app.emit("live-play", play)),
+                    Ok(None) => {}
+                    Err(error) => eprintln!("[live] {error}"),
                 }
-            };
-            match play {
-                Ok(p) => {
-                    let _ = handle.emit("live-play", p);
-                }
-                Err(e) => eprintln!("[live] {e}"),
             }
-        },
-        // a beatmap imported or saved in lazer: the library is behind until the next scan
-        move || {
-            seen.state::<AppState>().maps_seen.store(lazer::now_ms(), Ordering::SeqCst);
-            let _ = seen.emit("lazer-maps", ());
-        },
-    );
+            // the library doesn't have it until it's read again
+            live::New::Map => {
+                state.maps_seen.store(lazer::now_ms(), Ordering::SeqCst);
+                app.emit("lazer-maps", ()).ok();
+            }
+        }
+    });
     if let Some(w) = watcher {
         *live = Some((storage, w));
     }
@@ -467,17 +461,13 @@ fn map_by_md5(state: State<'_, AppState>, md5: String) -> Result<Option<String>>
 /// The plays since `since` (unix ms), newest first.
 #[tauri::command]
 async fn live_plays(app: AppHandle, since: i64) -> Result<Vec<live::LivePlay>> {
-    tauri::async_runtime::spawn_blocking(move || live::since(&app.state::<AppState>().db(), since))
-        .await
-        .map_err(|e| Error::known("internal", e.to_string()))?
+    in_background(app, move |state| live::since(&state.db(), since)).await
 }
 
 /// One play.
 #[tauri::command]
 async fn live_play(app: AppHandle, id: String) -> Result<Option<live::LivePlay>> {
-    tauri::async_runtime::spawn_blocking(move || live::get(&app.state::<AppState>().db(), &id))
-        .await
-        .map_err(|e| Error::known("internal", e.to_string()))?
+    in_background(app, move |state| live::get(&state.db(), &id)).await
 }
 
 /// The collections that can be a pool in the companion window.
