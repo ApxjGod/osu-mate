@@ -1,94 +1,90 @@
-//! Files only this Windows user can read back: the osu! login's tokens are sealed with Windows'
-//! own data protection (DPAPI, tied to the user's Windows login), so a copy of the data folder,
-//! a backup or another user on the PC gets nothing usable. Elsewhere the bytes are kept as they are.
+//! Keeps logins on Windows so that only the same Windows user can read them: a copy of the folder is
+//! worth nothing to anyone else. Other systems have no such thing for every desktop, there they're
+//! kept as they are.
 
-/// What a sealed file starts with (older, plain files don't).
-const MARK: &[u8] = b"osu-mate-sealed-1\n";
-/// …and did up to 1.7.1: still read, so nobody has to log in again.
-const OLD_MARK: &[u8] = b"fumen-sealed-1\n";
+use std::io;
 
-/// `plain` sealed for this user.
-pub fn seal(plain: &[u8]) -> std::io::Result<Vec<u8>> {
-    let sealed = imp::protect(plain)?;
-    Ok([MARK, &sealed].concat())
+const SEAL: &[u8] = b"osu-mate-sealed-1\n";
+/// Files sealed before 1.8 begin with this one.
+const OLDER_SEAL: &[u8] = b"fumen-sealed-1\n";
+
+pub fn seal(secret: &[u8]) -> io::Result<Vec<u8>> {
+    let mut file = SEAL.to_vec();
+    file.extend(system::lock(secret)?);
+    Ok(file)
 }
 
-/// The bytes of a file written by [`seal`]; a file from before sealing comes back as it is, with
-/// `false` (so it gets sealed on the next write).
-pub fn open(stored: &[u8]) -> Option<(Vec<u8>, bool)> {
-    match stored.strip_prefix(MARK).or_else(|| stored.strip_prefix(OLD_MARK)) {
-        Some(sealed) => imp::unprotect(sealed).map(|p| (p, true)),
-        None => Some((stored.to_vec(), false)),
-    }
+/// What's in a file, and if it was sealed: the first versions didn't. None if it isn't this user's.
+pub fn open(file: &[u8]) -> Option<(Vec<u8>, bool)> {
+    let locked = [SEAL, OLDER_SEAL].iter().find_map(|seal| file.strip_prefix(*seal));
+    let Some(locked) = locked else { return Some((file.to_vec(), false)) };
+    system::unlock(locked).map(|secret| (secret, true)).ok()
 }
 
 #[cfg(windows)]
-mod imp {
+mod system {
+    use std::io;
+    use std::ptr::{null, null_mut};
+
     use windows_sys::Win32::Foundation::LocalFree;
-    use windows_sys::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB};
+    use windows_sys::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN as NO_QUESTIONS, CRYPT_INTEGER_BLOB as Blob};
 
-    fn blob(data: &[u8]) -> CRYPT_INTEGER_BLOB {
-        CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 }
-    }
-
-    /// Copies DPAPI's output and frees it.
-    unsafe fn take(out: CRYPT_INTEGER_BLOB) -> Vec<u8> {
-        let bytes = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
-        LocalFree(out.pbData as _);
-        bytes
-    }
-
-    pub fn protect(plain: &[u8]) -> std::io::Result<Vec<u8>> {
-        let input = blob(plain);
-        let mut out = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
-        let ok = unsafe { CryptProtectData(&input, std::ptr::null(), std::ptr::null(), std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out) };
-        if ok == 0 {
-            return Err(std::io::Error::last_os_error());
+    /// Windows' two functions are alike: something in, something out that has to be freed.
+    fn ask(data: &[u8], windows: impl FnOnce(&Blob, &mut Blob) -> i32) -> io::Result<Vec<u8>> {
+        let given = Blob { cbData: data.len() as u32, pbData: data.as_ptr().cast_mut() };
+        let mut got = Blob { cbData: 0, pbData: null_mut() };
+        if windows(&given, &mut got) == 0 || got.pbData.is_null() {
+            return Err(io::Error::last_os_error());
         }
-        Ok(unsafe { take(out) })
+        // SAFETY: it worked, so there are that many bytes, and they're ours to free
+        unsafe {
+            let bytes = std::slice::from_raw_parts(got.pbData, got.cbData as usize).to_vec();
+            LocalFree(got.pbData.cast());
+            Ok(bytes)
+        }
     }
 
-    pub fn unprotect(sealed: &[u8]) -> Option<Vec<u8>> {
-        let input = blob(sealed);
-        let mut out = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
-        let ok = unsafe { CryptUnprotectData(&input, std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out) };
-        (ok != 0).then(|| unsafe { take(out) })
+    pub fn lock(secret: &[u8]) -> io::Result<Vec<u8>> {
+        // SAFETY: both blobs live for as long as the call; the rest may be null
+        ask(secret, |given, got| unsafe { CryptProtectData(given, null(), null(), null(), null(), NO_QUESTIONS, got) })
+    }
+    pub fn unlock(locked: &[u8]) -> io::Result<Vec<u8>> {
+        // SAFETY: as above
+        ask(locked, |given, got| unsafe { CryptUnprotectData(given, null_mut(), null(), null(), null(), NO_QUESTIONS, got) })
     }
 }
 
 #[cfg(not(windows))]
-mod imp {
-    pub fn protect(plain: &[u8]) -> std::io::Result<Vec<u8>> {
-        Ok(plain.to_vec())
+mod system {
+    pub fn lock(secret: &[u8]) -> std::io::Result<Vec<u8>> {
+        Ok(secret.to_vec())
     }
-
-    pub fn unprotect(sealed: &[u8]) -> Option<Vec<u8>> {
-        Some(sealed.to_vec())
-    }
+    pub use lock as unlock;
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const TOKEN: &[u8] = b"{\"access_token\":\"abcdef\"}";
+
     #[test]
-    fn a_login_sealed_by_an_older_version_opens() {
-        let old = [OLD_MARK, &imp::protect(b"abc").unwrap()].concat();
-        assert_eq!(open(&old), Some((b"abc".to_vec(), true)));
+    fn a_login_is_sealed_and_opened() {
+        let file = seal(TOKEN).unwrap();
+        assert_eq!(open(&file), Some((TOKEN.to_vec(), true)));
+        assert_eq!(cfg!(windows), !file.windows(6).any(|part| part == b"abcdef"), "it can't be read in the file");
     }
 
     #[test]
-    fn sealed_bytes_open_again() {
-        let plain = br#"{"access_token":"abc"}"#;
-        let sealed = seal(plain).unwrap();
-        assert!(sealed.starts_with(MARK));
-        #[cfg(windows)]
-        assert!(!sealed.windows(3).any(|w| w == b"abc"), "the token isn't readable in the file");
-        assert_eq!(open(&sealed), Some((plain.to_vec(), true)));
-        // a plain file from before
-        assert_eq!(open(plain), Some((plain.to_vec(), false)));
-        // a broken sealed file
-        #[cfg(windows)]
-        assert_eq!(open(&[MARK, b"junk"].concat()), None);
+    fn older_files_still_open() {
+        assert_eq!(open(TOKEN), Some((TOKEN.to_vec(), false)));
+        let sealed = [OLDER_SEAL, &system::lock(TOKEN).unwrap()].concat();
+        assert_eq!(open(&sealed), Some((TOKEN.to_vec(), true)));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_broken_one_does_not() {
+        assert_eq!(open(&[SEAL, b"nonsense"].concat()), None);
     }
 }

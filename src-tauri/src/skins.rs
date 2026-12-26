@@ -1,128 +1,106 @@
-//! lazer's skins, for the playfield preview.
-//!
-//! The skins themselves come with the library import (the sidecar exports every skin with its
-//! files). Two more things live outside the database:
-//!   - which skin is selected: `Skin = <id>` in lazer's `game.ini`, read fresh each time;
-//!   - the built-in "classic" and "retro" textures and the argon / triangles hit sounds, embedded
-//!     in the installed lazer's `osu.Game.Resources.dll`. The sidecar extracts them into osu!mate's
-//!     cache once per lazer version; they're served as `osumate://localhost/skin/<skin>/<file>`.
+//! lazer's skins, as the playfield needs them. Those someone has are in the library. Those that come with
+//! lazer aren't files at all: their pictures and sounds are inside its `osu.Game.Resources.dll`, which
+//! the sidecar unpacks into osu!mate's cache whenever lazer has been updated.
 
+use std::collections::HashSet;
+use std::fs;
+use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
+use zip::write::SimpleFileOptions;
+use zip::ZipWriter;
 
 use crate::error::{Error, Result};
-use crate::lazer;
-use crate::paths::LazerInstall;
+use crate::paths::{modified_ms, LazerInstall};
 
-/// What a skin renders like, from its lazer type (`InstantiationInfo`), mirroring
-/// `SkinInfo.CreateInstance`: no type means a legacy skin imported before types were stored, and
-/// the old name of the triangles skin was `DefaultSkin`.
-pub fn kind_of(instantiation: Option<&str>) -> &'static str {
-    let Some(info) = instantiation.filter(|s| !s.trim().is_empty()) else { return "legacy" };
-    let ty = info.split(',').next().unwrap_or("").trim();
-    let name = ty.rsplit('.').next().unwrap_or(ty);
-    match name {
+/// The skins that come with lazer, by the folder they're unpacked to.
+const BUILT_IN: [&str; 5] = ["classic", "retro", "triangles", "argon", "argon-pro"];
+/// Goes up when more is unpacked than before, so that it's done again.
+const UNPACKED: u32 = 4;
+/// Says in the folder what it was made from.
+const STAMP: &str = "stamp";
+/// The most a skin may be when it's packed.
+const LARGEST: usize = 400 << 20;
+const MOST_FILES: usize = 5000;
+
+/// What a skin is like, by the class lazer has for it ("osu.Game.Skinning.ArgonSkin, osu.Game").
+/// Old skins have none, and what's unknown is most likely someone's own.
+pub fn kind_of(class: Option<&str>) -> &'static str {
+    let name = class.and_then(|class| class.split(',').next()?.trim().rsplit('.').next());
+    match name.unwrap_or_default() {
+        "ArgonSkin" => "argon",
+        "ArgonProSkin" => "argon-pro",
+        "TrianglesSkin" | "DefaultSkin" => "triangles",
         "DefaultLegacySkin" => "classic",
         "RetroSkin" => "retro",
-        "LegacySkin" => "legacy",
-        "TrianglesSkin" | "DefaultSkin" => "triangles",
-        "ArgonProSkin" => "argon-pro",
-        "ArgonSkin" => "argon",
         _ => "legacy",
     }
 }
 
-/// The skin lazer has selected (`Skin = <guid>` in `game.ini`), lowercased.
-pub fn selected(install: &LazerInstall) -> Option<String> {
-    // game.ini moves with the rest of lazer's data; look where the data is first
-    [&install.storage, &install.path].iter().find_map(|dir| {
-        let text = std::fs::read_to_string(Path::new(dir).join("game.ini")).ok()?;
-        parse_selected(&text)
-    })
+/// The skin that's on in lazer, by its id in small letters.
+fn selected(install: &LazerInstall) -> Option<String> {
+    let folders = [&install.storage, &install.path];
+    folders.into_iter().find_map(|folder| chosen_in(&fs::read_to_string(Path::new(folder).join("game.ini")).ok()?))
+}
+fn chosen_in(ini: &str) -> Option<String> {
+    let values = ini.lines().filter_map(|line| line.split_once('=')).filter(|(key, _)| key.trim() == "Skin");
+    values.map(|(_, id)| id.trim().to_ascii_lowercase()).find(|id| !id.is_empty())
 }
 
-fn parse_selected(ini: &str) -> Option<String> {
-    ini.lines().find_map(|line| {
-        let (key, value) = line.split_once('=')?;
-        let value = value.trim();
-        (key.trim() == "Skin" && !value.is_empty()).then(|| value.to_ascii_lowercase())
-    })
+// ── lazer's own ──
+
+fn unpacked(cache: &Path) -> PathBuf {
+    cache.join("lazer-skins")
 }
 
-// ── Built-in textures and sounds ────────────────────────────────────────────
-
-/// Folders of the extraction: classic / retro textures (and classic's sounds), the hit sounds of
-/// lazer's other built-in skins.
-const BUILTIN: [&str; 5] = ["classic", "retro", "triangles", "argon", "argon-pro"];
-
-/// Bumped when the extraction takes more out of the resources (2: hit sounds, 3: osu!taiko's
-/// default drum and argon's taiko drums, 4: osu! and osu!catch textures, the cursor trail, spinner
-/// and banana sounds).
-const EXTRACT_VERSION: u32 = 4;
-
-/// The installed lazer's resources assembly.
-fn resources_dll() -> Option<PathBuf> {
-    let dll = crate::lazer_app::installed()?.dir.join("osu.Game.Resources.dll");
-    dll.is_file().then_some(dll)
-}
-
-pub fn builtin_dir(cache_dir: &Path) -> PathBuf {
-    cache_dir.join("lazer-skins")
-}
-
-/// Extracts the built-in skin textures if lazer's resources changed since the last time (or were
-/// never extracted). Errors leave the previous extraction in place.
-pub fn refresh_builtin(cache_dir: &Path) -> Result<()> {
-    // the import and the skin list may both ask at once
-    static BUSY: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(dll) = resources_dll() else { return Ok(()) };
-    let meta = std::fs::metadata(&dll)?;
-    let stamp = format!("v{EXTRACT_VERSION} {} {}", meta.len(), crate::paths::modified_ms(&meta));
-    let dir = builtin_dir(cache_dir);
-    if std::fs::read_to_string(dir.join("stamp")).ok().as_deref() == Some(stamp.as_str()) {
+/// Unpacks lazer's skins if that hasn't been done for this version of it. If it doesn't work, the ones
+/// from before stay.
+pub fn refresh_builtin(cache: &Path) -> Result<()> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(resources) = crate::lazer_app::installed().map(|lazer| lazer.dir.join("osu.Game.Resources.dll")) else { return Ok(()) };
+    let Ok(about) = fs::metadata(&resources) else { return Ok(()) };
+    let stamp = format!("v{UNPACKED} {} {}", about.len(), modified_ms(&about));
+    let folder = unpacked(cache);
+    if fs::read_to_string(folder.join(STAMP)).is_ok_and(|made_from| made_from == stamp) {
         return Ok(());
     }
-    let tmp = cache_dir.join("lazer-skins.part");
-    let _ = std::fs::remove_dir_all(&tmp);
-    std::fs::create_dir_all(&tmp)?;
-    lazer::run_skin_resources(&dll, &tmp)?;
-    std::fs::write(tmp.join("stamp"), &stamp)?;
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::rename(&tmp, &dir)?;
-    Ok(())
+    let new = cache.join("lazer-skins.part");
+    fs::remove_dir_all(&new).ok();
+    fs::create_dir_all(&new)?;
+    crate::lazer::run_skin_resources(&resources, &new)?;
+    fs::write(new.join(STAMP), stamp)?;
+    fs::remove_dir_all(&folder).ok();
+    Ok(fs::rename(new, folder)?)
 }
 
-/// A built-in texture's or sound's path, or `None` for names that could leave the folder.
-pub fn builtin_file(cache_dir: &Path, skin: &str, name: &str) -> Option<PathBuf> {
-    if !BUILTIN.contains(&skin) {
-        return None;
-    }
-    let ok = !name.is_empty()
-        && name != "stamp"
-        && !name.starts_with('.')
-        && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'@'));
-    ok.then(|| builtin_dir(cache_dir).join(skin).join(name))
+/// A file of one of lazer's skins. The names come from the webview, so they may not lead anywhere else.
+pub fn builtin_file(cache: &Path, skin: &str, name: &str) -> Option<PathBuf> {
+    let plain = |byte: u8| byte.is_ascii_alphanumeric() || b"._-@".contains(&byte);
+    let good = BUILT_IN.contains(&skin) && !name.is_empty() && !name.starts_with('.') && name.bytes().all(plain) && name != STAMP;
+    good.then(|| unpacked(cache).join(skin).join(name))
 }
 
-fn builtin_names(cache_dir: &Path, skin: &str) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(builtin_dir(cache_dir).join(skin)) else { return Vec::new() };
-    let mut names: Vec<String> = entries.filter_map(|e| e.ok()?.file_name().into_string().ok()).collect();
-    names.sort();
+fn names_of(cache: &Path, skin: &str) -> Vec<String> {
+    let files = fs::read_dir(unpacked(cache).join(skin)).into_iter().flatten().flatten();
+    let mut names: Vec<String> = files.filter_map(|file| file.file_name().into_string().ok()).collect();
+    names.sort_unstable();
     names
 }
 
-// ── For the UI ──────────────────────────────────────────────────────────────
+// ── for the window ──
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct SkinInfo {
     id: String,
     name: String,
     creator: String,
+    /// as `kind_of` says
     kind: String,
+    /// it came with lazer
     protected: bool,
 }
 
@@ -130,82 +108,65 @@ pub struct SkinInfo {
 #[serde(rename_all = "camelCase")]
 pub struct SkinList {
     skins: Vec<SkinInfo>,
-    /// lazer's selected skin
     selected: Option<String>,
-    /// file names of the built-in classic / retro textures (empty without a lazer install)
+    // what files there are of lazer's own; without lazer none
     classic: Vec<String>,
     retro: Vec<String>,
-    /// file names of the built-in hit sounds of triangles, argon and argon pro
     triangles: Vec<String>,
     argon: Vec<String>,
     argon_pro: Vec<String>,
 }
 
-pub fn list(conn: &Connection, install: Option<&LazerInstall>, cache_dir: &Path) -> Result<SkinList> {
-    let mut stmt = conn.prepare("SELECT id, name, creator, kind, protected FROM skins ORDER BY position")?;
-    let skins = stmt
-        .query_map([], |r| {
-            Ok(SkinInfo { id: r.get(0)?, name: r.get(1)?, creator: r.get(2)?, kind: r.get(3)?, protected: r.get(4)? })
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(SkinList {
-        skins,
-        selected: install.and_then(selected),
-        classic: builtin_names(cache_dir, "classic"),
-        retro: builtin_names(cache_dir, "retro"),
-        triangles: builtin_names(cache_dir, "triangles"),
-        argon: builtin_names(cache_dir, "argon"),
-        argon_pro: builtin_names(cache_dir, "argon-pro"),
-    })
+pub fn list(conn: &Connection, install: Option<&LazerInstall>, cache: &Path) -> Result<SkinList> {
+    let mut all = conn.prepare("SELECT id, name, creator, kind, protected FROM skins ORDER BY position")?;
+    let skins = all.query_map([], |row| {
+        let (id, name, creator, kind, protected) = row.try_into()?;
+        Ok(SkinInfo { id, name, creator, kind, protected })
+    })?;
+    let [classic, retro, triangles, argon, argon_pro] = BUILT_IN.map(|skin| names_of(cache, skin));
+    Ok(SkinList { skins: skins.collect::<rusqlite::Result<_>>()?, selected: install.and_then(selected), classic, retro, triangles, argon, argon_pro })
 }
 
-/// One skin's files as stored (JSON `[[filename, sha256], …]`).
+/// A skin's files, `[[name, key], …]` as JSON.
 pub fn files(conn: &Connection, id: &str) -> Result<Option<String>> {
-    use rusqlite::OptionalExtension;
-    Ok(conn.query_row("SELECT files FROM skins WHERE id = ?1", [id], |r| r.get(0)).optional()?)
+    Ok(conn.query_row("SELECT files FROM skins WHERE id = ?", [id], |row| row.get(0)).optional()?)
 }
 
-/// the most a skin may weigh unpacked
-const PACK_MAX: usize = 400 * 1024 * 1024;
+// ── making one ──
 
-/// A name that stays inside the skin's folder, as an archive writes it.
+/// What a file may be called in a skin.
 fn inside(name: &str) -> Option<String> {
     let name = name.replace('\\', "/");
-    let ok = !name.is_empty()
-        && name.len() <= 240
-        && !name.contains(':')
-        && !name.chars().any(char::is_control)
-        && name.split('/').all(|p| !p.is_empty() && p != "." && p != "..");
-    ok.then_some(name)
+    let fine = |part: &str| !matches!(part, "" | "." | "..") && !part.chars().any(|c| c == ':' || c.is_control());
+    (name.len() <= 240 && name.split('/').all(fine)).then_some(name)
 }
 
-/// An .osk (a zip) of a skin's files and its skin.ini. Files lazer no longer has are left out.
+/// Packs an `.osk`: `ini`, and the files by name and key. Those `read` hasn't any more are left out.
 pub fn pack(files: &[(String, String)], ini: &str, read: impl Fn(&str) -> Option<Vec<u8>>) -> Result<Vec<u8>> {
-    use std::io::Write;
-    let bad = || Error::known("bad-file", "The skin couldn't be packed.");
-    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-    let mut seen = std::collections::HashSet::from(["skin.ini".to_string()]);
-    let mut total = ini.len();
-    zip.start_file("skin.ini", opts).map_err(|_| bad())?;
-    zip.write_all(ini.as_bytes())?;
-    for (name, hash) in files.iter().take(5000) {
-        let Some(name) = inside(name) else { continue };
-        if !seen.insert(name.to_lowercase()) {
-            continue;
+    let failed = || Error::known("bad-file", "The skin couldn't be packed.");
+    let mut osk = ZipWriter::new(Cursor::new(Vec::new()));
+    let mut size = 0;
+    let mut add = |name: &str, bytes: &[u8]| {
+        size += bytes.len();
+        if size > LARGEST {
+            return Err(failed());
         }
-        let Some(bytes) = read(hash) else { continue };
-        total += bytes.len();
-        if total > PACK_MAX {
-            return Err(bad());
+        osk.start_file(name, SimpleFileOptions::default()).map_err(|_| failed())?;
+        Ok(osk.write_all(bytes)?)
+    };
+    add("skin.ini", ini.as_bytes())?;
+    // Windows doesn't tell Cursor.png from cursor.png
+    let mut names = HashSet::from(["skin.ini".to_string()]);
+    for (name, key) in files.iter().take(MOST_FILES) {
+        let Some(name) = inside(name).filter(|name| names.insert(name.to_lowercase())) else { continue };
+        if let Some(bytes) = read(key) {
+            add(&name, &bytes)?;
         }
-        zip.start_file(name, opts).map_err(|_| bad())?;
-        zip.write_all(&bytes)?;
     }
-    if seen.len() < 2 {
-        return Err(bad());
+    if names.len() == 1 {
+        return Err(failed());
     }
-    Ok(zip.finish().map_err(|_| bad())?.into_inner())
+    osk.finish().map(Cursor::into_inner).map_err(|_| failed())
 }
 
 #[cfg(test)]
@@ -213,45 +174,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn packs_a_skin_and_nothing_outside_it() {
-        let files = [("cursor.png", "a"), ("sub\\hit.wav", "b"), ("../evil.exe", "a"), ("C:/x.png", "a"), ("Skin.ini", "a"), ("CURSOR.png", "b"), ("gone.png", "none")]
-            .map(|(n, h)| (n.to_string(), h.to_string()));
-        let zip = pack(&files, "[General]\nName: Mix", |h| (h != "none").then(|| h.as_bytes().to_vec())).unwrap();
-        let mut z = zip::ZipArchive::new(std::io::Cursor::new(zip)).unwrap();
-        let names: Vec<String> = (0..z.len()).map(|i| z.by_index(i).unwrap().name().unwrap().to_string()).collect();
-        assert_eq!(names, ["skin.ini", "cursor.png", "sub/hit.wav"]);
-        assert!(pack(&[], "x", |_| None).is_err());
+    fn a_skin_is_packed_without_what_does_not_belong() {
+        let files = [("cursor.png", "a"), ("sub\\hit.wav", "b"), ("../evil.exe", "a"), ("C:/x.png", "a"), ("Skin.ini", "a"), ("CURSOR.png", "b"), ("gone.png", "none"), ("a//b", "a")];
+        let files = files.map(|(name, key)| (name.to_string(), key.to_string()));
+        let osk = pack(&files, "[General]\nName: Mix", |key| (key != "none").then(|| key.into())).unwrap();
+        let mut osk = zip::ZipArchive::new(Cursor::new(osk)).unwrap();
+        let mut names: Vec<_> = (0..osk.len()).map(|i| osk.by_index(i).unwrap().name().unwrap().to_string()).collect();
+        names.sort();
+        assert_eq!(names, ["cursor.png", "skin.ini", "sub/hit.wav"]);
+        assert!(pack(&[], "", |_| None).is_err());
     }
 
     #[test]
-    fn kinds() {
-        assert_eq!(kind_of(Some("osu.Game.Skinning.LegacySkin, osu.Game")), "legacy");
-        assert_eq!(kind_of(Some("osu.Game.Skinning.DefaultLegacySkin, osu.Game")), "classic");
-        assert_eq!(kind_of(Some("osu.Game.Skinning.ArgonProSkin, osu.Game")), "argon-pro");
-        assert_eq!(kind_of(Some("osu.Game.Skinning.ArgonSkin, osu.Game")), "argon");
-        assert_eq!(kind_of(Some("osu.Game.Skinning.TrianglesSkin, osu.Game")), "triangles");
-        assert_eq!(kind_of(Some("osu.Game.Skinning.DefaultSkin, osu.Game")), "triangles");
-        assert_eq!(kind_of(Some("osu.Game.Skinning.RetroSkin, osu.Game")), "retro");
-        assert_eq!(kind_of(None), "legacy");
-        assert_eq!(kind_of(Some("  ")), "legacy");
+    fn a_class_says_what_it_is_like() {
+        for (class, kind) in [("LegacySkin", "legacy"), ("DefaultLegacySkin", "classic"), ("ArgonProSkin", "argon-pro"), ("ArgonSkin", "argon"), ("TrianglesSkin", "triangles"), ("DefaultSkin", "triangles"), ("RetroSkin", "retro"), ("NewSkin", "legacy")] {
+            assert_eq!(kind_of(Some(&format!("osu.Game.Skinning.{class}, osu.Game"))), kind);
+        }
+        assert_eq!([kind_of(None), kind_of(Some(" "))], ["legacy"; 2]);
     }
 
     #[test]
-    fn game_ini() {
-        let ini = "Ruleset = mania\r\nSkin = 92F313AE-a16f-4629-9d98-1302fdec6ba8\r\nSkinEditor = 1\r\n";
-        assert_eq!(parse_selected(ini).as_deref(), Some("92f313ae-a16f-4629-9d98-1302fdec6ba8"));
-        assert_eq!(parse_selected("Skin =\n"), None);
-        assert_eq!(parse_selected("Volume = 1\n"), None);
+    fn the_skin_that_is_on() {
+        assert_eq!(chosen_in("Ruleset = mania\r\nSkinEditor = 1\r\nSkin = 92F313AE-a16f\r\n").as_deref(), Some("92f313ae-a16f"));
+        assert_eq!([chosen_in("Skin =\n"), chosen_in("Volume = 1\n")], [None, None]);
     }
 
     #[test]
-    fn builtin_names_stay_inside() {
-        let c = Path::new("C");
-        assert!(builtin_file(c, "classic", "mania-key1@2x.png").is_some());
-        assert!(builtin_file(c, "classic", "../x.png").is_none());
-        assert!(builtin_file(c, "classic", "a/b.png").is_none());
-        assert!(builtin_file(c, "classic", "stamp").is_none());
-        assert!(builtin_file(c, "argon-pro", "soft-hitclap.wav").is_some());
-        assert!(builtin_file(c, "other", "a.png").is_none());
+    fn only_files_of_a_skin() {
+        let file = |skin, name| builtin_file(Path::new("cache"), skin, name);
+        assert_eq!(file("classic", "mania-key1@2x.png"), Some(Path::new("cache").join("lazer-skins").join("classic").join("mania-key1@2x.png")));
+        for (skin, name) in [("classic", "../x.png"), ("classic", "a/b.png"), ("classic", "a\\b.png"), ("classic", STAMP), ("classic", ".x"), ("classic", ""), ("other", "a.png"), ("..", "a.png")] {
+            assert_eq!(file(skin, name), None, "{skin}/{name}");
+        }
     }
 }

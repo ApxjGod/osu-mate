@@ -1,179 +1,145 @@
-//! A difficulty's storyboard for the visualizer: its .osu (the [Events] sprites), the set's .osb,
-//! and the set's images by name, as addresses under `osumate://localhost/`. The webview reads and
-//! plays it (src/lib/vis/storyboard.ts).
+//! What the webview needs to play a map's storyboard (src/lib/vis/storyboard.ts): the two texts it's
+//! written in, and where the set's pictures are.
 //!
-//! lazer keeps every file of a set by hash (`file/<hash>`). stable's scan only keys what the
-//! library needs, so a storyboard's images (often in subfolders) are served from the set's folder
-//! by name: `sb/<chart key>/<name as hex>` (see `served`).
+//! lazer's pictures have keys like any file. stable's don't, only what the library needs has: they go
+//! by the chart they're beside and their name, `sb/<chart>/<name in hex>`.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde::Serialize;
 
+use crate::beatmap::events;
 use crate::error::Result;
-use crate::hitsounds::SetFiles;
-use crate::paths;
+use crate::paths::Files;
+use crate::set_files::MapFiles;
+
+const PICTURES: [&str; 6] = ["png", "jpg", "jpeg", "bmp", "gif", "webp"];
+/// folders within folders, and files in all, that are looked through in a stable set
+const DEEP: usize = 5;
+const MANY: usize = 20_000;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Storyboard {
-    /// the difficulty's .osu, whole
+    /// the whole chart: it can have a storyboard of its own
     pub osu: String,
-    /// the set's .osb, if it has one
+    /// the set's, for all of its maps
     pub osb: Option<String>,
-    /// the set's images: [name as in the set, address under osumate://localhost/]
+    /// the pictures: their names, and their addresses after osumate://localhost/
     pub files: Vec<(String, String)>,
 }
 
-const IMAGES: &[&str] = &["png", "jpg", "jpeg", "bmp", "gif", "webp"];
-/// how deep and how many files a stable set's folder is read
-const MAX_DEPTH: usize = 5;
-const MAX_FILES: usize = 20_000;
-
-fn is_image(name: &str) -> bool {
-    name.rsplit_once('.').is_some_and(|(_, ext)| IMAGES.contains(&ext.to_ascii_lowercase().as_str()))
+/// Is there a sprite or an animation?
+fn shows_something(text: &str, storyboard: bool) -> bool {
+    events(text, storyboard).any(|line| matches!(line.split_once(',').map(|(kind, _)| kind), Some("Sprite" | "Animation" | "4" | "6")))
 }
 
-/// Whether a storyboard text has anything to show: a sprite or an animation in its [Events]
-/// (an .osb has nothing but events, `whole`).
-pub fn has_elements(text: &str, whole: bool) -> bool {
-    let mut events = whole;
-    for line in text.trim_start_matches('\u{feff}').lines() {
-        let t = line.trim_end();
-        if t.starts_with('[') {
-            events = whole || t == "[Events]";
-            continue;
-        }
-        if !events || t.starts_with(' ') || t.starts_with('_') {
-            continue;
-        }
-        if t.starts_with("Sprite,") || t.starts_with("Animation,") || t.starts_with("4,") || t.starts_with("6,") {
-            return true;
-        }
-    }
-    false
+fn is_picture(name: &str) -> bool {
+    Path::new(name).extension().is_some_and(|kind| PICTURES.iter().any(|known| kind.eq_ignore_ascii_case(known)))
 }
 
-/// A library difficulty's storyboard, or None when it has nothing to show.
-pub fn for_map(conn: &Connection, files: &paths::Files, id: &str) -> Result<Option<Storyboard>> {
-    let row: Option<(Option<String>, String, String)> = conn
-        .query_row("SELECT m.hash, s.source, s.files FROM maps m JOIN sets s ON s.id = m.set_id WHERE m.id = ?1", [id], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-        })
-        .optional()?;
-    let Some((Some(hash), source, set_files)) = row else { return Ok(None) };
-    let Some(bytes) = files.read(&hash) else { return Ok(None) };
-    let osu = String::from_utf8_lossy(&bytes).into_owned();
-    let read = |p: &Path| std::fs::read(p).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
-
-    let (osb, list) = if source == "stable" {
-        let Some(dir) = files.path(&hash).and_then(|p| p.parent().map(Path::to_path_buf)) else { return Ok(None) };
-        let mut names = Vec::new();
-        walk(&dir, "", 0, &mut names);
-        names.sort_by_key(|n| n.to_lowercase());
-        // stable reads the .osb at the folder's top
-        let osb = names.iter().find(|n| !n.contains('/') && n.to_lowercase().ends_with(".osb")).and_then(|n| read(&dir.join(n)));
-        let list = names.into_iter().filter(|n| is_image(n)).map(|n| {
-            let addr = format!("sb/{hash}/{}", hex(&n));
-            (n, addr)
-        });
-        (osb, list.collect::<Vec<_>>())
-    } else {
-        let pairs: Vec<(String, String)> = serde_json::from_str(&set_files).unwrap_or_default();
-        let osb = SetFiles::new(pairs.clone()).storyboard().and_then(|h| files.read(h)).map(|b| String::from_utf8_lossy(&b).into_owned());
-        let list = pairs.into_iter().filter(|(n, _)| is_image(n)).map(|(n, h)| (n, format!("file/{h}")));
-        (osb, list.collect())
-    };
-    if !has_elements(&osu, false) && !osb.as_deref().is_some_and(|o| has_elements(o, true)) {
+pub fn for_map(conn: &Connection, files: &Files, id: &str) -> Result<Option<Storyboard>> {
+    let Some(map) = MapFiles::open(conn, files, id)? else { return Ok(None) };
+    let osb = map.osb();
+    if !shows_something(&map.osu, false) && !osb.as_ref().is_some_and(|text| shows_something(text, true)) {
         return Ok(None);
     }
-    Ok(Some(Storyboard { osu, osb, files: list }))
+    let pictures = match (&map.listed, map.folder()) {
+        (Some(list), _) => list.iter().filter(|(name, _)| is_picture(name)).map(|(name, key)| (name.clone(), format!("file/{key}"))).collect(),
+        (None, Some(folder)) => {
+            let names = pictures_in(&folder);
+            names.into_iter().map(|name| (name.clone(), format!("sb/{}/{}", map.key, to_hex(&name)))).collect()
+        }
+        (None, None) => Vec::new(),
+    };
+    Ok(Some(Storyboard { osu: map.osu, osb, files: pictures }))
 }
 
-/// The files under `dir` (names with `/`), a few levels down.
-fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<String>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    for e in entries.flatten() {
-        if out.len() >= MAX_FILES {
-            return;
-        }
-        let Ok(name) = e.file_name().into_string() else { continue };
-        let Ok(kind) = e.file_type() else { continue };
-        let rel = if prefix.is_empty() { name.clone() } else { format!("{prefix}/{name}") };
-        if kind.is_dir() {
-            if depth < MAX_DEPTH {
-                walk(&e.path(), &rel, depth + 1, out);
+/// The pictures in a folder and those in it, as the storyboard would call them.
+fn pictures_in(folder: &Path) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut seen = 0;
+    let mut todo = vec![(folder.to_path_buf(), String::new(), 0)];
+    while let Some((folder, before, depth)) = todo.pop() {
+        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten().take(MANY - seen) {
+            seen += 1;
+            let (Ok(name), Ok(kind)) = (entry.file_name().into_string(), entry.file_type()) else { continue };
+            let name = format!("{before}{name}");
+            if kind.is_dir() && depth < DEEP {
+                todo.push((entry.path(), format!("{name}/"), depth + 1));
+            } else if kind.is_file() && is_picture(&name) {
+                names.push(name);
             }
-        } else if kind.is_file() {
-            out.push(rel);
         }
     }
+    names.sort_by_cached_key(|name| name.to_lowercase());
+    names
 }
 
-fn hex(s: &str) -> String {
-    s.bytes().map(|b| format!("{b:02x}")).collect()
+fn to_hex(name: &str) -> String {
+    name.bytes().map(|byte| format!("{byte:02x}")).collect()
+}
+fn from_hex(hex: &str) -> Option<String> {
+    let digits: Vec<u8> = hex.chars().map(|digit| digit.to_digit(16).map(|value| value as u8)).collect::<Option<_>>()?;
+    let bytes = digits.chunks(2).map(|pair| <[u8; 2]>::try_from(pair).ok().map(|[high, low]| high << 4 | low)).collect::<Option<_>>()?;
+    String::from_utf8(bytes).ok()
 }
 
-fn unhex(s: &str) -> Option<String> {
-    if s.len() % 2 != 0 {
+/// The file at `sb/<chart>/<hex>`. The name comes from the page, so it has to be a way down from the
+/// chart's folder and nothing else.
+pub fn served(files: &Files, chart: &str, hex: &str) -> Option<PathBuf> {
+    let name = from_hex(hex)?;
+    let odd = |part: &str| part.is_empty() || part.contains([':', '\\']) || !matches!(Path::new(part).components().next(), Some(Component::Normal(_)));
+    if name.split('/').any(odd) {
         return None;
     }
-    let bytes: Option<Vec<u8>> = (0..s.len()).step_by(2).map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok()).collect();
-    String::from_utf8(bytes?).ok()
-}
-
-/// The file behind `sb/<chart key>/<hex name>`: the name inside the chart's own folder, never
-/// outside it.
-pub fn served(files: &paths::Files, key: &str, hex_name: &str) -> Option<PathBuf> {
-    let rel = files.stable.keys.get(key)?;
-    let dir = files.stable.songs.join(rel).parent()?.to_path_buf();
-    let name = unhex(hex_name)?;
-    let mut path = dir;
-    for part in name.split('/') {
-        if part.is_empty() || part == "." || part == ".." || part.contains(['\\', ':']) {
-            return None;
-        }
-        path.push(part);
-    }
-    Some(path)
+    let chart = files.stable.songs.join(files.stable.keys.get(chart)?);
+    Some(name.split('/').fold(chart.parent()?.to_path_buf(), |path, part| path.join(part)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::paths::StableFiles;
 
     #[test]
-    fn finds_elements_only_in_events() {
-        let osu = "osu file format v14\n[Events]\n0,0,\"bg.jpg\",0,0\nSprite,Background,Centre,\"sb/a.png\",320,240\n F,0,0,1000,1\n";
-        assert!(has_elements(osu, false));
-        // a hit object at x = 4 isn't a sprite
-        assert!(!has_elements("[Events]\n0,0,\"bg.jpg\",0,0\n[HitObjects]\n4,192,1000,1,0\n", false));
-        assert!(has_elements("[Events]\n6,0,1,\"a.png\",0,0,4,50,LoopForever\n", false));
-        assert!(has_elements("[Variables]\n$a=1\n[Events]\nSprite,Foreground,Centre,\"x.png\",0,0\n", true));
-        assert!(!has_elements("[Events]\n//Storyboard Layer 0 (Background)\n", true));
+    fn only_things_to_see_count() {
+        let osu = |events: &str| format!("osu file format v14\n[Events]\n0,0,\"bg.jpg\",0,0\n{events}\n[HitObjects]\n4,192,1000,1,0\n");
+        assert!(shows_something(&osu("Sprite,Background,Centre,\"sb/a.png\",320,240\n F,0,0,1000,1"), false));
+        assert!(shows_something(&osu("6,0,1,\"a.png\",0,0,4,50,LoopForever"), false));
+        assert!(!shows_something(&osu(" 4,0,1"), false), "a command isn't an element, nor is a note at x = 4");
+        assert!(shows_something("Animation,Foreground,Centre,\"x.png\",0,0\n", true));
+        assert!(!shows_something("[Events]\n//Storyboard Layer 0 (Background)\n", true));
     }
 
     #[test]
-    fn names_go_there_and_back() {
+    fn a_name_survives_the_address() {
         let name = "SB/Kanji ä/1.png";
-        assert_eq!(unhex(&hex(name)).as_deref(), Some(name));
-        assert_eq!(unhex("zz"), None);
-        assert_eq!(unhex("abc"), None);
+        assert_eq!(from_hex(&to_hex(name)).as_deref(), Some(name));
+        assert_eq!([from_hex("zz"), from_hex("abc"), from_hex("ff")], [None, None, None]);
     }
 
     #[test]
-    fn served_stays_in_the_folder() {
-        let mut keys = std::collections::HashMap::new();
-        keys.insert("k".to_string(), "Set A/diff.osu".to_string());
-        let files = paths::Files {
-            lazer: None,
-            stable: std::sync::Arc::new(paths::StableFiles { songs: PathBuf::from("/songs"), keys }),
-        };
-        assert_eq!(served(&files, "k", &hex("sb/x.png")), Some(PathBuf::from("/songs/Set A/sb/x.png")));
-        assert_eq!(served(&files, "k", &hex("../other/x.png")), None);
-        assert_eq!(served(&files, "k", &hex("/abs.png")), None);
-        assert_eq!(served(&files, "k", &hex("C:/x.png")), None);
-        assert_eq!(served(&files, "nope", &hex("x.png")), None);
+    fn nothing_outside_the_set_is_served() {
+        let keys = [("chart".to_string(), "Set A/map.osu".to_string())].into();
+        let files = Files { lazer: None, stable: std::sync::Arc::new(StableFiles { songs: "songs".into(), keys }) };
+        let serve = |name: &str| served(&files, "chart", &to_hex(name));
+        assert_eq!(serve("sb/x.png"), Some(PathBuf::from("songs/Set A/sb/x.png")));
+        for bad in ["../B/x.png", "/x.png", "C:/x.png", "a\\..\\x.png", "sb/./x.png", ""] {
+            assert_eq!(serve(bad), None, "{bad}");
+        }
+        assert_eq!(served(&files, "other", &to_hex("x.png")), None);
+    }
+
+    #[test]
+    fn a_folder_is_looked_through() {
+        let folder = std::env::temp_dir().join(format!("osu-mate-sb-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("sb/more")).unwrap();
+        for name in ["b.PNG", "a.osu", "sb/c.jpg", "sb/more/d.png"] {
+            std::fs::write(folder.join(name), b"x").unwrap();
+        }
+        assert_eq!(pictures_in(&folder), ["b.PNG", "sb/c.jpg", "sb/more/d.png"]);
+        std::fs::remove_dir_all(folder).ok();
     }
 }

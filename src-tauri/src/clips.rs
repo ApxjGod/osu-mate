@@ -1,70 +1,76 @@
-//! Clips OBS saved from its replay buffer after a good moment (docs/OBS.md): named after the map
-//! when wanted, shown in their folder. Only video files OBS writes are touched, and only within
-//! their own folder.
+//! The clips OBS saves of a good moment (docs/OBS.md): they get the map's name, and are shown in their
+//! folder. A page of osu!mate says which file, so it has to be a video, and stays where it is.
 
-use crate::error::{Error, Result};
 use std::path::{Path, PathBuf};
 
-/// What OBS writes a replay as.
-const VIDEO: &[&str] = &["mp4", "mkv", "mov", "flv", "ts", "m4v", "webm"];
+use crate::error::{Error, Result};
 
-/// `path` as a clip OBS wrote: an existing video file.
-fn clip(path: &str) -> Result<PathBuf> {
-    let p = PathBuf::from(path);
-    let ext = p.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).unwrap_or_default();
-    if !VIDEO.contains(&ext.as_str()) || !p.is_file() {
-        return Err(Error::known("clip", "That isn't a clip OBS saved."));
+const KINDS: [&str; 7] = ["mp4", "mkv", "mov", "flv", "ts", "m4v", "webm"];
+const LONGEST: usize = 120;
+
+fn not_a_clip() -> Error {
+    Error::known("clip", "That isn't a clip OBS saved.")
+}
+
+/// The clip, its folder and what kind of video it is.
+fn clip(path: &str) -> Result<(&Path, &Path, &str)> {
+    let file = Path::new(path);
+    let kind = file.extension().and_then(|kind| kind.to_str()).filter(|kind| KINDS.contains(&kind.to_ascii_lowercase().as_str()));
+    match (file.parent(), kind) {
+        (Some(folder), Some(kind)) if file.is_file() => Ok((file, folder, kind)),
+        _ => Err(not_a_clip()),
     }
-    Ok(p)
 }
 
-/// A file name from a map's name: no characters Windows forbids, no control characters, spaces
-/// squeezed, no dots at the ends, at most 120 characters.
-pub fn file_name(name: &str) -> String {
-    let swapped: String = name.chars().map(|c| if r#"<>:"/\|?*"#.contains(c) || c.is_control() { ' ' } else { c }).collect();
-    let squeezed = swapped.split_whitespace().collect::<Vec<_>>().join(" ");
-    let cut: String = squeezed.trim_matches('.').chars().take(120).collect();
-    cut.trim_matches(|c: char| c == '.' || c.is_whitespace()).to_string()
+/// What a file may be called after a map. Windows is the strictest about it.
+fn file_name(map: &str) -> String {
+    let allowed = |c: char| !c.is_control() && !"<>:\"/\\|?*".contains(c);
+    let words: Vec<&str> = map.split(|c| !allowed(c)).flat_map(str::split_whitespace).collect();
+    let end = |c: char| c == '.' || c == ' ';
+    let name: String = words.join(" ").trim_matches(end).chars().take(LONGEST).collect();
+    name.trim_end_matches(end).to_string()
 }
 
-/// The clip at `path` named `name` in its folder (a number added when that's taken); its new path.
+/// Calls the clip `name`, or "name (2)" if there is one. Where it is then.
 pub fn rename(path: &str, name: &str) -> Result<String> {
-    let from = clip(path)?;
-    let clean = file_name(name);
-    if clean.is_empty() {
+    let (file, folder, kind) = clip(path)?;
+    let name = file_name(name);
+    if name.is_empty() {
         return Ok(path.to_string());
     }
-    let dir = from.parent().ok_or_else(|| Error::known("clip", "That isn't a clip OBS saved."))?;
-    let ext = from.extension().and_then(|e| e.to_str()).unwrap_or("mp4").to_string();
-    let to = free_name(dir, &clean, &ext);
-    std::fs::rename(&from, &to)?;
-    Ok(to.to_string_lossy().into_owned())
+    let numbered = (2..).map(|n| folder.join(format!("{name} ({n}).{kind}")));
+    let free = std::iter::once(folder.join(format!("{name}.{kind}"))).chain(numbered).find(|path| !path.exists());
+    let renamed: PathBuf = free.ok_or_else(not_a_clip)?;
+    std::fs::rename(file, &renamed)?;
+    Ok(renamed.to_string_lossy().into())
 }
 
-fn free_name(dir: &Path, name: &str, ext: &str) -> PathBuf {
-    let mut to = dir.join(format!("{name}.{ext}"));
-    let mut n = 2;
-    while to.exists() {
-        to = dir.join(format!("{name} ({n}).{ext}"));
-        n += 1;
-    }
-    to
-}
-
-/// Opens the clip's folder with the clip picked.
+/// Shows it in the system's file manager.
 pub fn reveal(path: &str) -> Result<()> {
-    let p = clip(path)?;
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // explorer takes "/select," and the path as one argument, quoted as it is
-        std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", p.display())).spawn()?;
-    }
-    #[cfg(target_os = "macos")]
-    std::process::Command::new("open").arg("-R").arg(&p).spawn()?;
-    #[cfg(all(unix, not(target_os = "macos")))]
-    std::process::Command::new("xdg-open").arg(p.parent().unwrap_or(Path::new("."))).spawn()?;
+    let (file, folder, _) = clip(path)?;
+    show(file, folder)?.spawn()?;
     Ok(())
+}
+
+#[cfg(windows)]
+fn show(file: &Path, _: &Path) -> Result<std::process::Command> {
+    use std::os::windows::process::CommandExt;
+    let mut explorer = std::process::Command::new("explorer.exe");
+    // it wants quotes around the path only, which Rust wouldn't do
+    explorer.raw_arg(format!("/select,\"{}\"", file.display()));
+    Ok(explorer)
+}
+#[cfg(target_os = "macos")]
+fn show(file: &Path, _: &Path) -> Result<std::process::Command> {
+    let mut open = std::process::Command::new("open");
+    open.arg("-R").arg(file);
+    Ok(open)
+}
+#[cfg(not(any(windows, target_os = "macos")))]
+fn show(_: &Path, folder: &Path) -> Result<std::process::Command> {
+    let mut open = std::process::Command::new("xdg-open");
+    open.arg(folder);
+    Ok(open)
 }
 
 #[cfg(test)]
@@ -72,34 +78,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names_are_safe_for_files() {
-        assert_eq!(file_name("Ready Steady [Hi-Fi] FC 2026-11-11 21-05"), "Ready Steady [Hi-Fi] FC 2026-11-11 21-05");
-        assert_eq!(file_name("a/b\\c:d*e?f\"g<h>i|j"), "a b c d e f g h i j");
-        assert_eq!(file_name("  ..odd\tname..  "), "odd name");
-        assert_eq!(file_name(&"x".repeat(300)).len(), 120);
-        assert_eq!(file_name("..."), "");
+    fn a_map_makes_a_name() {
+        assert_eq!(file_name("Artist - Song [Hi-Fi] FC 21-05"), "Artist - Song [Hi-Fi] FC 21-05");
+        assert_eq!(file_name("a/b\\c:d*e?\"f\"  <g>|h"), "a b c d e f g h");
+        assert_eq!(file_name(" ..odd\tname.. "), "odd name");
+        assert_eq!(file_name(&"é".repeat(300)).chars().count(), LONGEST);
+        assert_eq!(file_name("../.."), "");
     }
 
     #[test]
-    fn renames_only_clips_in_their_folder() {
-        let dir = std::env::temp_dir().join(format!("osu-mate-clips-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let a = dir.join("Replay 1.mp4");
-        std::fs::write(&a, b"x").unwrap();
-        std::fs::write(dir.join("Map [Hard] FC.mp4"), b"taken").unwrap();
-        let to = rename(a.to_str().unwrap(), "Map [Hard] FC").unwrap();
-        assert_eq!(PathBuf::from(&to), dir.join("Map [Hard] FC (2).mp4"));
-        assert!(!a.exists());
-        // not a video: left alone
-        let txt = dir.join("notes.txt");
-        std::fs::write(&txt, b"x").unwrap();
-        assert!(rename(txt.to_str().unwrap(), "x").is_err());
-        assert!(txt.exists());
-        // a name can't climb out of the folder
-        let b = dir.join("Replay 2.mkv");
-        std::fs::write(&b, b"x").unwrap();
-        let to = rename(b.to_str().unwrap(), "../../evil").unwrap();
-        assert_eq!(PathBuf::from(&to).parent().unwrap(), dir.as_path());
-        std::fs::remove_dir_all(&dir).unwrap();
+    fn a_clip_gets_it_and_stays_in_its_folder() {
+        let folder = std::env::temp_dir().join(format!("osu-mate-clips-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let new = |name: &str| {
+            let path = folder.join(name);
+            std::fs::write(&path, b"x").unwrap();
+            path.to_string_lossy().into_owned()
+        };
+        let named = |clip: &str, name: &str| rename(clip, name).map(PathBuf::from);
+        assert_eq!(named(&new("Replay.mp4"), "Map FC").unwrap(), folder.join("Map FC.mp4"));
+        assert_eq!(named(&new("Replay.mp4"), "Map FC").unwrap(), folder.join("Map FC (2).mp4"));
+        assert_eq!(named(&new("Replay.MKV"), "../../away").unwrap().parent(), Some(folder.as_path()));
+        let same = new("Replay.webm");
+        assert_eq!(rename(&same, "???").unwrap(), same);
+        let notes = new("notes.txt");
+        assert!(rename(&notes, "x").is_err() && Path::new(&notes).exists());
+        assert!(rename(&folder.join("gone.mp4").to_string_lossy(), "x").is_err());
+        std::fs::remove_dir_all(folder).ok();
     }
 }

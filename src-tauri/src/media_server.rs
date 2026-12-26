@@ -1,210 +1,118 @@
-//! Song files over plain HTTP on 127.0.0.1, for Linux.
+//! Songs over HTTP, for Linux: WebKit plays them with GStreamer, which knows nothing of `osumate://`.
 //!
-//! WebKitGTK plays media through GStreamer, which can't read osumate://. The player used to fetch each
-//! song whole and play it from a `blob:` address, and WebKitGTK plays those poorly: the whole app
-//! stuttered while a song played. A stream from a real (local) server is what it handles well, like
-//! the Browse previews from the mirrors.
-//!
-//! Only `GET`/`HEAD /<token>/file/<key>` is served, the same files as osumate://localhost/file/<key>.
-//! The token is random per start and only osu!mate's page gets it (`media_base`), so other programs or
-//! web pages on this PC can't read the library through it.
+//! It's on this computer only, and every address has a word in it that's made up at each start and
+//! given to osu!mate's window alone. Without it a web page could ask for songs, too.
 
-// started on Linux only; elsewhere osumate:// plays fine
+// the others play `osumate://` well
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
+use std::thread;
 use std::time::Duration;
 
 use tauri::{AppHandle, Manager};
 
-use crate::protocol::{parse_range, sniff};
-use crate::AppState;
+use crate::local_http::{Answer, Asked};
+use crate::protocol::{kind_of, parse_range};
+use crate::{remux, AppState};
 
-static BASE: OnceLock<String> = OnceLock::new();
+type Find = dyn Fn(&str) -> Option<PathBuf> + Send + Sync;
 
-/// `http://127.0.0.1:<port>/<token>/` once the server runs.
+static ADDRESS: OnceLock<String> = OnceLock::new();
+
+/// What a file's address begins with, once there's a server.
 pub fn base() -> Option<String> {
-    BASE.get().cloned()
+    ADDRESS.get().cloned()
 }
 
-/// Starts the server (once); quiet when it can't, the player then keeps its old way.
+/// If it doesn't work, the player gets its songs the slower way.
 pub fn start(app: AppHandle) {
-    if BASE.get().is_some() {
+    if ADDRESS.get().is_some() {
         return;
     }
-    let listener = match TcpListener::bind(("127.0.0.1", 0)) {
-        Ok(l) => l,
-        Err(e) => {
-            eprintln!("[media] no server: {e}");
-            return;
-        }
+    let find = move |key: &str| {
+        let state = app.try_state::<AppState>()?;
+        remux::served(state.cache_dir(), key).or_else(|| state.files().path(key))
     };
-    let Ok(addr) = listener.local_addr() else { return };
-    let mut bytes = [0u8; 16];
-    if getrandom::fill(&mut bytes).is_err() {
-        return;
+    match serve(Arc::new(find)) {
+        Ok(address) => drop(ADDRESS.set(address)),
+        Err(error) => eprintln!("[media] no server: {error}"),
     }
-    let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    let _ = BASE.set(format!("http://127.0.0.1:{}/{token}/", addr.port()));
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let (app, token) = (app.clone(), token.clone());
-            std::thread::spawn(move || {
-                let find = |key: &str| app.try_state::<AppState>().and_then(|s| crate::remux::served(s.cache_dir(), key).or_else(|| s.files().path(key)));
-                let _ = answer(&find, &token, stream);
-            });
+}
+
+fn serve(find: Arc<Find>) -> io::Result<String> {
+    let server = TcpListener::bind("127.0.0.1:0")?;
+    let port = server.local_addr()?.port();
+    let mut random = [0; 16];
+    getrandom::fill(&mut random).map_err(|error| io::Error::other(error.to_string()))?;
+    let word = format!("{:032x}", u128::from_ne_bytes(random));
+    let address = format!("http://127.0.0.1:{port}/{word}/");
+    let before = format!("/{word}/file/");
+    thread::spawn(move || {
+        for caller in server.incoming().flatten() {
+            let (find, before) = (find.clone(), before.clone());
+            thread::spawn(move || answer(caller, &before, &*find));
         }
     });
+    Ok(address)
 }
 
-/// One request, one answer, then the connection closes. `find`: a file key's path.
-fn answer(find: &dyn Fn(&str) -> Option<PathBuf>, token: &str, stream: TcpStream) -> std::io::Result<()> {
-    stream.set_read_timeout(Some(Duration::from_secs(10)))?;
-    let mut reader = BufReader::new(stream.try_clone()?);
-    let mut line = String::new();
-    reader.read_line(&mut line)?;
-    let mut range = None;
-    loop {
-        let mut h = String::new();
-        if reader.read_line(&mut h)? == 0 {
-            break;
-        }
-        let h = h.trim_end();
-        if h.is_empty() {
-            break;
-        }
-        if let Some((k, v)) = h.split_once(':') {
-            if k.trim().eq_ignore_ascii_case("range") {
-                range = Some(v.trim().to_string());
-            }
-        }
+fn answer(mut caller: TcpStream, before: &str, find: &Find) -> io::Result<()> {
+    let Some(asked) = Asked::read(&mut caller, Duration::from_secs(10))? else { return Ok(()) };
+    let answer = Answer::to(&asked, &mut caller).header("Access-Control-Allow-Origin", "*").header("Accept-Ranges", "bytes");
+    if !asked.reads() {
+        return answer.refuse(405);
     }
-    let mut out = stream;
-    let req = match request(&line, token) {
-        Ok(r) => r,
-        Err(status) => return empty(&mut out, status),
+    let key = asked.path.strip_prefix(before).filter(|key| !key.is_empty() && !key.contains('/'));
+    let Some(mut file) = key.and_then(find).and_then(|path| File::open(path).ok()) else { return answer.refuse(404) };
+    let size = file.metadata()?.len();
+    let kind = kind_of(&mut file)?;
+    let (status, from, count) = match asked.header("range").map(|range| parse_range(range, size)) {
+        None => (200, 0, size),
+        Some(Some((from, to))) => (206, from, to + 1 - from),
+        Some(None) => return answer.header("Content-Range", &format!("bytes */{size}")).refuse(416),
     };
-    let Some(path) = find(req.key) else { return empty(&mut out, "404 Not Found") };
-    let Ok(mut file) = std::fs::File::open(&path) else { return empty(&mut out, "404 Not Found") };
-    let len = file.metadata()?.len();
-    let mut head = [0u8; 16];
-    let n = file.read(&mut head)?;
-    let mime = sniff(&head[..n]);
-
-    let (status, start, end) = match range.as_deref() {
-        Some(r) => match parse_range(r, len) {
-            Some((s, e)) => ("206 Partial Content", s, e),
-            None => {
-                let msg = format!("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{len}\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-                return out.write_all(msg.as_bytes());
-            }
-        },
-        None => ("200 OK", 0, len.saturating_sub(1)),
-    };
-    let count = if len == 0 { 0 } else { end - start + 1 };
-    let mut msg = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {mime}\r\nContent-Length: {count}\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nConnection: close\r\n"
-    );
-    if status.starts_with("206") {
-        msg.push_str(&format!("Content-Range: bytes {start}-{end}/{len}\r\n"));
+    let mut answer = answer.header("Content-Length", &count.to_string());
+    if status == 206 {
+        answer = answer.header("Content-Range", &format!("bytes {from}-{}/{size}", from + count - 1));
     }
-    msg.push_str("\r\n");
-    out.write_all(msg.as_bytes())?;
-    if req.head || count == 0 {
-        return Ok(());
-    }
-    file.seek(SeekFrom::Start(start))?;
-    std::io::copy(&mut file.take(count), &mut out)?;
-    out.flush()
-}
-
-#[derive(Debug, PartialEq)]
-struct Req<'a> {
-    key: &'a str,
-    head: bool,
-}
-
-/// The request line's method and file key, or the status to answer with.
-fn request<'a>(line: &'a str, token: &str) -> Result<Req<'a>, &'static str> {
-    let mut parts = line.split_whitespace();
-    let method = parts.next().unwrap_or("");
-    let target = parts.next().unwrap_or("");
-    let head = match method {
-        "GET" => false,
-        "HEAD" => true,
-        _ => return Err("405 Method Not Allowed"),
-    };
-    let path = target.split('?').next().unwrap_or("");
-    let key = path
-        .strip_prefix('/')
-        .and_then(|p| p.strip_prefix(token))
-        .and_then(|p| p.strip_prefix("/file/"))
-        .filter(|k| !k.is_empty() && !k.contains('/'))
-        .ok_or("404 Not Found")?;
-    Ok(Req { key, head })
-}
-
-fn empty(out: &mut TcpStream, status: &str) -> std::io::Result<()> {
-    out.write_all(format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n").as_bytes())
+    let Some(caller) = answer.begin(status, kind)? else { return Ok(()) };
+    file.seek(SeekFrom::Start(from))?;
+    io::copy(&mut file.take(count), caller).map(drop)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::local_http::ask;
 
     #[test]
-    fn only_files_behind_the_token() {
-        let t = "abc123";
-        assert_eq!(request("GET /abc123/file/deadbeef HTTP/1.1", t), Ok(Req { key: "deadbeef", head: false }));
-        assert_eq!(request("HEAD /abc123/file/deadbeef?x=1 HTTP/1.1", t), Ok(Req { key: "deadbeef", head: true }));
-        assert_eq!(request("GET /wrong/file/deadbeef HTTP/1.1", t), Err("404 Not Found"));
-        assert_eq!(request("GET /abc123/thumb/360/deadbeef HTTP/1.1", t), Err("404 Not Found"));
-        assert_eq!(request("GET /abc123/file/a/../b HTTP/1.1", t), Err("404 Not Found"));
-        assert_eq!(request("GET /abc123/file/ HTTP/1.1", t), Err("404 Not Found"));
-        assert_eq!(request("POST /abc123/file/deadbeef HTTP/1.1", t), Err("405 Method Not Allowed"));
-    }
-
-    /// A real connection: the whole file, a range of it, and a wrong token.
-    #[test]
-    fn serves_files_and_ranges() {
-        let dir = std::env::temp_dir().join(format!("osu-mate-media-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let song = dir.join("song.ogg");
-        let mut data = b"OggS".to_vec();
-        data.extend((0..1000u32).map(|i| (i % 251) as u8));
-        std::fs::write(&song, &data).unwrap();
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = listener.local_addr().unwrap().port();
+    fn songs_for_those_who_know_the_word() {
+        let song = std::env::temp_dir().join(format!("osu-mate-song-{}", std::process::id()));
+        let bytes: Vec<u8> = b"OggS".iter().copied().chain((0..1000).map(|n| (n % 251) as u8)).collect();
+        std::fs::write(&song, &bytes).unwrap();
         let path = song.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming().flatten() {
-                let path = path.clone();
-                let find = move |k: &str| (k == "abc").then(|| path.clone());
-                let _ = answer(&find, "tok", stream);
-            }
-        });
-        let ask = |req: &str| {
-            let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-            s.write_all(req.as_bytes()).unwrap();
-            let mut out = Vec::new();
-            s.read_to_end(&mut out).unwrap();
-            let split = out.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
-            (String::from_utf8_lossy(&out[..split]).to_string(), out[split + 4..].to_vec())
-        };
-        let (head, body) = ask("GET /tok/file/abc HTTP/1.1\r\nHost: x\r\n\r\n");
-        assert!(head.starts_with("HTTP/1.1 200"), "{head}");
-        assert!(head.contains("Content-Type: audio/ogg") && head.contains("Access-Control-Allow-Origin: *"));
-        assert_eq!(body, data);
-        let (head, body) = ask("GET /tok/file/abc HTTP/1.1\r\nRange: bytes=10-19\r\n\r\n");
-        assert!(head.starts_with("HTTP/1.1 206") && head.contains("Content-Range: bytes 10-19/1004"), "{head}");
-        assert_eq!(body, data[10..20]);
-        let (head, body) = ask("HEAD /tok/file/abc HTTP/1.1\r\n\r\n");
-        assert!(head.contains("Content-Length: 1004") && body.is_empty(), "{head}");
-        let (head, _) = ask("GET /nope/file/abc HTTP/1.1\r\n\r\n");
-        assert!(head.starts_with("HTTP/1.1 404"), "{head}");
-        let _ = std::fs::remove_dir_all(&dir);
+        let address = serve(Arc::new(move |key| (key == "song").then(|| path.clone()))).unwrap();
+        let (port, word) = address.trim_start_matches("http://127.0.0.1:").trim_end_matches('/').split_once('/').unwrap();
+        let get = |first: &str, range: &str| ask(port.parse().unwrap(), &first.replace("WORD", word), &[("Range", range)][..usize::from(!range.is_empty())]);
+
+        let (status, head, body) = get("GET /WORD/file/song?x=1", "");
+        assert_eq!((status.as_str(), body.len()), ("200 OK", 1004));
+        assert!(head.contains("Content-Type: audio/ogg") && head.contains("Access-Control-Allow-Origin: *"), "{head}");
+        let (status, head, body) = get("GET /WORD/file/song", "bytes=10-19");
+        assert_eq!((status.as_str(), &body[..]), ("206 Partial Content", &bytes[10..20]));
+        assert!(head.contains("Content-Range: bytes 10-19/1004"), "{head}");
+        let (status, head, body) = get("HEAD /WORD/file/song", "");
+        assert!(status == "200 OK" && head.contains("Content-Length: 1004") && body.is_empty(), "{head}");
+        assert_eq!(get("GET /WORD/file/song", "bytes=2000-").0, "416 Range Not Satisfiable");
+        for bad in ["/other/file/song", "/WORD/file/none", "/WORD/file/", "/WORD/file/../song", "/WORD/thumb/song", "/"] {
+            assert_eq!(get(&format!("GET {bad}"), "").0, "404 Not Found", "{bad}");
+        }
+        assert_eq!(get("POST /WORD/file/song", "").0, "405 Method Not Allowed");
+        std::fs::remove_file(song).ok();
     }
 }

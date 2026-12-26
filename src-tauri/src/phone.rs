@@ -5,7 +5,6 @@
 //! and only under a path with a random code that's made anew each time it's switched on. It reads:
 //! there is nothing to press, and it answers GET with what the window last gave it ([`set`]).
 
-use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, TcpListener, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -14,10 +13,13 @@ use std::time::Duration;
 use serde::Serialize;
 
 use crate::error::{Error, Result};
+use crate::local_http::{Answer, Asked};
 
 const MAX_STATE: usize = 256 * 1024;
 const MAX_CLIENTS: usize = 8;
 const PAGE: &str = include_str!("../overlay/phone.html");
+/// the page has everything in it and needs nothing from elsewhere
+const ALLOWED: &str = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'";
 /// no 0/o, 1/l/i: it may have to be typed
 const LETTERS: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
 
@@ -144,46 +146,32 @@ fn same(a: &str, b: &str) -> bool {
 }
 
 fn answer(mut stream: TcpStream, s: &Shared) -> std::io::Result<()> {
-    stream.set_nonblocking(false)?;
-    stream.set_read_timeout(Some(Duration::from_secs(4)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(4)))?;
-    let mut head = Vec::new();
-    let mut buf = [0u8; 1024];
-    while !head.windows(4).any(|w| w == b"\r\n\r\n") {
-        let n = stream.read(&mut buf)?;
-        if n == 0 || head.len() > 8192 {
-            return Ok(());
-        }
-        head.extend_from_slice(&buf[..n]);
+    let Some(asked) = Asked::read(&mut stream, Duration::from_secs(4))? else { return Ok(()) };
+    let answer = Answer::to(&asked, &mut stream).header("Referrer-Policy", "no-referrer").header("X-Frame-Options", "DENY").header("Content-Security-Policy", ALLOWED);
+    if asked.method != "GET" {
+        return answer.refuse(405);
     }
-    let head = String::from_utf8_lossy(&head);
-    let mut first = head.lines().next().unwrap_or_default().split(' ');
-    let (method, path) = (first.next().unwrap_or_default(), first.next().unwrap_or_default());
-    let mut parts = path.trim_start_matches('/').splitn(2, '/');
-    let (code, rest) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
-    let (status, kind, body) = if method != "GET" {
-        ("405 Method Not Allowed", "text/plain", String::new())
-    } else if !same(code, &s.code) {
+    let path = asked.path.trim_start_matches('/');
+    let (code, rest) = path.split_once('/').unwrap_or((path, ""));
+    if !same(code, &s.code) {
         // guessing gets nowhere fast
         std::thread::sleep(Duration::from_millis(400));
-        ("404 Not Found", "text/plain", String::new())
-    } else if rest.is_empty() {
-        ("200 OK", "text/html; charset=utf-8", PAGE.to_string())
-    } else if rest == "state" {
-        ("200 OK", "application/json", s.state.read().unwrap_or_else(|e| e.into_inner()).clone())
-    } else {
-        ("404 Not Found", "text/plain", String::new())
-    };
-    write!(
-        stream,
-        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    )
+        return answer.refuse(404);
+    }
+    match rest {
+        "" => answer.send(200, "text/html; charset=utf-8", PAGE.as_bytes()),
+        "state" => {
+            let state = s.state.read().unwrap_or_else(|e| e.into_inner()).clone();
+            answer.send(200, "application/json", state.as_bytes())
+        }
+        _ => answer.refuse(404),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Read, Write};
 
     fn get(url: &str, method: &str) -> String {
         let rest = url.strip_prefix("http://").unwrap();
